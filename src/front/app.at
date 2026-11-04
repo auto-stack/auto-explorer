@@ -26,6 +26,11 @@ use auto.json
 use auto.image
 use auto.time
 
+// auto-os/PLAN-057 T-02：官方主题包主题名导入（031 合同消费面——pac `dep
+// themes` 声明使包可解析，本 use 把包内 pub 主题收进收集链；无此行 themes
+// 树不注册，design.theme/follow 宿主候选都会在 C-11 未注册拒绝）。
+use themes.themes: Auto
+
 style breadcrumb_label = "text-sm text-muted-foreground font-medium"
 style row_gap1 = "items-center gap-1"
 style sidebar_item = "h-8 w-full justify-start px-3 text-xs text-foreground hover:bg-accent rounded-md flex items-center gap-2"
@@ -288,6 +293,18 @@ widget App {
                 sel: false
             }
         ]
+    }
+
+    // auto-os/PLAN-057 T-02：主题设计默认（独立默认腿）。theme="Auto" 经 pac
+    // `dep themes`（vendor/themes 固定快照）注册的官方树解析；mode 由既有
+    // dark_mode 状态驱动（默认 true = 暗色，与退役 pac theme:"dark" 语义
+    // 等价；PLAN-016 桌面 SetTheme 回写链语义不变，vue 轨仍按 dark_mode 绑
+    // 根 class）。桌面内宿主策略完整快照（family+mode）按 031 full-host
+    // 语义整体接管本默认（follow——pac theme 键保持缺省），独立/无宿主环境
+    // 回落本默认。目录/选择/排序/持久化等业务状态与内容身份不受换肤影响。
+    design {
+        theme: "Auto"
+        mode: if .dark_mode { "dark" } else { "light" }
     }
 
     view {

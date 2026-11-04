@@ -50,3 +50,21 @@ sort_by 在 app VM 会话不可链，探针留证）。验收：`tests/desktop_m
 AutoOS 通过 [`apps/027-file-manager`](https://github.com/auto-stack/auto-os/tree/v0.6-dev/apps/027-file-manager) submodule 固定本仓版本；教学 Demo 保留在来源仓。
 
 已有测试随源导入；端口与平台相关测试需要按本仓配置准备运行环境。安装/启动与双端完整功能验收是不同检查项。
+
+## 主题（auto-os/PLAN-057 接入）
+
+本产品已接入 AutoUI **官方主题包**正式消费面（2026-11-04，PLAN-057 T-02）：
+
+- `vendor/themes` 为 UI 管理渠道发布的固定版本快照（`themes` 0.2.0，内容
+  digest `9fa07742dc68aa5377ae06cb2d966386002063f184c515b6c5dddf8a6bef838e`），
+  经 `pac.at` `dep themes` 消费；快照不可二次编辑、非第二权威源。
+- 主合同（宿主策略/通知/持久化/拒绝语义）在 **auto-os/PLAN-057**
+  （`auto-os` 仓 `docs/plans/057-desktop-utilities-theme-adoption.md`
+  与其 canonical specs）：pac 原 `theme: "dark"` 显式键退役 = **follow 宿主**
+  （宿主策略完整快照 > 本 `design` 默认 > legacy 回退）；
+  `src/front/app.at` `design { theme: "Auto", mode: dark_mode 派生 }` 为
+  独立/无宿主环境的默认腿（默认暗色语义不变，`use themes.themes: Auto`
+  注册收集链——C-11 合同；PLAN-016 桌面 SetTheme 回写链语义不变）。
+- 视图全语义 token 类（bg-background/bg-card/bg-accent 等；其中 `bg-accent`
+  为 Tailwind hover 语义位，非品牌 accent 色）；目录列表/排序/选择/持久化
+  与文件内容身份不受换肤影响。

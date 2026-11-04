@@ -18,12 +18,20 @@ import time
 import requests
 
 SEP = "\x1f"
-AUTO_BIN = r"D:\autostack\auto-lang\target\debug\auto.exe"
+# PLAN-057 T-02：AUTO_BIN 环境覆盖优先（os-057 冻结组树工具链；原式硬编码
+# 旧主检出路径在本机已不存在，verify_p2..p6/perf_check 经本模块取值）。
+# 缺省回退原路径，行为不变。
+AUTO_BIN = os.environ.get("AUTO_BIN", r"D:\autostack\auto-lang\target\debug\auto.exe")
 PROJECT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 
 def pick_free_port(start=9460):
     import socket
+    # PLAN-057 T-02：外置钉定优先（9247..96xx 大段系统保留区间，bind 10013；
+    # connect_ex 探测对保留区间假阴性——未监听≠可绑定）。
+    env_port = os.environ.get("AUTOUI_MCP_PORT")
+    if env_port:
+        return int(env_port)
     for port in range(start, start + 40):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             if s.connect_ex(("127.0.0.1", port)) != 0:
