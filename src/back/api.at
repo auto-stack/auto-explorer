@@ -1,13 +1,13 @@
 // api.at — 027-file-manager 后端读盘契约（PLAN-684 rev7；PLAN-680 Q3 L2）
 //
-// Vue 轨经 HTTP 读真盘：gallery 内嵌 = back-proxy VM 会话（进程内 fs.* 全
-// native 面，PLAN-658 lazy session）；standalone `auto run --server=vm` =
+// Vue 轨经 VM HTTP 后端读真盘。AutoOS 使用独立受管进程，gallery 内嵌
+// 可用 back-proxy VM 会话（PLAN-658 lazy session）；standalone `auto run --server=vm` =
 // AutoVM HTTP 后端同语义。VM 轨不消费本契约（前端 inline natives 直连
 // ——canonical/缩略图/mtime 语义保真）。
 //
 // ⚠ 结构纪律（Plan 400 a2r 内联面规避）：#[api] 端点体恒 thin（单行
 // return 委托）——thin 体跳过 a2r 内联转译，standalone rust 后端
-// （`auto run` 缺省）落签名模板 Default（fs_home()=""、DirListing.ok=false，
+// （显式选择 Rust 后端时）落签名模板 Default（fs_home()=""、DirListing.ok=false，
 // 前端落演示目录后备，rev7 口径「演示目录仅后备」）；真实现住本文件普通
 // fn（impl_*，route A 因 pub type 在场而关闭、companion 扫描不收 api.at
 // 自身——a2r 转译面无 fs.*/file.* 目录 native 的 E0425 债见 P670-D1）。
@@ -17,6 +17,8 @@
 // 字段（size_str/type_name/date/is_hidden）全部前端 fs_util 计算——后端
 // 只交原始 size/mtime，双轨同源格式化。空目录依赖 for-in 对 json.parse
 // 结果零迭代（len() 语义缺陷 F-8 在册），不做 len 判空。
+
+use downloads
 
 pub type DirEntry = {
     name: str
@@ -136,4 +138,24 @@ fn impl_text(path str) TextHead {
 #[api(method = "GET", path = "/api/fs/text")]
 pub fn fs_text(path str) TextHead {
     return impl_text(path)
+}
+
+#[api(method = "GET", path = "/api/explorer-downloads/intent")]
+pub fn explorer_download_intent() str {
+    return downloads.new_intent()
+}
+
+#[api(method = "GET", path = "/api/explorer-downloads/list")]
+pub fn explorer_download_list() str {
+    return downloads.list_tasks()
+}
+
+#[api(method = "POST", path = "/api/explorer-downloads/submit")]
+pub fn explorer_download_submit(request_id str, url str, directory str) str {
+    return downloads.submit(request_id, url, directory)
+}
+
+#[api(method = "POST", path = "/api/explorer-downloads/action")]
+pub fn explorer_download_action(task_id str, action str) str {
+    return downloads.task_action(task_id, action)
 }

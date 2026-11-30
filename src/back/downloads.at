@@ -1,0 +1,203 @@
+// Managed downloads proxy for AutoExplorer. The desktop supplies the origin and
+// credential only to this backend. The service enforces ownership and directory scope.
+fn svc_base() str {
+    return Env.get("AUTO_GET_DAEMON")
+}
+
+fn svc_base_invalid(u str) bool {
+    let prefix = "http://127.0.0.1:"
+    let n int = u.len()
+    let p int = prefix.len()
+    if n <= p {
+        return true
+    }
+    if n - p > 5 {
+        return true
+    }
+    var i int = 0
+    while i < n {
+        if i < p {
+            if u.substr(i, 1) != prefix.substr(i, 1) {
+                return true
+            }
+        } else {
+            if str_find("0123456789", u.substr(i, 1)) < 0 {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn str_find(s str, sub str) int {
+    let n int = s.len()
+    let m int = sub.len()
+    if m == 0 {
+        return 0
+    }
+    var i int = 0
+    while i + m <= n {
+        if s.substr(i, m) == sub {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn json_esc(s str) str {
+    var out str = ""
+    var i int = 0
+    let n int = s.len()
+    while i < n {
+        let c str = s.substr(i, 1)
+        if c == "\\" {
+            out = out + "\\\\"
+        } else {
+            if c == "\"" {
+                out = out + "\\\""
+            } else {
+                if c == "\n" {
+                    out = out + "\\n"
+                } else {
+                    if c == "\r" {
+                        out = out + "\\r"
+                    } else {
+                        if c == "\t" {
+                            out = out + "\\t"
+                        } else {
+                            out = out + c
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn err_json(code str, msg str) str {
+    return "{\"ok\":false,\"error\":\"" + json_esc(code) + "\",\"message\":\"" + json_esc(msg) + "\"}"
+}
+
+fn service_request(method str, path str, body_json str) str {
+    try {
+        let response = http.request(method, svc_base() + path).header("Content-Type", "application/json").body(body_json).timeout(5000).send()
+        let raw = response.body()
+        let status int = response.status_code()
+        if status >= 200 && status < 300 {
+            return raw
+        }
+        let issue = json.parse(raw)
+        var code str = "service_error"
+        var message str = "下载服务请求失败"
+        if issue != null {
+            try { if issue.error != null { code = issue.error } } catch { }
+            try { if issue.message != null { message = issue.message } } catch { }
+        }
+        if code == "not_found" { message = "无法找到这项下载任务" }
+        return err_json(code, message)
+    } catch {
+        return err_json("service_unreachable", "无法连接到下载服务")
+    }
+}
+
+fn service_gate() str {
+    let base = svc_base()
+    if base == "" {
+        return err_json("service_unconfigured", "未配置下载服务地址")
+    }
+    if svc_base_invalid(base) {
+        return err_json("service_address_invalid", "下载服务地址须为本机回环地址")
+    }
+    let raw = service_request("GET", "/api/health", "")
+    try {
+        let health = json.parse(raw)
+        if health.status == "ok" && health.interface == "downloads.fpack/1" {
+            return ""
+        }
+        if health.error == "service_unreachable" {
+            return raw
+        }
+    } catch { }
+    return err_json("service_mismatch", "下载服务接口不匹配")
+}
+
+fn request_service(path str, fields str) str {
+    let gate = service_gate()
+    if gate != "" {
+        return gate
+    }
+    let cred = Env.get("DOWNLOADS_FP_CRED")
+    if cred == "" {
+        return err_json("missing_credential", "文件管理器未获得下载凭据")
+    }
+    let body = "{\"interface_version\":\"downloads.fpack/1\",\"cred\":\"" + json_esc(cred) + "\"," + fields + "}"
+    return service_request("POST", path, body)
+}
+
+fn url_filename(url str) str {
+    let no_fragment = url.split("#")[0]
+    let clean = no_fragment.split("?")[0]
+    let scheme_end = str_find(clean, "://")
+    if scheme_end < 0 {
+        return ""
+    }
+    let rest = clean.substr(scheme_end + 3, clean.len() - scheme_end - 3)
+    if !rest.contains("/") || rest.ends_with("/") {
+        return "download.bin"
+    }
+    let segments = rest.split("/")
+    return segments[segments.len() - 1]
+}
+
+pub fn new_intent() str {
+    return str.uuid()
+}
+
+pub fn list_tasks() str {
+    return request_service("/api/list", "\"scope\":\"owner\",\"cursor\":0,\"limit\":50")
+}
+
+pub fn submit(request_id str, url str, directory str) str {
+    if request_id == "" || directory == "" || (!url.starts_with("https://") && !url.starts_with("http://")) {
+        return err_json("invalid_request", "请选择本地目录并输入 HTTP 或 HTTPS 下载链接")
+    }
+    let name = url_filename(url)
+    if name == "" || name == "." || name == ".." || name.contains("\\") || name.contains(":") {
+        return err_json("invalid_filename", "链接中没有有效的本地文件名")
+    }
+    let target = fs.join(directory, name)
+    let fields = "\"request_id\":\"" + json_esc(request_id) + "\",\"url\":\"" + json_esc(url) + "\",\"target\":\"" + json_esc(target) + "\""
+    return request_service("/api/submit", fields)
+}
+
+pub fn task_action(task_id str, action str) str {
+    let fields = "\"task_id\":\"" + json_esc(task_id) + "\""
+    if action == "open_dir" {
+        let raw = request_service("/api/get", fields)
+        let result = json.parse(raw)
+        if result.ok != true {
+            return raw
+        }
+        let task = result.task
+        if task.state != "completed" {
+            return err_json("task_incomplete", "下载完成后才能定位文件")
+        }
+        let target str = task.managed_target
+        if !file.exists(target) || file.is_dir(target) {
+            return err_json("file_missing", "下载文件已移动或不存在")
+        }
+        let display_path = fs.canonical(target)
+        if display_path == "" {
+            return err_json("file_missing", "下载文件已移动或不存在")
+        }
+        return "{\"ok\":true,\"path\":\"" + json_esc(display_path) + "\"}"
+    }
+    if action == "pause" || action == "resume" || action == "cancel" || action == "retry" {
+        return request_service("/api/" + action, fields)
+    }
+    return err_json("invalid_action", "不支持的下载操作")
+}

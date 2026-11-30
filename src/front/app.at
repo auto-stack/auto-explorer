@@ -18,7 +18,10 @@
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
 use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key
-use back.api: fs_list, fs_home, fs_drives, fs_text
+use back.api: fs_list, fs_home, fs_drives, fs_text, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action
+use downloadsfp.fp_download_button: FpDownloadButton
+use downloadsfp.fp_download_list: FpDownloadList, FpTaskView
+use components.download_tasks: download_response, download_cards
 use auto.process
 use auto.fs
 use auto.file
@@ -61,6 +64,7 @@ widget App {
     }
     msg {
         Init, Tick,
+        ToggleDownloads, RefreshDownloads, EditDownloadUrl(str), SubmitDownload, SelectDownload(str), RunDownloadAction(str), LocateDownloadedFile,
         NavTo(str), GoBack, GoForward, GoUp,
         SetViewMode(str), SortByName, SortBySize, SortByDate, SortByType, ToggleHidden,
         SetSearch(str), SetAddr(str), AddrGo, AddrEdit, AddrCancel, SelectItem(int), OpenItem(int), OpenSelected,
@@ -136,6 +140,21 @@ widget App {
         // R7：桌面在场标记（宿主 AUTO_UI_IN_DESKTOP）——open_with 仅桌面内可达；
         // 独立窗口走系统默认程序
         var in_desktop bool = false
+
+        var downloads_open bool = false
+        var downloads_loading bool = false
+        var downloads_error str = ""
+        var download_error str = ""
+        var download_url str = ""
+        var download_intent str = ""
+        var download_submitting bool = false
+        var download_directory str = ""
+        var download_selected str = ""
+        var locate_download_parent str = ""
+        var locate_download_name str = ""
+        var locate_download_started bool = false
+        var locate_download_until int = 0
+        var download_items []FpTaskView = []
 
         // 选中与重命名
         var selected_id int = -1
@@ -436,6 +455,12 @@ widget App {
                     }
 
 
+                    button (title: "下载任务", onclick: .ToggleDownloads) {
+                        style: "h-8 px-3 rounded-lg border border-border items-center gap-1.5 shrink-0 text-xs hover:bg-accent"
+                        icon (name: "download", size: 15) {}
+                        text "下载任务"
+                    }
+
                     // 视图模式切换（List ↔ Grid）
                     row {
                         style: "bg-background/80 border border-border rounded-lg p-0.5 gap-0.5"
@@ -489,6 +514,29 @@ widget App {
                         style: "h-8 w-8 shrink-0 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 flex items-center justify-center"
                         icon (name: "file-plus", size: 16) {}
                     }
+                }
+            }
+
+            if .downloads_open {
+                col {
+                    style: "shrink-0 w-full px-4 py-3 gap-2 bg-card border-b border-border max-h-[42vh] overflow-y-auto"
+                    row {
+                        style: "w-full items-center gap-2"
+                        input {
+                            value: .download_url
+                            oninput: .EditDownloadUrl
+                            onenter: .SubmitDownload
+                            placeholder: "输入下载链接"
+                            style: "flex-1 h-8 px-3 text-xs rounded border border-border bg-background text-foreground"
+                        }
+                        FpDownloadButton(label: "下载到当前目录", disabled: .download_submitting || .download_url == "" || .current_path == "", on_submit: .SubmitDownload)
+                    }
+                    if .download_error != "" {
+                        text .download_error { style: "text-xs text-destructive" }
+                    }
+                    FpDownloadList(items: .download_items, selected_id: .download_selected, loading: .downloads_loading,
+                        error_msg: .downloads_error, empty_msg: "暂无下载任务", compact: true, show_source: false,
+                        on_select: .SelectDownload, on_action: .RunDownloadAction, on_retry_connect: .RefreshDownloads)
                 }
             }
 
@@ -1226,6 +1274,9 @@ widget App {
         // 引导后 Tick 空转开销可忽略。）
         .Tick -> {
             .tick_count = .tick_count + 1
+            if .downloads_open && !.downloads_loading && .downloads_error == "" && .tick_count % 8 == 0 {
+                .RefreshDownloads()
+            }
 
             // PLAN-004 预算拆链：VM 每 handler 10M 指令硬上限（AddrGo→
             // NavTo→快照+派发 在 8k 目录实测超限中止回滚——"10k 离散墙"
@@ -1233,6 +1284,10 @@ widget App {
             if .pending_refresh {
                 .pending_refresh = false
                 .RefreshView()
+            }
+
+            if .locate_download_name != "" {
+                .LocateDownloadedFile()
             }
 
             // ── PLAN-006：分片传输执行臂（每拍 ≤20 作业，单文件 native
@@ -1418,6 +1473,132 @@ widget App {
         }
 
         // ---- 目录导航（真实 FS；T-05）----
+
+        .ToggleDownloads -> {
+            .downloads_open = !.downloads_open
+            if .downloads_open {
+                .RefreshDownloads()
+            }
+        }
+
+        .RefreshDownloads -> {
+            if .downloads_loading { return }
+            .downloads_loading = true
+            try {
+                let result = download_response(explorer_download_list())
+                if result.ok == true {
+                    .download_items = download_cards(result.tasks)
+                    .downloads_error = ""
+                } else {
+                    .downloads_error = "" + result.message
+                }
+            } catch {
+                .downloads_error = "无法读取下载任务"
+            }
+            .downloads_loading = false
+        }
+
+        .EditDownloadUrl(value) -> {
+            if value != .download_url {
+                .download_url = value
+                .download_intent = ""
+                .download_error = ""
+            }
+        }
+
+        .SubmitDownload -> {
+            if .download_submitting || .download_url == "" || .current_path == "" { return }
+            .download_submitting = true
+            .download_error = ""
+            let url = .download_url
+            let directory = .current_path
+            try {
+                var intent = .download_intent
+                if intent == "" || .download_directory != directory {
+                    intent = explorer_download_intent()
+                    if .download_url == url {
+                        .download_intent = intent
+                        .download_directory = directory
+                    }
+                }
+                let result = download_response(explorer_download_submit(intent, url, directory))
+                if result.ok == true {
+                    .download_selected = "" + result.task.task_id
+                    if .download_url == url {
+                        .download_url = ""
+                        .download_intent = ""
+                    }
+                    .RefreshDownloads()
+                } else {
+                    .download_error = "" + result.message
+                }
+            } catch {
+                .download_error = "下载提交失败，请重试"
+            }
+            .download_submitting = false
+        }
+
+        .SelectDownload(task_id) -> {
+            .download_selected = task_id
+        }
+
+        .RunDownloadAction(payload) -> {
+            .download_error = ""
+            let parts = payload.split(":")
+            if parts.len() != 2 { return }
+            let action str = parts[0]
+            try {
+                let result = download_response(explorer_download_action(parts[1], action))
+                if result.ok != true {
+                    .download_error = "" + result.message
+                    return
+                }
+                if action == "open_dir" {
+                    let path str = result.path
+                    .locate_download_parent = parent_of(path)
+                    .locate_download_name = base_name(path)
+                    .locate_download_started = false
+                    .locate_download_until = .tick_count + 20
+                } else {
+                    .RefreshDownloads()
+                }
+            } catch {
+                .download_error = "下载操作失败，请重试"
+            }
+        }
+
+        .LocateDownloadedFile -> {
+            // A newly opened window may still be discovering its real file backend.
+            if !.locate_download_started && .current_path != "" && (.is_vm == "vm" || .back_fs) {
+                .locate_download_started = true
+                .search_q = ""
+                if hidden_name(.locate_download_name) { .show_hidden = true }
+                .NavTo(.locate_download_parent)
+                return
+            }
+            if .locate_download_started && .current_path == .locate_download_parent && !.pending_refresh {
+                var id int = 0
+                while id < .files_view.len() {
+                    if .files_view[id].name == .locate_download_name {
+                        .SelectItem(id)
+                        .locate_download_name = ""
+                        .downloads_open = false
+                        return
+                    }
+                    id = id + 1
+                }
+                // Targets beyond the rendered window can still be located by filename.
+                if .view_total > .render_cap && .search_q == "" {
+                    .search_q = .locate_download_name
+                    .RefreshView()
+                }
+            }
+            if .tick_count >= .locate_download_until {
+                .locate_download_name = ""
+                .download_error = "无法在当前列表中定位文件"
+            }
+        }
+
         .NavTo(target_path) -> {
             // PLAN-004：真实导航退出搜索结果态（面包屑/收藏/地址均经此）
             if .search_mode {

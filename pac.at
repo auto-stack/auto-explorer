@@ -11,7 +11,9 @@ description: "File Manager - Dual-pane file browser & manager (vue/vm)"
 
 scene: "ui"
 render: "vue"
-api: "rust"
+api: "vm"
+back_process: "managed"
+daemon: "auto-get"
 front_port: 17840
 back_port: 17841
 icon: "folder"
@@ -33,4 +35,8 @@ dep themes {
 
 dep stylekit {
     path: "vendor/stylekit"
+}
+
+dep downloadsfp {
+    path: "../auto-get/src/front/components"
 }

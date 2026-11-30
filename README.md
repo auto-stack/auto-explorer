@@ -17,6 +17,14 @@ auto run -r vm
 
 共享 StyleKit 已固定在 `vendor/stylekit`，无需相邻 auto-lang 示例目录。
 
+## 桌面下载
+
+在 AutoOS 打开文件管理器，进入获授权的下载目录后点击工具栏「下载任务」。
+提交 HTTP(S) 链接后可在紧凑列表查看进度。完成后点击「定位文件」会切到保存目录并选中该文件。
+下载中心的 Explorer 来源可查看同一批任务。
+
+下载组件由相邻的 AutoGet 检出提供。AutoOS 组合固定其 GET-004 交付版本，受管宿主为文件管理器提供服务地址和普通主体凭据。见 [Explorer PLAN-007](docs/plans/007-downloads-featurepack.md)。
+
 ## v0.7 功能全景（PLAN-001..006 已实施，待统一复审）
 
 - 性能基座：三层分离 + 平行标量数组快照 + 渐进扩窗 + SNAP_CAP=8000
