@@ -18,16 +18,9 @@
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
 use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key
-use back.api: fs_list, fs_home, fs_drives, fs_text, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action
-use downloadsfp.fp_download_button: FpDownloadButton
-use downloadsfp.fp_download_list: FpDownloadList, FpTaskView
-use components.download_tasks: download_response, download_cards
-use auto.process
-use auto.fs
-use auto.file
-use auto.json
-use auto.image
-use auto.time
+use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult
+use fpack.fp_download_button: FpDownloadButton
+use fpack.fp_download_list: FpDownloadList
 
 // auto-os/PLAN-057 T-02：官方主题包主题名导入（031 合同消费面——pac `dep
 // themes` 声明使包可解析，本 use 把包内 pub 主题收进收集链；无此行 themes
@@ -44,8 +37,89 @@ style fade_text = "opacity-30 text-muted-foreground"
 style row_gap3 = "items-center gap-3"
 style empty_state = "flex-1 items-center justify-center p-12 gap-3"
 
+fn state_label_of(st str) str {
+    if st == "queued" { return "排队中" }
+    if st == "resolving" || st == "running" || st == "verifying" { return "下载中" }
+    if st == "paused" { return "已暂停" }
+    if st == "completed" { return "已完成" }
+    if st == "failed" { return "下载失败" }
+    if st == "canceled" { return "已取消" }
+    return st
+}
+
+fn download_cards(tasks List) List {
+    var items = []
+    var index int = 0
+    while index < tasks.len() {
+        let item = tasks[index]
+        let id str = item.task_id
+        let state str = item.state
+        let target str = item.managed_target
+        let written int = item.bytes_written
+        var total int = -1
+        var error_code str = ""
+        var error_message str = ""
+        if item.total_bytes != null { total = item.total_bytes }
+        if item.error_code != null { error_code = item.error_code }
+        if item.error_message != null { error_message = item.error_message }
+        let active = state == "resolving" || state == "running" || state == "verifying"
+        let can_pause = state == "queued" || state == "resolving" || state == "running"
+        let can_resume = state == "paused"
+        let can_retry = state == "failed" || state == "canceled"
+        let complete = state == "completed"
+        var action str = ""
+        var label str = ""
+        if can_pause { action = "pause"; label = "暂停" }
+        if can_resume { action = "resume"; label = "继续" }
+        if can_retry { action = "retry"; label = "重试" }
+        if complete { action = "open_dir"; label = "定位文件" }
+
+        var percent int = 0
+        var size str = format_size(written)
+        if total > 0 {
+            percent = (written * 100) / total
+            if percent > 100 { percent = 100 }
+            size = size + " / " + format_size(total)
+        }
+        if complete { percent = 100 }
+
+        items.push(FpTaskView {
+            task_id: id,
+            file_name: base_name(target),
+            source_app_id: item.source_app_id,
+            source_app_name: "文件管理器",
+            host_domain: "",
+            save_dir: parent_of(target),
+            managed_target: target,
+            state: state,
+            state_label: state_label_of(state),
+            bytes_written: written,
+            total_bytes: total,
+            progress_pct: percent,
+            indeterminate: active && total <= 0,
+            size_label: size,
+            speed_label: "",
+            eta_label: "",
+            version: item.version,
+            error_code: error_code,
+            error_message: error_message,
+            can_pause: can_pause,
+            can_resume: can_resume,
+            can_cancel: active || state == "queued" || can_resume,
+            can_retry: can_retry,
+            can_open_dir: complete,
+            primary_action: action,
+            primary_label: label,
+            action_payload: action + ":" + id,
+        })
+        index = index + 1
+    }
+    return items
+}
+
 widget App {
     use { package: official from "./components" }
+    use { package: fpack from "../../../auto-get/src/front/components" }
 
     // PLAN-016 R4-T21：选中项 Enter 打开（键盘面；handler 内弹层守卫）
     actions {
@@ -107,6 +181,8 @@ widget App {
         var home str = ""                   // Env USERPROFILE/HOME，Init 解析
         var is_vm str = ""                  // PLAN-680 Q1：轨别（Env.track），FS 能力守卫
         var back_fs bool = false            // PLAN-684 rev7：vue 轨后端读盘就绪（fs_home 非空；骨架/不可达=false→演示后备）
+        var toast_msg str = ""
+        var toast_kind str = ""
         var current_path str = ""
         var history = []
         var history_idx int = -1
@@ -540,6 +616,13 @@ widget App {
                 }
             }
 
+            if .toast_msg != "" {
+                row {
+                    style: "px-4 py-1.5 bg-muted border-b border-border items-center justify-between"
+                    text .toast_msg { style: "text-xs text-foreground" }
+                }
+            }
+
             // ══════════════════════════════════════════════════════════════
             // 主体区：左侧栏 + 右内容区
             // ══════════════════════════════════════════════════════════════
@@ -739,7 +822,7 @@ widget App {
                                                     if item.thumb_src != "" {
                                                         image_surface (src: item.thumb_src, fit: "cover", style: "w-4 h-4 rounded shrink-0") {}
                                                     } else {
-                                                        FileIcon (is_dir: item.is_dir, ext: item.file_ext, size: 16) {}
+                                                        FileIcon (is_dir: item.is_dir, file_ext: item.file_ext, size: 16) {}
                                                     }
                                                     text item.name { style: if item.is_hidden { "text-sm text-muted-foreground font-medium truncate" } else { "text-sm text-foreground font-medium truncate" } }
                                                 }
@@ -899,7 +982,7 @@ widget App {
                                                         image_surface (src: item.thumb_src, fit: "cover", style: "w-full h-full") {}
                                                     }
                                                 } else {
-                                                    FileIcon (is_dir: item.is_dir, ext: item.file_ext, size: 36) {}
+                                                    FileIcon (is_dir: item.is_dir, file_ext: item.file_ext, size: 36) {}
                                                 }
 
                                                 text item.name { style: if item.is_hidden { "text-xs text-muted-foreground font-medium truncate w-full text-center" } else { "text-xs text-foreground font-medium truncate w-full text-center" } }
@@ -1205,13 +1288,16 @@ widget App {
             .is_vm = Env.track()
 
             // ---- 真实主目录解析（轻量；重活延后到 Tick）----
-            .home = Env.get("USERPROFILE")
-            if .home == "" {
-                .home = Env.get("HOME")
+            if Env.track() == "vm" {
+                .home = Env.get("USERPROFILE")
+                if .home == "" {
+                    .home = Env.get("HOME")
+                }
+                .in_desktop = Env.get("AUTO_UI_IN_DESKTOP") != ""
             }
-            .in_desktop = Env.get("AUTO_UI_IN_DESKTOP") != ""
 
             // ---- 配置恢复（storage 持久化）----
+            if Env.track() == "vm" {
             let vm = storage.get("fileman.view_mode")
             if vm == "grid" { .view_mode = "grid" }
             if vm == "list" { .view_mode = "list" }
@@ -1266,6 +1352,7 @@ widget App {
                     j = j + 1
                 }
             }
+            }
             .RefreshFavView()
         }
 
@@ -1293,6 +1380,7 @@ widget App {
             // ── PLAN-006：分片传输执行臂（每拍 ≤20 作业，单文件 native
             // 拷贝——VM 指令开销可忽略；取消下拍停臂收尾，已完成部分
             // 保留）──
+            if Env.track() == "vm" {
             if .x_active {
                 if .x_cancel {
                     .XferFinish()
@@ -1314,9 +1402,11 @@ widget App {
                     }
                 }
             }
+            }
 
             // ── PLAN-003：目录摘要 BFS（每拍 ≤40 目录；世代=根路径比对——
             // 重选目录时 PreviewRun 已重置队列；看门狗 40 拍无进展终止）──
+            if Env.track() == "vm" {
             if .preview_kind == "dir" && .preview_queue.len() > 0 {
                 var budget int = 40
                 while budget > 0 && .preview_queue.len() > 0 {
@@ -1350,24 +1440,25 @@ widget App {
                     .preview_dir_root = ""
                 }
             }
+            }
 
             // PLAN-006：引导收缩 8-tick(2s)→3-tick(750ms)——iced boot 竞态
             // 的历史保守值在其余路径稳定后收缩；回归门 = 套件 ≥3 轮全绿，
             // 任何一轮 boot 挂起/超时即回落 8（PLAN-016 实证值）。
             if !.booted && .tick_count > 3 {
                 .booted = true
-                if .is_vm != "vm" {
+                if Env.track() != "vm" {
                 // PLAN-684 rev7：vue 轨先试后端读盘（gallery back-proxy VM
                 // 会话 = 真盘；standalone a2r 骨架 fs_home()=""）——失败落
                 // 演示虚拟目录（仅后备）。
-                let h str = fs_home()
+                let h str = fs_home().await
                 if h != "" {
                     .home = h
                     .back_fs = true
                     .quick.push({ path: h, label: "主目录", is_home: true })
                     // 快捷访问：主目录一次列目录的成员判定（fs.join 为
                     // __vmOnly，路径直取条目自带的 path）
-                    let home_ls = fs_list(h)
+                    let home_ls = fs_list(h).await
                     if home_ls.ok {
                         var qnames = ["桌面", "文档", "下载", "图片", "音乐"]
                         var qdirs = ["Desktop", "Documents", "Downloads", "Pictures", "Music"]
@@ -1391,7 +1482,7 @@ widget App {
                         }
                     }
                     // 盘符探测走后端（C..Z exists 门控）
-                    let drv = fs_drives()
+                    let drv = fs_drives().await
                     var d int = 0
                     while d < drv.len() {
                         let de = drv[d]
@@ -1436,7 +1527,7 @@ widget App {
                 .PreviewRun()
                 }
                 }
-                if .is_vm == "vm" {
+                if Env.track() == "vm" {
                 if .home != "" {
                     .quick.push({ path: .home, label: "主目录", is_home: true })
                     var names = ["桌面", "文档", "下载", "图片", "音乐"]
@@ -1466,7 +1557,8 @@ widget App {
                     }
                     .NavTo(.home)
                 } else {
-                    toast.error("无法定位主目录（USERPROFILE/HOME 均为空）")
+                    .toast_kind = "error"
+                    .toast_msg = "无法定位主目录（USERPROFILE/HOME 均为空）"
                 }
                 }
             }
@@ -1485,7 +1577,7 @@ widget App {
             if .downloads_loading { return }
             .downloads_loading = true
             try {
-                let result = download_response(explorer_download_list())
+                let result = json.parse(explorer_download_list().await)
                 if result.ok == true {
                     .download_items = download_cards(result.tasks)
                     .downloads_error = ""
@@ -1515,13 +1607,13 @@ widget App {
             try {
                 var intent = .download_intent
                 if intent == "" || .download_directory != directory {
-                    intent = explorer_download_intent()
+                    intent = explorer_download_intent().await
                     if .download_url == url {
                         .download_intent = intent
                         .download_directory = directory
                     }
                 }
-                let result = download_response(explorer_download_submit(intent, url, directory))
+                let result = json.parse(explorer_download_submit(intent, url, directory).await)
                 if result.ok == true {
                     .download_selected = "" + result.task.task_id
                     if .download_url == url {
@@ -1548,7 +1640,7 @@ widget App {
             if parts.len() != 2 { return }
             let action str = parts[0]
             try {
-                let result = download_response(explorer_download_action(parts[1], action))
+                let result = json.parse(explorer_download_action(parts[1], action).await)
                 if result.ok != true {
                     .download_error = "" + result.message
                     return
@@ -1608,13 +1700,15 @@ widget App {
             }
             // PLAN-680 Q1：vue 调试轨无 FS 能力——导航/排序/搜索/隐藏切换
             // 全汇聚本 handler，单点守卫保住纯视图交互与 storage 持久化。
-            if .is_vm == "vm" {
+            if Env.track() == "vm" {
             let can str = fs.canonical(target_path)
             if can == "" {
-                toast.error("无法打开: " + target_path)
+                .toast_kind = "error"
+                .toast_msg = "无法打开: " + target_path
             } else {
                 if !file.is_dir(can) {
-                    toast.error("不是目录: " + can)
+                    .toast_kind = "error"
+                    .toast_msg = "不是目录: " + can
                 } else {
                     // 列目录先行（read_dir 失败会中止 handler——把一切状态
                     // 变更放在其后，失败时保留原视图）
@@ -1653,13 +1747,12 @@ widget App {
                     // 双轨同源——vue 轨 fs.parent/__vmOnly 不可达；sep 字段
                     // 化与根段回退全路径语义随函数体）
                     var cs = build_crumbs(can)
-                    .crumbs = cs
 
                     // PLAN-023 地址栏坍缩：段数 > 5 且未展开 → 首 1 段 +
                     // "..."（CrumbsExpand 可展开）+ 末 2 段；展开态或短路径
                     // 全链呈现。crumbs 恒存全链（展开幂等取自它）。
                     if .crumbs_expanded {
-                        .crumbs_head = cs
+                        .crumbs_head = build_crumbs(can)
                         .crumbs_tail = []
                         .crumb_gap = false
                     } else {
@@ -1674,11 +1767,12 @@ widget App {
                             .crumbs_tail = tail
                             .crumb_gap = true
                         } else {
-                            .crumbs_head = cs
+                            .crumbs_head = build_crumbs(can)
                             .crumbs_tail = []
                             .crumb_gap = false
                         }
                     }
+                    .crumbs = cs
 
                     // PLAN-045 快照 / PLAN-001 T-05 平行标量数组化：零记录
                     // 创建（记录对象 ~3k-10k 离散故障实证）；派生层
@@ -1759,9 +1853,10 @@ widget App {
                 // demo:// 静态演示无导航；骨架后端 fs_home()="" 时 boot 已落
                 // 演示态（back_fs=false），本分支不达。
                 if .back_fs && !target_path.contains("demo://") {
-                    let res = fs_list(target_path)
+                    let res = fs_list(target_path).await
                     if !res.ok {
-                        toast.error("无法打开: " + target_path)
+                        .toast_kind = "error"
+                        .toast_msg = "无法打开: " + target_path
                     } else {
                         .current_path = res.path
                         .addr = res.path
@@ -1794,9 +1889,8 @@ widget App {
 
                         // 面包屑（纯函数父链）+ 坍缩（VM 轨同款）
                         var cs = build_crumbs(res.path)
-                        .crumbs = cs
                         if .crumbs_expanded {
-                            .crumbs_head = cs
+                            .crumbs_head = build_crumbs(res.path)
                             .crumbs_tail = []
                             .crumb_gap = false
                         } else {
@@ -1811,11 +1905,12 @@ widget App {
                                 .crumbs_tail = tail
                                 .crumb_gap = true
                             } else {
-                                .crumbs_head = cs
+                                .crumbs_head = build_crumbs(res.path)
                                 .crumbs_tail = []
                                 .crumb_gap = false
                             }
                         }
+                        .crumbs = cs
 
                         // PLAN-045 vue 快照 / PLAN-001 T-05 平行数组同构——
                         // 与 VM 轨共用 RefreshView（缩略图为 VM 轨媒体管线
@@ -1884,7 +1979,7 @@ widget App {
             // vue codegen 对 auto.time 无绑定（time.now_ms → ReferenceError
             // 致列表恒空——复审发现）——计时仅 VM 轨评估
             var t0 int = 0
-            if .is_vm == "vm" {
+            if Env.track() == "vm" {
                 t0 = time.now_ms()
             }
             // ---- 过滤：平行数组扫描 → 命中下标集（标量 push 全程）----
@@ -1955,7 +2050,7 @@ widget App {
                     if is_image_ext(.d_ext[ix]) {
                         // SPEC §5.5 守卫纪律：image.thumb 为抛错型 __vmOnly
                         // 桩——仅 VM 轨排队，vue 轨恒空回落 FileIcon。
-                        if .is_vm == "vm" {
+                        if Env.track() == "vm" {
                             thumb_src = image.thumb(.d_path[ix], 256)
                             thumb_n = thumb_n + 1
                         }
@@ -1973,8 +2068,7 @@ widget App {
                     type_name: .d_type[ix],
                     date: fmt_date(.d_mtime[ix]),
                     is_hidden: .d_hidden[ix],
-                    thumb_src: thumb_src,
-                    sel: false
+                    thumb_src: thumb_src
                 })
                 f2 = f2 + 1
             }
@@ -1998,7 +2092,7 @@ widget App {
                 .render_label = ""
                 .more_label = ""
             }
-            if .is_vm == "vm" {
+            if Env.track() == "vm" {
                 .last_derive_ms = time.now_ms() - t0
             }
         }
@@ -2040,7 +2134,8 @@ widget App {
                             .sel_bytes = .sel_bytes + .files_view[id].size
                         }
                     } else {
-                        toast("选择已达上限 500 项")
+                        .toast_kind = "info"
+                        .toast_msg = "选择已达上限 500 项"
                     }
                 }
                 .UpdateSelLabel()
@@ -2077,7 +2172,8 @@ widget App {
                 .UpdateSelLabel()
                 .RefreshView()
             } else {
-                toast("目录过大（>5000 项），不支持全选")
+                .toast_kind = "info"
+                .toast_msg = "目录过大（>5000 项），不支持全选"
             }
         }
 
@@ -2299,16 +2395,14 @@ widget App {
         // ══════════════════════════════════════════════════════════════
 
         .CopySel -> {
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
-                return
-            }
             if .sel_count == 0 {
-                toast("未选择任何项目")
+                .toast_kind = "info"
+                .toast_msg = "未选择任何项目"
                 return
             }
             if .sel_count > 500 {
-                toast("选择超过 500 项上限，请收敛选择")
+                .toast_kind = "info"
+                .toast_msg = "选择超过 500 项上限，请收敛选择"
                 return
             }
             var q = []
@@ -2320,20 +2414,19 @@ widget App {
             .paste_queue = q
             .clipboard_op = "copy"
             .clipboard_label = "已复制 " + .sel_count.str() + " 项"
-            toast("已复制: " + .sel_count.str() + " 项")
+            .toast_kind = "info"
+            .toast_msg = "已复制: " + .sel_count.str() + " 项"
         }
 
         .CutSel -> {
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
-                return
-            }
             if .sel_count == 0 {
-                toast("未选择任何项目")
+                .toast_kind = "info"
+                .toast_msg = "未选择任何项目"
                 return
             }
             if .sel_count > 500 {
-                toast("选择超过 500 项上限，请收敛选择")
+                .toast_kind = "info"
+                .toast_msg = "选择超过 500 项上限，请收敛选择"
                 return
             }
             var q = []
@@ -2345,22 +2438,74 @@ widget App {
             .paste_queue = q
             .clipboard_op = "cut"
             .clipboard_label = "已剪切 " + .sel_count.str() + " 项"
-            toast("已剪切: " + .sel_count.str() + " 项")
+            .toast_kind = "info"
+            .toast_msg = "已剪切: " + .sel_count.str() + " 项"
         }
 
         .PasteInto -> {
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
+            if Env.track() != "vm" {
+                if .x_active {
+                    .toast_kind = "info"
+                    .toast_msg = "传输进行中，请等待完成或取消后再粘贴"
+                    return
+                }
+                if .paste_queue.len() == 0 {
+                    .toast_kind = "info"
+                    .toast_msg = "剪贴板为空"
+                    return
+                }
+                var done int = 0
+                var failed int = 0
+                var err_msg str = ""
+                var pi int = 0
+                while pi < .paste_queue.len() {
+                    let item = .paste_queue[pi]
+                    if item.op == "cut" {
+                        let r = fs_move(item.path, .current_path, item.name).await
+                        if r.ok {
+                            done = done + 1
+                        } else {
+                            failed = failed + 1
+                            err_msg = r.error
+                        }
+                    } else {
+                        let r = fs_copy(item.path, .current_path, item.name).await
+                        if r.ok {
+                            done = done + 1
+                        } else {
+                            failed = failed + 1
+                            err_msg = r.error
+                        }
+                    }
+                    pi = pi + 1
+                }
+                if failed > 0 {
+                    .toast_kind = "error"
+                    .toast_msg = err_msg
+                } else {
+                    .toast_kind = "success"
+                    .toast_msg = "已粘贴 " + done.str() + " 项"
+                }
+                if .clipboard_op == "cut" && failed == 0 {
+                    .clipboard_op = ""
+                    .clipboard_label = ""
+                    .paste_queue = []
+                }
+                .ClearSel()
+                .NavTo(.current_path)
                 return
             }
             // PLAN-006：传输进行中禁再启（作业队列游标式消费，重入会
             // 重复入队/游标错乱——toast 指引取消或等待）
+            if Env.track() == "vm" {
             if .x_active {
-                toast("传输进行中，请等待完成或取消后再粘贴")
+                .toast_kind = "info"
+                .toast_msg = "传输进行中，请等待完成或取消后再粘贴"
                 return
             }
             if .paste_queue.len() == 0 {
-                toast("剪贴板为空")
+                .toast_kind = "info"
+                .toast_msg = "剪贴板为空"
                 return
             }
             .paste_i = 0
@@ -2369,9 +2514,11 @@ widget App {
             .paste_renamed = 0
             .paste_all_choice = ""
             .PasteLoop()
+            }
         }
 
         .PasteLoop -> {
+            if Env.track() == "vm" {
             while .paste_i < .paste_queue.len() {
                 let dst str = fs.join(.current_path, .paste_queue[.paste_i].name)
                 if !file.exists(dst) {
@@ -2389,10 +2536,12 @@ widget App {
                 }
             }
             .PasteFinish()
+            }
         }
 
         // 单项执行（choice: direct/overwrite/skip/keepboth）——读队列游标
         .PasteOne(choice) -> {
+            if Env.track() == "vm" {
             if choice == "skip" {
                 .paste_skipped = .paste_skipped + 1
                 return
@@ -2486,7 +2635,8 @@ widget App {
                         .x_label = "复制中 " + .x_done.str() + "/" + .x_total.str() + " · " + format_size(.x_bytes)
                     } else {
                         if over && fcount > 200 {
-                            toast("目录过大（超过 2 万文件），整目录复制中…")
+                            .toast_kind = "info"
+                            .toast_msg = "目录过大（超过 2 万文件），整目录复制中…"
                         }
                         fs.copy_recursive(src, target)
                     }
@@ -2497,6 +2647,7 @@ widget App {
                 fs.rename(src, target)
             }
             .paste_done = .paste_done + 1
+            }
         }
 
         // 三选模态回调（choice: overwrite/skip/keepboth）
@@ -2525,7 +2676,8 @@ widget App {
             }
             // PLAN-006：分片传输尚在途时不抢报——传输臂收尾 toast 汇总
             if !.x_active {
-                toast.success(msg)
+                .toast_kind = "success"
+                .toast_msg = msg
             }
             if .clipboard_op == "cut" {
                 .clipboard_op = ""
@@ -2551,10 +2703,12 @@ widget App {
             var msg str = ""
             if cancelled {
                 msg = "已取消复制：完成 " + .x_done.str() + "/" + .x_total.str() + " 项 · " + format_size(.x_bytes)
-                toast(msg)
+                .toast_kind = "info"
+                .toast_msg = msg
             } else {
                 msg = "复制完成 " + .x_total.str() + " 项 · " + format_size(.x_bytes)
-                toast.success(msg)
+                .toast_kind = "success"
+                .toast_msg = msg
             }
             .x_label = ""
             .x_src = []
@@ -2567,63 +2721,92 @@ widget App {
         }
 
         .DeleteSel -> {
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
-                return
-            }
             if .sel_count == 0 {
                 if .selected_id >= 0 && .selected_id < .files_view.len() {
                     .ConfirmDelete(.selected_id)
                 }
                 return
             }
-            var has_dir bool = false
-            var i int = 0
-            while i < .sel_paths.len() {
-                if file.is_dir(.sel_paths[i]) {
-                    has_dir = true
-                }
-                i = i + 1
-            }
-            if has_dir {
-                .confirm_multi_desc = "确定要永久删除 " + .sel_count.str() + " 个项目吗？其中包含文件夹，其全部内容将被递归删除。此操作不可撤销。"
-            } else {
+            if Env.track() != "vm" {
                 .confirm_multi_desc = "确定要永久删除 " + .sel_count.str() + " 个项目吗？此操作不可撤销。"
+                .confirm_multi_open = true
+                return
             }
-            .confirm_multi_open = true
+            if Env.track() == "vm" {
+                var has_dir bool = false
+                var i int = 0
+                while i < .sel_paths.len() {
+                    if file.is_dir(.sel_paths[i]) {
+                        has_dir = true
+                    }
+                    i = i + 1
+                }
+                if has_dir {
+                    .confirm_multi_desc = "确定要永久删除 " + .sel_count.str() + " 个项目吗？其中包含文件夹，其全部内容将被递归删除。此操作不可撤销。"
+                } else {
+                    .confirm_multi_desc = "确定要永久删除 " + .sel_count.str() + " 个项目吗？此操作不可撤销。"
+                }
+                .confirm_multi_open = true
+            }
         }
 
         .ExecuteDeleteSel -> {
             .confirm_multi_open = false
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
+            if Env.track() != "vm" {
+                var done int = 0
+                var failed int = 0
+                var i int = 0
+                while i < .sel_paths.len() {
+                    let r = fs_delete(.sel_paths[i]).await
+                    if r.ok {
+                        done = done + 1
+                    } else {
+                        failed = failed + 1
+                    }
+                    i = i + 1
+                }
+                var msg str = "已删除 " + done.str() + " 项"
+                if failed > 0 {
+                    msg = msg + "，失败 " + failed.str() + " 项"
+                    .toast_kind = "error"
+                    .toast_msg = msg
+                } else {
+                    .toast_kind = "success"
+                    .toast_msg = msg
+                }
+                .ClearSel()
+                .NavTo(.current_path)
                 return
             }
-            var done int = 0
-            var failed int = 0
-            var i int = 0
-            while i < .sel_paths.len() {
-                if file.is_dir(.sel_paths[i]) {
-                    file.remove_dir_all(.sel_paths[i])
-                } else {
-                    file.delete(.sel_paths[i])
+            if Env.track() == "vm" {
+                var done int = 0
+                var failed int = 0
+                var i int = 0
+                while i < .sel_paths.len() {
+                    if file.is_dir(.sel_paths[i]) {
+                        file.remove_dir_all(.sel_paths[i])
+                    } else {
+                        file.delete(.sel_paths[i])
+                    }
+                    if !file.exists(.sel_paths[i]) {
+                        done = done + 1
+                    } else {
+                        failed = failed + 1
+                    }
+                    i = i + 1
                 }
-                if !file.exists(.sel_paths[i]) {
-                    done = done + 1
+                var msg str = "已删除 " + done.str() + " 项"
+                if failed > 0 {
+                    msg = msg + "，失败 " + failed.str() + " 项"
+                    .toast_kind = "error"
+                    .toast_msg = msg
                 } else {
-                    failed = failed + 1
+                    .toast_kind = "success"
+                    .toast_msg = msg
                 }
-                i = i + 1
+                .ClearSel()
+                .NavTo(.current_path)
             }
-            var msg str = "已删除 " + done.str() + " 项"
-            if failed > 0 {
-                msg = msg + "，失败 " + failed.str() + " 项"
-                toast.error(msg)
-            } else {
-                toast.success(msg)
-            }
-            .ClearSel()
-            .NavTo(.current_path)
         }
 
         .CancelDeleteSel -> {
@@ -2642,7 +2825,7 @@ widget App {
             } else {
                 .search_scope = "dir"
             }
-            storage.set("fileman.search_scope", .search_scope)
+            if Env.track() == "vm" { storage.set("fileman.search_scope", .search_scope) }
             if .search_scope == "tree" && .search_q != "" {
                 .RunTreeSearch()
             } else {
@@ -2653,16 +2836,18 @@ widget App {
         }
 
         .RunTreeSearch -> {
-            if .is_vm != "vm" {
-                toast("递归搜索仅在 VM 轨可用")
+            if Env.track() != "vm" {
+                .toast_kind = "info"
+                .toast_msg = "递归搜索仅在 VM 轨可用"
                 return
             }
-            if .search_q == "" {
-                return
-            }
-            let origin str = .current_path
-            var all = []
-            let raw str = fs.walk(origin)
+            if Env.track() == "vm" {
+                if .search_q == "" {
+                    return
+                }
+                let origin str = .current_path
+                var all = []
+                let raw str = fs.walk(origin)
             // PLAN-006 / F-V3 收口：扫描上限 60000 条路径（60k × ~40 指令
             // ≈ 2.4M，距 10M 预算墙余量充足）——巨树不再预算中止静默无
             // 操作，截断诚实标注（capped_scan）。
@@ -2753,6 +2938,7 @@ widget App {
                 .pending_refresh = true
             }
             .PreviewRun()
+            }
         }
 
         .ExitTreeSearch -> {
@@ -2784,11 +2970,13 @@ widget App {
             }
             if has {
                 .FavRemovePath(p)
-                toast("已取消收藏")
+                .toast_kind = "info"
+                .toast_msg = "已取消收藏"
             } else {
                 .favs.push({ path: p, label: base_name(p) })
                 .FavSave()
-                toast.success("已收藏: " + base_name(p))
+                .toast_kind = "success"
+                .toast_msg = "已收藏: " + base_name(p)
             }
         }
 
@@ -2807,10 +2995,12 @@ widget App {
                     if !has {
                         .favs.push({ path: p, label: base_name(p) })
                         .FavSave()
-                        toast.success("已收藏: " + base_name(p))
+                        .toast_kind = "success"
+                        .toast_msg = "已收藏: " + base_name(p)
                     }
                 } else {
-                    toast("仅目录可收藏")
+                    .toast_kind = "info"
+                    .toast_msg = "仅目录可收藏"
                 }
             }
         }
@@ -2860,7 +3050,7 @@ widget App {
                 enc = enc + .favs[i].path + "\u001e" + .favs[i].label
                 i = i + 1
             }
-            storage.set("fileman.favs", enc)
+            if Env.track() == "vm" { storage.set("fileman.favs", enc) }
             .RefreshFavView()
         }
 
@@ -2871,7 +3061,7 @@ widget App {
 
         .PreviewToggle -> {
             .preview_on = !.preview_on
-            storage.set("fileman.preview_on", if .preview_on { "true" } else { "false" })
+            if Env.track() == "vm" { storage.set("fileman.preview_on", if .preview_on { "true" } else { "false" }) }
             if .preview_on {
                 .PreviewRun()
             }
@@ -2918,7 +3108,7 @@ widget App {
             }
             if is_image_ext(ext) {
                 .preview_kind = "image"
-                if .is_vm == "vm" {
+                if Env.track() == "vm" {
                     // 512 大 rendition（__vmOnly 桩守卫——vue 轨降级卡）
                     .preview_img = image.thumb(pth, 512)
                 }
@@ -2926,12 +3116,12 @@ widget App {
             }
             if tn == "文档" || tn == "代码" {
                 .preview_kind = "text"
-                if .is_vm == "vm" {
+                if Env.track() == "vm" {
                     .preview_text = file.read_text_range(pth, 0, 8192)
                     .preview_text_note = "前 8KB · 全文 " + format_size(sz)
                 } else {
                     // PLAN-003：vue 轨走 HTTP 端点（api.at fs_text）
-                    let th = fs_text(pth)
+                    let th = fs_text(pth).await
                     if th.ok {
                         .preview_text = th.head
                         .preview_text_note = "前 8KB · 全文 " + format_size(th.total)
@@ -2990,9 +3180,7 @@ widget App {
         }
 
         .GoUp -> {
-            // PLAN-680 Q1：VM 轨 fs.parent；vue 轨纯函数 parent_of（rev7——
-            // fs.* 为 __vmOnly，读盘态面包屑/上行同源纯函数）。
-            if .is_vm == "vm" {
+            if Env.track() == "vm" {
             let up str = fs.parent(.current_path)
             if up != "" && up != .current_path {
                 .NavTo(up)
@@ -3008,7 +3196,7 @@ widget App {
         // ---- 视图与排序 ----
         .SetViewMode(mode) -> {
             .view_mode = mode
-            storage.set("fileman.view_mode", mode)
+            if Env.track() == "vm" { storage.set("fileman.view_mode", mode) }
         }
 
         .SortByName -> {
@@ -3018,8 +3206,10 @@ widget App {
                 .sort_col = "name"
                 .sort_dir = "asc"
             }
-            storage.set("fileman.sort_col", .sort_col)
-            storage.set("fileman.sort_dir", .sort_dir)
+            if Env.track() == "vm" {
+                storage.set("fileman.sort_col", .sort_col)
+                storage.set("fileman.sort_dir", .sort_dir)
+            }
             .RefreshView()
         }
 
@@ -3030,8 +3220,10 @@ widget App {
                 .sort_col = "size"
                 .sort_dir = "asc"
             }
-            storage.set("fileman.sort_col", .sort_col)
-            storage.set("fileman.sort_dir", .sort_dir)
+            if Env.track() == "vm" {
+                storage.set("fileman.sort_col", .sort_col)
+                storage.set("fileman.sort_dir", .sort_dir)
+            }
             .RefreshView()
         }
 
@@ -3042,8 +3234,10 @@ widget App {
                 .sort_col = "date"
                 .sort_dir = "asc"
             }
-            storage.set("fileman.sort_col", .sort_col)
-            storage.set("fileman.sort_dir", .sort_dir)
+            if Env.track() == "vm" {
+                storage.set("fileman.sort_col", .sort_col)
+                storage.set("fileman.sort_dir", .sort_dir)
+            }
             .RefreshView()
         }
 
@@ -3054,14 +3248,16 @@ widget App {
                 .sort_col = "type"
                 .sort_dir = "asc"
             }
-            storage.set("fileman.sort_col", .sort_col)
-            storage.set("fileman.sort_dir", .sort_dir)
+            if Env.track() == "vm" {
+                storage.set("fileman.sort_col", .sort_col)
+                storage.set("fileman.sort_dir", .sort_dir)
+            }
             .RefreshView()
         }
 
         .ToggleHidden -> {
             .show_hidden = !.show_hidden
-            storage.set("fileman.show_hidden", if .show_hidden { "true" } else { "false" })
+            if Env.track() == "vm" { storage.set("fileman.show_hidden", if .show_hidden { "true" } else { "false" }) }
             .RefreshView()
         }
 
@@ -3112,7 +3308,7 @@ widget App {
         // ---- PLAN-023：地址栏 "..." 就地展开全链（不导航；导航后重回坍缩态）----
         .CrumbsExpand -> {
             .crumbs_expanded = true
-            .crumbs_head = .crumbs
+            .crumbs_head = build_crumbs(.current_path)
             .crumbs_tail = []
             .crumb_gap = false
         }
@@ -3142,7 +3338,7 @@ widget App {
                     if r.is_dir {
                         .NavTo(r.path)
                     } else {
-                        let par str = fs.parent(r.path)
+                        let par str = parent_of(r.path)
                         if par != "" {
                             .NavTo(par)
                         }
@@ -3152,19 +3348,22 @@ widget App {
                 if r.is_dir {
                     .NavTo(r.path)
                 } else {
-                    if .is_vm != "vm" {
-                        // PLAN-684 rev7：vue 轨读盘无执行面——文件打开仅 VM 轨
-                        toast("文件打开仅在 VM 轨可用 — 请使用 auto run -r vm")
-                    } else {
+                    if Env.track() != "vm" {
+                        .toast_kind = "info"
+                        .toast_msg = "文件打开仅在 VM 轨可用 — 请使用 auto run -r vm"
+                    }
+                    if Env.track() == "vm" {
                         // PLAN-016 T-09：文件 → 桌面 open_with 关联打开
                         let app str = app_for_ext(r.file_ext)
                         if app != "" && .in_desktop {
                             .__desktop_cmd = "open_with	" + app + "	" + r.path
-                            toast.success("正在打开: " + r.name)
+                            .toast_kind = "success"
+                            .toast_msg = "正在打开: " + r.name
                         } else {
                             // R5：无关联 → 系统默认程序（cmd start 关联 verb）
                             process.spawn(["cmd", "/c", "start", "", r.path])
-                            toast("已调用系统默认程序打开: " + r.name)
+                            .toast_kind = "info"
+                            .toast_msg = "已调用系统默认程序打开: " + r.name
                         }
                     }
                 }
@@ -3190,23 +3389,39 @@ widget App {
         .CommitRename -> {
             let old_path str = .rename_path
             .rename_open = false
-            // PLAN-684 rev7：vue 轨读盘无写面（fs.rename 等 VM native）——
-            // 写操作统一守卫，后端写端点为后续债务（债册 P684 登记）。
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
-                .editing_id = -1
-                .rename_path = ""
-            } else {
+            if Env.track() != "vm" {
+                if .editing_id >= 0 && .edit_name != "" && old_path != "" {
+                    let res = fs_rename(old_path, .edit_name).await
+                    if res.ok {
+                        .toast_kind = "success"
+                        .toast_msg = "已重命名为: " + .edit_name
+                        .editing_id = -1
+                        .rename_path = ""
+                        .NavTo(.current_path)
+                    } else {
+                        .toast_kind = "error"
+                        .toast_msg = res.error
+                        .editing_id = -1
+                        .rename_path = ""
+                    }
+                } else {
+                    .editing_id = -1
+                    .rename_path = ""
+                }
+            }
+            if Env.track() == "vm" {
             if .editing_id >= 0 && .edit_name != "" && old_path != "" {
                 let new_path str = fs.join(.current_path, .edit_name)
                 if new_path == old_path {
                     // 未改名
                 } else {
                     if file.exists(new_path) {
-                        toast.error("已存在同名项目: " + .edit_name)
+                        .toast_kind = "error"
+                        .toast_msg = "已存在同名项目: " + .edit_name
                     } else {
                         fs.rename(old_path, new_path)
-                        toast.success("已重命名为: " + .edit_name)
+                        .toast_kind = "success"
+                        .toast_msg = "已重命名为: " + .edit_name
                     }
                 }
                 .editing_id = -1
@@ -3261,7 +3476,8 @@ widget App {
                 .clipboard_name = r.name
                 .clipboard_is_dir = r.is_dir
                 .clipboard_label = "已复制: " + r.name
-                toast("已复制: " + r.name)
+                .toast_kind = "info"
+                .toast_msg = "已复制: " + r.name
             }
         }
 
@@ -3275,30 +3491,61 @@ widget App {
                 .clipboard_name = r.name
                 .clipboard_is_dir = r.is_dir
                 .clipboard_label = "已剪切: " + r.name
-                toast("已剪切: " + r.name)
+                .toast_kind = "info"
+                .toast_msg = "已剪切: " + r.name
             }
         }
 
         .CtxPaste -> {
             .ctx_id = -1
-            // PLAN-684 rev7：vue 轨写操作守卫（同 CommitRename）
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
-            } else {
+            if Env.track() != "vm" {
+                if .clipboard_path != "" {
+                    if .clipboard_op == "copy" {
+                        let res = fs_copy(.clipboard_path, .current_path, .clipboard_name).await
+                        if res.ok {
+                            .toast_kind = "success"
+                            .toast_msg = "已粘贴: " + .clipboard_name
+                            .NavTo(.current_path)
+                        } else {
+                            .toast_kind = "error"
+                            .toast_msg = res.error
+                        }
+                    } else if .clipboard_op == "cut" {
+                        let res = fs_move(.clipboard_path, .current_path, .clipboard_name).await
+                        if res.ok {
+                            .toast_kind = "success"
+                            .toast_msg = "已移动: " + .clipboard_name
+                            .clipboard_op = ""
+                            .clipboard_path = ""
+                            .clipboard_name = ""
+                            .clipboard_is_dir = false
+                            .clipboard_label = ""
+                            .NavTo(.current_path)
+                        } else {
+                            .toast_kind = "error"
+                            .toast_msg = res.error
+                        }
+                    }
+                }
+            }
+            if Env.track() == "vm" {
             if .clipboard_path != "" {
                 let dst str = fs.join(.current_path, .clipboard_name)
                 if file.exists(dst) {
-                    toast.error("已存在同名项目: " + .clipboard_name)
+                    .toast_kind = "error"
+                    .toast_msg = "已存在同名项目: " + .clipboard_name
                 } else {
                     if .clipboard_op == "copy" {
                         // copy 是 .at 关键字（TokenKind::Copy），.copy 不可
                         // 调用——单文件与目录统一走 copy_recursive（native.rs
                         // 对文件分支即 std::fs::copy）
                         fs.copy_recursive(.clipboard_path, dst)
-                        toast.success("已粘贴: " + .clipboard_name)
+                        .toast_kind = "success"
+                        .toast_msg = "已粘贴: " + .clipboard_name
                     } else if .clipboard_op == "cut" {
                         fs.rename(.clipboard_path, dst)
-                        toast.success("已移动: " + .clipboard_name)
+                        .toast_kind = "success"
+                        .toast_msg = "已移动: " + .clipboard_name
                         .clipboard_op = ""
                         .clipboard_path = ""
                         .clipboard_name = ""
@@ -3353,21 +3600,46 @@ widget App {
         .CommitNew -> {
             let name str = .new_modal_name
             .new_modal_open = false
-            // PLAN-684 rev7：vue 轨读盘已达（back_fs）——写面仍 VM 专属。
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
-            } else {
+            if Env.track() != "vm" {
+                if name != "" {
+                    if .new_modal_type == "folder" {
+                        let res = fs_mkdir(.current_path, name).await
+                        if res.ok {
+                            .toast_kind = "success"
+                            .toast_msg = "已创建文件夹: " + name
+                            .NavTo(.current_path)
+                        } else {
+                            .toast_kind = "error"
+                            .toast_msg = res.error
+                        }
+                    } else {
+                        let res = fs_new_file(.current_path, name).await
+                        if res.ok {
+                            .toast_kind = "success"
+                            .toast_msg = "已创建文件: " + name
+                            .NavTo(.current_path)
+                        } else {
+                            .toast_kind = "error"
+                            .toast_msg = res.error
+                        }
+                    }
+                }
+            }
+            if Env.track() == "vm" {
             if name != "" {
                 let p str = fs.join(.current_path, name)
                 if file.exists(p) {
-                    toast.error("已存在同名项目: " + name)
+                    .toast_kind = "error"
+                    .toast_msg = "已存在同名项目: " + name
                 } else {
                     if .new_modal_type == "folder" {
                         file.create_dir(p)
-                        toast.success("已创建文件夹: " + name)
+                        .toast_kind = "success"
+                        .toast_msg = "已创建文件夹: " + name
                     } else {
                         file.write_text(p, "")
-                        toast.success("已创建文件: " + name)
+                        .toast_kind = "success"
+                        .toast_msg = "已创建文件: " + name
                     }
                     .NavTo(.current_path)
                 }
@@ -3394,10 +3666,22 @@ widget App {
             .confirm_del_open = false
             .confirm_del_id = -1
             .confirm_del_path = ""
-            // PLAN-684 rev7：vue 轨写操作守卫（同 CommitRename）
-            if .is_vm != "vm" {
-                toast("写操作仅在 VM 轨可用 — 请使用 auto run -r vm")
-            } else {
+            if Env.track() != "vm" {
+                if del_path != "" {
+                    let res = fs_delete(del_path).await
+                    if res.ok {
+                        .toast_kind = "success"
+                        .toast_msg = "已删除: " + del_name
+                        .SelectItem(-1)
+                        .selected_info = "未选中任何项目"
+                        .NavTo(.current_path)
+                    } else {
+                        .toast_kind = "error"
+                        .toast_msg = res.error
+                    }
+                }
+            }
+            if Env.track() == "vm" {
             if del_path != "" {
                 var is_dir_target bool = false
                 if del_id >= 0 && del_id < .files_view.len() {
@@ -3416,14 +3700,17 @@ widget App {
                     }
                     if kids == 0 {
                         file.remove_dir(del_path)
-                        toast.success("已删除空文件夹: " + del_name)
+                        .toast_kind = "success"
+                        .toast_msg = "已删除空文件夹: " + del_name
                     } else {
                         file.remove_dir_all(del_path)
-                        toast.success("已删除文件夹（含 " + kids.str() + " 项）: " + del_name)
+                        .toast_kind = "success"
+                        .toast_msg = "已删除文件夹（含 " + kids.str() + " 项）: " + del_name
                     }
                 } else {
                     file.delete(del_path)
-                    toast.success("已删除: " + del_name)
+                    .toast_kind = "success"
+                    .toast_msg = "已删除: " + del_name
                 }
                 .SelectItem(-1)
                 .selected_info = "未选中任何项目"
@@ -3441,7 +3728,7 @@ widget App {
         // ---- R5：行 hover 高亮驱动 ----
         // PLAN-006：大目录门控——>2000 项时 mousemove 驱动的 hover 状态
         // 翻转引发全量行重渲染，门控为 no-op（小目录高亮不变）。
-        .RowHover(id) -> {
+        .RowHover(id int) -> {
             if .d_total > 2000 {
                 return
             }

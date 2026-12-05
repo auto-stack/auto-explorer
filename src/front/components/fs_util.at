@@ -25,38 +25,38 @@ pub fn format_size(n int) str {
 }
 
 /// 类型列标签（目录/扩展名分派；未知扩展名 = 大写 + " 文件"）
-pub fn type_label(ext str, is_dir bool) str {
+pub fn type_label(file_ext str, is_dir bool) str {
     if is_dir {
         return "文件夹"
     }
-    if ext == "md" || ext == "txt" || ext == "log" || ext == "pdf" || ext == "doc" || ext == "docx" {
+    if file_ext == "md" || file_ext == "txt" || file_ext == "log" || file_ext == "pdf" || file_ext == "doc" || file_ext == "docx" {
         return "文档"
     }
-    if ext == "toml" || ext == "json" || ext == "rs" || ext == "at" || ext == "js" || ext == "ts" || ext == "py" || ext == "sh" || ext == "yaml" || ext == "yml" || ext == "html" || ext == "css" {
+    if file_ext == "toml" || file_ext == "json" || file_ext == "rs" || file_ext == "at" || file_ext == "js" || file_ext == "ts" || file_ext == "py" || file_ext == "sh" || file_ext == "yaml" || file_ext == "yml" || file_ext == "html" || file_ext == "css" {
         return "代码"
     }
-    if ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "gif" || ext == "webp" || ext == "bmp" || ext == "svg" || ext == "ico" {
+    if file_ext == "png" || file_ext == "jpg" || file_ext == "jpeg" || file_ext == "gif" || file_ext == "webp" || file_ext == "bmp" || file_ext == "svg" || file_ext == "ico" {
         return "图像"
     }
-    if ext == "zip" || ext == "gz" || ext == "tar" || ext == "rar" || ext == "7z" {
+    if file_ext == "zip" || file_ext == "gz" || file_ext == "tar" || file_ext == "rar" || file_ext == "7z" {
         return "压缩包"
     }
-    if ext == "csv" || ext == "xlsx" || ext == "xls" {
+    if file_ext == "csv" || file_ext == "xlsx" || file_ext == "xls" {
         return "表格"
     }
-    if ext == "mp3" || ext == "wav" || ext == "flac" || ext == "ogg" {
+    if file_ext == "mp3" || file_ext == "wav" || file_ext == "flac" || file_ext == "ogg" {
         return "音频"
     }
-    if ext == "mp4" || ext == "mkv" || ext == "avi" || ext == "mov" || ext == "webm" {
+    if file_ext == "mp4" || file_ext == "mkv" || file_ext == "avi" || file_ext == "mov" || file_ext == "webm" {
         return "视频"
     }
-    if ext == "exe" || ext == "msi" || ext == "dll" {
+    if file_ext == "exe" || file_ext == "msi" || file_ext == "dll" {
         return "可执行"
     }
-    if ext == "" {
+    if file_ext == "" {
         return "文件"
     }
-    return ext + " 文件"
+    return file_ext + " 文件"
 }
 
 /// 隐藏名判定（dot-prefix；Windows 隐藏属性 stdlib 不可达，v1 口径）
@@ -109,8 +109,8 @@ pub fn fmt_date(t int) str {
 /// PLAN-023：媒体管线可缩略的图片扩展名（image_pipeline supported_media_path
 /// 同款白名单：jpg/jpeg/png/webp——gif/bmp/svg/ico 管线解码器不收，照旧
 /// FileIcon）。thumb 队列的 app 侧预门，避免排注定失败的活。
-pub fn is_image_ext(ext str) bool {
-    if ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "webp" {
+pub fn is_image_ext(file_ext str) bool {
+    if file_ext == "jpg" || file_ext == "jpeg" || file_ext == "png" || file_ext == "webp" {
         return true
     }
     return false
@@ -169,7 +169,7 @@ pub fn parent_of(p str) str {
 
 /// 末段名（fs.filename 纯函数版；盘根/裸盘 → ""——面包屑根段回退全路径串）
 pub fn base_name(p str) str {
-    if p.len() <= 3 && p.sub(1, 2) == ":" {
+    if p.len() >= 2 && p.len() <= 3 && p.sub(1, 2) == ":" {
         return ""
     }
     var i int = p.len() - 1
@@ -368,10 +368,12 @@ pub fn sort_indices(ranks List, keys List, idx List, desc bool) List {
                         if cr[p] > cr[q] {
                             left_first = false
                         } else {
+                            let kl str = "" + ck[p]
+                            let kr str = "" + ck[q]
                             if desc {
-                                if ck[p] > ck[q] { left_first = true }
+                                if kl > kr { left_first = true }
                             } else {
-                                if ck[p] <= ck[q] { left_first = true }
+                                if kl <= kr { left_first = true }
                             }
                         }
                     }
@@ -401,11 +403,11 @@ pub fn sort_indices(ranks List, keys List, idx List, desc bool) List {
 /// PLAN-016 T-09：扩展名 → 桌面 open_with 关联（v1 静态表——注册表
 /// `opens:` 投影面落地前，027 内置默认关联；与 041/031 pac.at opens
 /// 声明保持同源，host 执行臂仍按注册表校验）。无关联返回 ""。
-pub fn app_for_ext(ext str) str {
-    if ext == "txt" || ext == "md" || ext == "log" || ext == "at" || ext == "rs" || ext == "toml" || ext == "json" || ext == "yaml" || ext == "yml" || ext == "py" || ext == "js" || ext == "ts" || ext == "html" || ext == "css" || ext == "csv" {
+pub fn app_for_ext(file_ext str) str {
+    if file_ext == "txt" || file_ext == "md" || file_ext == "log" || file_ext == "at" || file_ext == "rs" || file_ext == "toml" || file_ext == "json" || file_ext == "yaml" || file_ext == "yml" || file_ext == "py" || file_ext == "js" || file_ext == "ts" || file_ext == "html" || file_ext == "css" || file_ext == "csv" {
         return "041-auto-edit"
     }
-    if ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "webp" || ext == "gif" || ext == "bmp" || ext == "svg" || ext == "ico" {
+    if file_ext == "jpg" || file_ext == "jpeg" || file_ext == "png" || file_ext == "webp" || file_ext == "gif" || file_ext == "bmp" || file_ext == "svg" || file_ext == "ico" {
         return "031-image-viewer"
     }
     return ""

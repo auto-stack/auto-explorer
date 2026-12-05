@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""PLAN-064 B-A26 / AC-A26 acceptance suite for 027-file-manager (`D:/autostack/auto-explorer`).
+
+Exercises the real `auto-ui-tool --internal-vm-exec-ace` package lane:
+  1. Cold boot with isolated `AUTO_EXPLORER_ROOT`, directory listing (`booted`, `back_fs`,
+     `current_path`, `d_total`), deep path breadcrumb collapse (`crumb_gap`) & expand (`CrumbsExpand`).
+  2. Real create folder (`CommitNew`), copy (`CtxCopy` + `CtxPaste`), move (`CtxCut` + `CtxPaste`),
+     rename (`CommitRename`), disk verification, and fresh-restart persistence.
+  3. Name conflict rejection and OS ACL write-permission-denied (`icacls /deny`) rejection,
+     both preserving source files intact on disk with `toast_kind == "error"`.
+  4. Negative `AUTO_UI_ENGINE=vm` refusal (`VM_SESSION_FATAL`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+APP_ENTRY = REPO_ROOT / "src" / "front" / "app.at"
+DEFAULT_TOOL = pathlib.Path(
+    r"D:\autostack\plan-artifacts\plan-064\auto-os\build\debug\auto-ui-tool.exe"
+)
+
+
+def resolve_tool_bin() -> pathlib.Path:
+    env_bin = os.environ.get("AUTO_UI_ACE_BIN") or os.environ.get("AUTO_UI_TOOL_BIN")
+    if env_bin:
+        p = pathlib.Path(env_bin)
+        if not p.is_file():
+            raise FileNotFoundError(f"AUTO_UI_TOOL_BIN not found: {p}")
+        return p
+    if DEFAULT_TOOL.is_file():
+        return DEFAULT_TOOL
+    raise FileNotFoundError(
+        f"auto-ui-tool.exe not found at {DEFAULT_TOOL}; set AUTO_UI_TOOL_BIN"
+    )
+
+
+def package_states(ev: dict, instance: int = 0) -> dict:
+    sessions = ev.get("sessions") or []
+    if not sessions:
+        raise AssertionError("evidence missing sessions")
+    pkg = sessions[0].get("package_states") or []
+    if instance >= len(pkg):
+        raise AssertionError(f"missing package_states[{instance}] (len={len(pkg)})")
+    return dict(pkg[instance])
+
+
+def run_ace_explorer(
+    *,
+    explorer_root: pathlib.Path,
+    script: str = "",
+    hold_ms: int = 20000,
+    min_frames: int = 4,
+    tick_ms: int = 100,
+    engine: str = "ace",
+    expect_ok: bool = True,
+) -> tuple[int, str, str, dict | None]:
+    tool = resolve_tool_bin()
+    tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-explorer-ace-"))
+    ev_path = tmp_dir / "evidence.json"
+    try:
+        env = os.environ.copy()
+        env["AUTO_UI_ENGINE"] = engine
+        env["AUTO_UI_EVIDENCE_PATH"] = str(ev_path)
+        env["AUTO_UI_HOLD_MS"] = str(hold_ms)
+        env["AUTO_UI_MIN_FRAMES"] = str(min_frames)
+        env["AUTO_UI_TICK_INTERVAL_MS"] = str(tick_ms)
+        env["AUTO_EXPLORER_ROOT"] = str(explorer_root)
+        env.pop("AUTO_UI_HEADLESS", None)
+        if script:
+            env["AUTO_UI_SCRIPT"] = script
+        else:
+            env.pop("AUTO_UI_SCRIPT", None)
+
+        with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+            proc = subprocess.run(
+                [str(tool), "--internal-vm-exec-ace", str(APP_ENTRY)],
+                cwd=str(REPO_ROOT),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=out_f,
+                stderr=err_f,
+                timeout=120,
+            )
+            out_f.seek(0)
+            err_f.seek(0)
+            stdout = out_f.read().decode("utf-8", errors="replace")
+            stderr = err_f.read().decode("utf-8", errors="replace")
+
+        if expect_ok and proc.returncode != 0:
+            raise AssertionError(
+                f"auto-ui-tool failed (rc={proc.returncode})\n"
+                f"STDOUT:\n{stdout}\nSTDERR:\n{stderr}"
+            )
+        ev = (
+            json.loads(ev_path.read_text(encoding="utf-8"))
+            if ev_path.is_file()
+            else None
+        )
+        return proc.returncode, stdout, stderr, ev
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+class AutoExplorerAceAcceptanceTests(unittest.TestCase):
+    def test_01_cold_boot_isolated_dir_listing_and_crumb_collapse(self) -> None:
+        tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-boot-"))
+        root = tmp_dir / "root"
+        leaf = root / "alpha_dir" / "sub1" / "sub2" / "leaf"
+        try:
+            leaf.mkdir(parents=True)
+            (root / "hello.txt").write_text("hello ace\n", encoding="utf-8")
+            (root / ".hidden.txt").write_text("secret\n", encoding="utf-8")
+
+            # Boot -> verify root listing -> navigate to deep leaf -> expand crumbs
+            leaf_str = str(leaf.resolve())
+            script = (
+                "5:send:0:Tick,"
+                "6:send:0:Tick,"
+                "7:send:0:Tick,"
+                "8:send:0:Tick,"
+                "9:send:0:Tick,"
+                f"35:send:0:NavTo:{leaf_str},"
+                "45:send:0:CrumbsExpand"
+            )
+            _, _, stderr, ev = run_ace_explorer(
+                explorer_root=root, script=script, min_frames=4
+            )
+            assert ev is not None
+            self.assertEqual(ev.get("errors") or [], [])
+            self.assertGreaterEqual(int(ev.get("frames_rendered") or 0), 2)
+            self.assertIn("REQ GET /api/fs/home", stderr)
+            self.assertIn("REQ GET /api/fs/list", stderr)
+
+            ps = package_states(ev)
+            self.assertTrue(ps.get("booted"), ps)
+            self.assertTrue(ps.get("back_fs"), ps)
+            self.assertEqual(
+                os.path.normcase(str(ps.get("current_path"))),
+                os.path.normcase(leaf_str),
+            )
+            self.assertTrue(ps.get("crumbs_expanded"), ps)
+            self.assertFalse(ps.get("crumb_gap"), ps)
+
+            # Separate boot without CrumbsExpand to verify root count + collapsed crumbs
+            _, _, _, ev_root = run_ace_explorer(
+                explorer_root=root,
+                script="5:send:0:Tick,6:send:0:Tick,7:send:0:Tick,8:send:0:Tick,9:send:0:Tick,35:send:0:Tick",
+                min_frames=2,
+            )
+            assert ev_root is not None
+            ps_root = package_states(ev_root)
+            self.assertEqual(ps_root.get("d_total"), 3)
+            self.assertTrue(ps_root.get("crumb_gap"), ps_root)
+            self.assertEqual(
+                os.path.normcase(str(ps_root.get("current_path"))),
+                os.path.normcase(str(root.resolve())),
+            )
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_02_copy_move_rename_and_restart_persistence(self) -> None:
+        tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-ops-"))
+        root = tmp_dir / "root"
+        src_dir = root / "src_dir"
+        dst_dir = root / "dst_dir"
+        move_src = root / "move_src"
+        try:
+            src_dir.mkdir(parents=True)
+            dst_dir.mkdir(parents=True)
+            move_src.mkdir(parents=True)
+            (src_dir / "note.txt").write_text("hello ace", encoding="utf-8")
+            (move_src / "mover.txt").write_text("move payload", encoding="utf-8")
+
+            root_s = str(root.resolve())
+            src_s = str(src_dir.resolve())
+            dst_s = str(dst_dir.resolve())
+            move_s = str(move_src.resolve())
+            created_s = str((root / "created_dir").resolve())
+
+            script = ",".join(
+                [
+                    "5:send:0:Tick",
+                    "6:send:0:Tick",
+                    "7:send:0:Tick",
+                    "8:send:0:Tick",
+                    "9:send:0:Tick",
+                    # 1) Create folder created_dir at root
+                    "35:send:0:NewFolderOpen",
+                    "36:send:0:SetNewName:created_dir",
+                    "37:send:0:CommitNew",
+                    # 2) Copy note.txt from src_dir -> dst_dir, then rename it
+                    f"45:send:0:NavTo:{src_s}",
+                    "53:send:0:ItemCtx:0",
+                    "54:send:0:CtxCopy",
+                    f"56:send:0:NavTo:{dst_s}",
+                    "64:send:0:CtxPaste",
+                    "72:send:0:StartRename:0",
+                    "73:send:0:SetEditName:note_renamed.txt",
+                    "74:send:0:CommitRename",
+                    # 3) Cut/move mover.txt from move_src -> created_dir
+                    f"82:send:0:NavTo:{move_s}",
+                    "90:send:0:ItemCtx:0",
+                    "91:send:0:CtxCut",
+                    f"93:send:0:NavTo:{created_s}",
+                    "101:send:0:CtxPaste",
+                ]
+            )
+            _, _, _, ev1 = run_ace_explorer(
+                explorer_root=root, script=script, hold_ms=30000, min_frames=4
+            )
+            assert ev1 is not None
+            self.assertEqual(ev1.get("errors") or [], [])
+
+            # Verify filesystem state on disk
+            self.assertTrue((root / "created_dir").is_dir())
+            self.assertTrue((src_dir / "note.txt").is_file())
+            self.assertEqual((src_dir / "note.txt").read_text(encoding="utf-8"), "hello ace")
+            self.assertTrue((dst_dir / "note_renamed.txt").is_file())
+            self.assertEqual(
+                (dst_dir / "note_renamed.txt").read_text(encoding="utf-8"), "hello ace"
+            )
+            self.assertFalse((move_src / "mover.txt").exists())
+            self.assertTrue((root / "created_dir" / "mover.txt").is_file())
+            self.assertEqual(
+                (root / "created_dir" / "mover.txt").read_text(encoding="utf-8"),
+                "move payload",
+            )
+
+            # Restart a fresh ACE session against the same isolated root and inspect created_dir
+            restart_script = (
+                "5:send:0:Tick,"
+                "6:send:0:Tick,"
+                "7:send:0:Tick,"
+                "8:send:0:Tick,"
+                "9:send:0:Tick,"
+                f"35:send:0:NavTo:{created_s},"
+                "45:send:0:SelectItem:0"
+            )
+            _, _, _, ev2 = run_ace_explorer(
+                explorer_root=root, script=restart_script, hold_ms=20000, min_frames=4
+            )
+            assert ev2 is not None
+            self.assertEqual(ev2.get("errors") or [], [])
+            ps2 = package_states(ev2)
+            self.assertEqual(ps2.get("d_total"), 1)
+            self.assertEqual(ps2.get("selected_name"), "mover.txt")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_03_permission_denied_and_conflict_preserve_source(self) -> None:
+        tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-err-"))
+        root = tmp_dir / "root"
+        locked_dir = root / "locked_dir"
+        try:
+            locked_dir.mkdir(parents=True)
+            (root / "alpha.txt").write_text("alpha", encoding="utf-8")
+            (root / "beta.txt").write_text("beta", encoding="utf-8")
+
+            # (a) Name conflict: rename index 1 (alpha.txt; dirs first so locked_dir=0, alpha.txt=1, beta.txt=2) -> beta.txt
+            conflict_script = (
+                "5:send:0:Tick,"
+                "6:send:0:Tick,"
+                "7:send:0:Tick,"
+                "8:send:0:Tick,"
+                "9:send:0:Tick,"
+                "35:send:0:StartRename:1,"
+                "36:send:0:SetEditName:beta.txt,"
+                "37:send:0:CommitRename"
+            )
+            _, _, _, ev_conflict = run_ace_explorer(
+                explorer_root=root, script=conflict_script, min_frames=4
+            )
+            assert ev_conflict is not None
+            self.assertEqual(ev_conflict.get("errors") or [], [])
+            ps_c = package_states(ev_conflict)
+            self.assertEqual(ps_c.get("toast_kind"), "error", ps_c)
+            self.assertTrue(bool(ps_c.get("toast_msg")), ps_c)
+            self.assertEqual((root / "alpha.txt").read_text(encoding="utf-8"), "alpha")
+            self.assertEqual((root / "beta.txt").read_text(encoding="utf-8"), "beta")
+
+            # (b) OS ACL write-permission-denied on locked_dir: try moving alpha.txt into locked_dir
+            subprocess.run(
+                ["icacls", str(locked_dir), "/deny", "*S-1-1-0:(WD,AD)"],
+                check=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            try:
+                locked_s = str(locked_dir.resolve())
+                acl_script = (
+                    "5:send:0:Tick,"
+                    "6:send:0:Tick,"
+                    "7:send:0:Tick,"
+                    "8:send:0:Tick,"
+                    "9:send:0:Tick,"
+                    "35:send:0:ItemCtx:1,"
+                    "36:send:0:CtxCut,"
+                    f"38:send:0:NavTo:{locked_s},"
+                    "46:send:0:CtxPaste"
+                )
+                _, _, _, ev_acl = run_ace_explorer(
+                    explorer_root=root, script=acl_script, min_frames=4
+                )
+                assert ev_acl is not None
+                self.assertEqual(ev_acl.get("errors") or [], [])
+                ps_a = package_states(ev_acl)
+                self.assertEqual(
+                    os.path.normcase(str(ps_a.get("current_path"))),
+                    os.path.normcase(locked_s),
+                    ps_a,
+                )
+                self.assertEqual(ps_a.get("toast_kind"), "error", ps_a)
+                self.assertTrue(bool(ps_a.get("toast_msg")), ps_a)
+                self.assertTrue((root / "alpha.txt").is_file())
+                self.assertEqual((root / "alpha.txt").read_text(encoding="utf-8"), "alpha")
+                self.assertFalse((locked_dir / "alpha.txt").exists())
+            finally:
+                subprocess.run(
+                    ["icacls", str(locked_dir), "/remove:d", "*S-1-1-0"],
+                    check=False,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_04_vm_engine_refusal(self) -> None:
+        tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-vm-"))
+        root = tmp_dir / "root"
+        try:
+            root.mkdir(parents=True)
+            rc, _, stderr, _ = run_ace_explorer(
+                explorer_root=root, engine="vm", expect_ok=False, hold_ms=3000, min_frames=1
+            )
+            self.assertNotEqual(rc, 0)
+            self.assertIn("VM_SESSION_FATAL", stderr)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

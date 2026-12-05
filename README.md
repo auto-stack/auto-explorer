@@ -78,3 +78,12 @@ AutoOS 通过 [`apps/027-file-manager`](https://github.com/auto-stack/auto-os/tr
 - 视图全语义 token 类（bg-background/bg-card/bg-accent 等；其中 `bg-accent`
   为 Tailwind hover 语义位，非品牌 accent 色）；目录列表/排序/选择/持久化
   与文件内容身份不受换肤影响。
+
+## ACE 桌面验收（auto-os/PLAN-064 B-A26）
+
+使用同源候选 `auto-ui-tool --internal-vm-exec-ace`（in-process `back-proxy`）验证隔离根目录列举、目录新建/复制/移动/重命名与重启持久化、同名冲突与 OS ACL 写权限拒绝保源文件、以及 `AUTO_UI_ENGINE=vm` 拒绝：
+
+```sh
+python tests/ace_acceptance.py -v
+```
+
