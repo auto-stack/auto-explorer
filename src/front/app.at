@@ -1451,14 +1451,14 @@ widget App {
                 // PLAN-684 rev7：vue 轨先试后端读盘（gallery back-proxy VM
                 // 会话 = 真盘；standalone a2r 骨架 fs_home()=""）——失败落
                 // 演示虚拟目录（仅后备）。
-                let h str = fs_home().await
+                let h str = fs_home().wait
                 if h != "" {
                     .home = h
                     .back_fs = true
                     .quick.push({ path: h, label: "主目录", is_home: true })
                     // 快捷访问：主目录一次列目录的成员判定（fs.join 为
                     // __vmOnly，路径直取条目自带的 path）
-                    let home_ls = fs_list(h).await
+                    let home_ls = fs_list(h).wait
                     if home_ls.ok {
                         var qnames = ["桌面", "文档", "下载", "图片", "音乐"]
                         var qdirs = ["Desktop", "Documents", "Downloads", "Pictures", "Music"]
@@ -1482,7 +1482,7 @@ widget App {
                         }
                     }
                     // 盘符探测走后端（C..Z exists 门控）
-                    let drv = fs_drives().await
+                    let drv = fs_drives().wait
                     var d int = 0
                     while d < drv.len() {
                         let de = drv[d]
@@ -1577,7 +1577,7 @@ widget App {
             if .downloads_loading { return }
             .downloads_loading = true
             try {
-                let result = json.parse(explorer_download_list().await)
+                let result = json.parse(explorer_download_list().wait)
                 if result.ok == true {
                     .download_items = download_cards(result.tasks)
                     .downloads_error = ""
@@ -1607,13 +1607,13 @@ widget App {
             try {
                 var intent = .download_intent
                 if intent == "" || .download_directory != directory {
-                    intent = explorer_download_intent().await
+                    intent = explorer_download_intent().wait
                     if .download_url == url {
                         .download_intent = intent
                         .download_directory = directory
                     }
                 }
-                let result = json.parse(explorer_download_submit(intent, url, directory).await)
+                let result = json.parse(explorer_download_submit(intent, url, directory).wait)
                 if result.ok == true {
                     .download_selected = "" + result.task.task_id
                     if .download_url == url {
@@ -1640,7 +1640,7 @@ widget App {
             if parts.len() != 2 { return }
             let action str = parts[0]
             try {
-                let result = json.parse(explorer_download_action(parts[1], action).await)
+                let result = json.parse(explorer_download_action(parts[1], action).wait)
                 if result.ok != true {
                     .download_error = "" + result.message
                     return
@@ -1853,7 +1853,7 @@ widget App {
                 // demo:// 静态演示无导航；骨架后端 fs_home()="" 时 boot 已落
                 // 演示态（back_fs=false），本分支不达。
                 if .back_fs && !target_path.contains("demo://") {
-                    let res = fs_list(target_path).await
+                    let res = fs_list(target_path).wait
                     if !res.ok {
                         .toast_kind = "error"
                         .toast_msg = "无法打开: " + target_path
@@ -2461,7 +2461,7 @@ widget App {
                 while pi < .paste_queue.len() {
                     let item = .paste_queue[pi]
                     if item.op == "cut" {
-                        let r = fs_move(item.path, .current_path, item.name).await
+                        let r = fs_move(item.path, .current_path, item.name).wait
                         if r.ok {
                             done = done + 1
                         } else {
@@ -2469,7 +2469,7 @@ widget App {
                             err_msg = r.error
                         }
                     } else {
-                        let r = fs_copy(item.path, .current_path, item.name).await
+                        let r = fs_copy(item.path, .current_path, item.name).wait
                         if r.ok {
                             done = done + 1
                         } else {
@@ -2757,7 +2757,7 @@ widget App {
                 var failed int = 0
                 var i int = 0
                 while i < .sel_paths.len() {
-                    let r = fs_delete(.sel_paths[i]).await
+                    let r = fs_delete(.sel_paths[i]).wait
                     if r.ok {
                         done = done + 1
                     } else {
@@ -3121,7 +3121,7 @@ widget App {
                     .preview_text_note = "前 8KB · 全文 " + format_size(sz)
                 } else {
                     // PLAN-003：vue 轨走 HTTP 端点（api.at fs_text）
-                    let th = fs_text(pth).await
+                    let th = fs_text(pth).wait
                     if th.ok {
                         .preview_text = th.head
                         .preview_text_note = "前 8KB · 全文 " + format_size(th.total)
@@ -3391,7 +3391,7 @@ widget App {
             .rename_open = false
             if Env.track() != "vm" {
                 if .editing_id >= 0 && .edit_name != "" && old_path != "" {
-                    let res = fs_rename(old_path, .edit_name).await
+                    let res = fs_rename(old_path, .edit_name).wait
                     if res.ok {
                         .toast_kind = "success"
                         .toast_msg = "已重命名为: " + .edit_name
@@ -3501,7 +3501,7 @@ widget App {
             if Env.track() != "vm" {
                 if .clipboard_path != "" {
                     if .clipboard_op == "copy" {
-                        let res = fs_copy(.clipboard_path, .current_path, .clipboard_name).await
+                        let res = fs_copy(.clipboard_path, .current_path, .clipboard_name).wait
                         if res.ok {
                             .toast_kind = "success"
                             .toast_msg = "已粘贴: " + .clipboard_name
@@ -3511,7 +3511,7 @@ widget App {
                             .toast_msg = res.error
                         }
                     } else if .clipboard_op == "cut" {
-                        let res = fs_move(.clipboard_path, .current_path, .clipboard_name).await
+                        let res = fs_move(.clipboard_path, .current_path, .clipboard_name).wait
                         if res.ok {
                             .toast_kind = "success"
                             .toast_msg = "已移动: " + .clipboard_name
@@ -3603,7 +3603,7 @@ widget App {
             if Env.track() != "vm" {
                 if name != "" {
                     if .new_modal_type == "folder" {
-                        let res = fs_mkdir(.current_path, name).await
+                        let res = fs_mkdir(.current_path, name).wait
                         if res.ok {
                             .toast_kind = "success"
                             .toast_msg = "已创建文件夹: " + name
@@ -3613,7 +3613,7 @@ widget App {
                             .toast_msg = res.error
                         }
                     } else {
-                        let res = fs_new_file(.current_path, name).await
+                        let res = fs_new_file(.current_path, name).wait
                         if res.ok {
                             .toast_kind = "success"
                             .toast_msg = "已创建文件: " + name
@@ -3668,7 +3668,7 @@ widget App {
             .confirm_del_path = ""
             if Env.track() != "vm" {
                 if del_path != "" {
-                    let res = fs_delete(del_path).await
+                    let res = fs_delete(del_path).wait
                     if res.ok {
                         .toast_kind = "success"
                         .toast_msg = "已删除: " + del_name
