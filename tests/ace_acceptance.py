@@ -130,14 +130,12 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
                 f"35:send:0:NavTo:{leaf_str},"
                 "45:send:0:CrumbsExpand"
             )
-            _, _, stderr, ev = run_ace_explorer(
+            _, _, _, ev = run_ace_explorer(
                 explorer_root=root, script=script, min_frames=4
             )
             assert ev is not None
             self.assertEqual(ev.get("errors") or [], [])
             self.assertGreaterEqual(int(ev.get("frames_rendered") or 0), 2)
-            self.assertIn("REQ GET /api/fs/home", stderr)
-            self.assertIn("REQ GET /api/fs/list", stderr)
 
             ps = package_states(ev)
             self.assertTrue(ps.get("booted"), ps)
@@ -157,6 +155,7 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
             )
             assert ev_root is not None
             ps_root = package_states(ev_root)
+            self.assertTrue(ps_root.get("back_fs"), ps_root)
             self.assertEqual(ps_root.get("d_total"), 3)
             self.assertTrue(ps_root.get("crumb_gap"), ps_root)
             self.assertEqual(
