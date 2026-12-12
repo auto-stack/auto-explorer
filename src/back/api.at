@@ -21,33 +21,33 @@
 use downloads
 
 pub type FpTaskView = {
-    task_id: str,
-    file_name: str,
-    source_app_id: str,
-    source_app_name: str,
-    host_domain: str,
-    save_dir: str,
-    managed_target: str,
-    state: str,
-    state_label: str,
-    bytes_written: int,
-    total_bytes: int,
-    progress_pct: int,
-    indeterminate: bool,
-    size_label: str,
-    speed_label: str,
-    eta_label: str,
-    version: int,
-    error_code: str,
-    error_message: str,
-    can_pause: bool,
-    can_resume: bool,
-    can_cancel: bool,
-    can_retry: bool,
-    can_open_dir: bool,
-    primary_action: str,
-    primary_label: str,
-    action_payload: str,
+    task_id: str
+    file_name: str
+    source_app_id: str
+    source_app_name: str
+    host_domain: str
+    save_dir: str
+    managed_target: str
+    state: str
+    state_label: str
+    bytes_written: int
+    total_bytes: int
+    progress_pct: int
+    indeterminate: bool
+    size_label: str
+    speed_label: str
+    eta_label: str
+    version: int
+    error_code: str
+    error_message: str
+    can_pause: bool
+    can_resume: bool
+    can_cancel: bool
+    can_retry: bool
+    can_open_dir: bool
+    primary_action: str
+    primary_label: str
+    action_payload: str
 }
 
 pub type DirEntry = {
@@ -66,18 +66,18 @@ pub type DirListing = {
 
 fn impl_list(path str) DirListing {
     if path == "" {
-        return { ok: false, path: "", entries: [] }
+        return DirListing { ok: false, path: "", entries: [] }
     }
     let can str = fs.canonical(path)
     if can == "" {
-        return { ok: false, path: "", entries: [] }
+        return DirListing { ok: false, path: "", entries: [] }
     }
-    if !file.is_dir(can) {
-        return { ok: false, path: "", entries: [] }
+    if !fs.is_dir(can) {
+        return DirListing { ok: false, path: "", entries: [] }
     }
     let raw str = fs.read_dir(can)
     if raw == "" {
-        return { ok: false, path: "", entries: [] }
+        return DirListing { ok: false, path: "", entries: [] }
     }
     let names = json.parse(raw)
     var out []DirEntry = []
@@ -87,12 +87,12 @@ fn impl_list(path str) DirListing {
         out.push(DirEntry {
             name: nm,
             path: pp,
-            is_dir: file.is_dir(pp),
-            size: file.size(pp),
+            is_dir: fs.is_dir(pp),
+            size: fs.metadata(pp),
             mtime: fs.mtime(pp)
         })
     }
-    return { ok: true, path: can, entries: out }
+    return DirListing { ok: true, path: can, entries: out }
 }
 
 fn impl_home() str {
@@ -113,8 +113,8 @@ fn impl_drives() []DirEntry {
     var k int = 0
     while k < letters.len() {
         let root str = letters[k] + ":/"
-        if file.exists(root) {
-            if file.is_dir(root) {
+        if File.exists(root) {
+            if fs.is_dir(root) {
                 out.push(DirEntry {
                     name: letters[k] + ":",
                     path: root,
@@ -156,16 +156,16 @@ pub type TextHead = {
 
 fn impl_text(path str) TextHead {
     if path == "" {
-        return { ok: false, head: "", total: 0 }
+        return TextHead { ok: false, head: "", total: 0 }
     }
     let can str = fs.canonical(path)
     if can == "" {
-        return { ok: false, head: "", total: 0 }
+        return TextHead { ok: false, head: "", total: 0 }
     }
-    if file.is_dir(can) {
-        return { ok: false, head: "", total: 0 }
+    if fs.is_dir(can) {
+        return TextHead { ok: false, head: "", total: 0 }
     }
-    return { ok: true, head: file.read_text_range(can, 0, 8192), total: file.size(can) }
+    return TextHead { ok: true, head: File.read_text_range(can, 0, 8192), total: fs.metadata(can) }
 }
 
 /// GET /api/fs/text?path=.. — 文本文件头 8KB（预览面板文本形态）
@@ -212,144 +212,144 @@ fn valid_entry_name(name str) bool {
 
 fn impl_mkdir(parent str, name str) FsOpResult {
     if !valid_entry_name(name) {
-        return { ok: false, error: "非法名称: " + name, path: "" }
+        return FsOpResult { ok: false, error: "非法名称: " + name, path: "" }
     }
     let can str = fs.canonical(parent)
-    if can == "" || !file.is_dir(can) {
-        return { ok: false, error: "目标目录不存在", path: "" }
+    if can == "" || !fs.is_dir(can) {
+        return FsOpResult { ok: false, error: "目标目录不存在", path: "" }
     }
     let dst str = fs.join(can, name)
-    if file.exists(dst) {
-        return { ok: false, error: "已存在同名项目: " + name, path: dst }
+    if File.exists(dst) {
+        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
     }
     try {
-        file.create_dir(dst)
+        fs.create_dir(dst)
     } catch {
-        return { ok: false, error: "创建文件夹失败（权限被拒绝）: " + name, path: dst }
+        return FsOpResult { ok: false, error: "创建文件夹失败（权限被拒绝）: " + name, path: dst }
     }
-    if !file.is_dir(dst) {
-        return { ok: false, error: "创建文件夹失败（权限被拒绝或路径无效）: " + name, path: dst }
+    if !fs.is_dir(dst) {
+        return FsOpResult { ok: false, error: "创建文件夹失败（权限被拒绝或路径无效）: " + name, path: dst }
     }
-    return { ok: true, error: "", path: dst }
+    return FsOpResult { ok: true, error: "", path: dst }
 }
 
 fn impl_new_file(parent str, name str) FsOpResult {
     if !valid_entry_name(name) {
-        return { ok: false, error: "非法名称: " + name, path: "" }
+        return FsOpResult { ok: false, error: "非法名称: " + name, path: "" }
     }
     let can str = fs.canonical(parent)
-    if can == "" || !file.is_dir(can) {
-        return { ok: false, error: "目标目录不存在", path: "" }
+    if can == "" || !fs.is_dir(can) {
+        return FsOpResult { ok: false, error: "目标目录不存在", path: "" }
     }
     let dst str = fs.join(can, name)
-    if file.exists(dst) {
-        return { ok: false, error: "已存在同名项目: " + name, path: dst }
+    if File.exists(dst) {
+        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
     }
     try {
-        file.write_text(dst, "")
+        fs.write(dst, "")
     } catch {
-        return { ok: false, error: "创建文件失败（权限被拒绝）: " + name, path: dst }
+        return FsOpResult { ok: false, error: "创建文件失败（权限被拒绝）: " + name, path: dst }
     }
-    if !file.exists(dst) {
-        return { ok: false, error: "创建文件失败（权限被拒绝或路径无效）: " + name, path: dst }
+    if !File.exists(dst) {
+        return FsOpResult { ok: false, error: "创建文件失败（权限被拒绝或路径无效）: " + name, path: dst }
     }
-    return { ok: true, error: "", path: dst }
+    return FsOpResult { ok: true, error: "", path: dst }
 }
 
 fn impl_rename(old_path str, new_name str) FsOpResult {
     if !valid_entry_name(new_name) {
-        return { ok: false, error: "非法名称: " + new_name, path: "" }
+        return FsOpResult { ok: false, error: "非法名称: " + new_name, path: "" }
     }
     let can_old str = fs.canonical(old_path)
-    if can_old == "" || !file.exists(can_old) {
-        return { ok: false, error: "源文件不存在", path: "" }
+    if can_old == "" || !File.exists(can_old) {
+        return FsOpResult { ok: false, error: "源文件不存在", path: "" }
     }
     let parent str = fs.parent(can_old)
-    if parent == "" || !file.is_dir(parent) {
-        return { ok: false, error: "父目录不可用", path: "" }
+    if parent == "" || !fs.is_dir(parent) {
+        return FsOpResult { ok: false, error: "父目录不可用", path: "" }
     }
     let dst str = fs.join(parent, new_name)
     if dst == can_old {
-        return { ok: true, error: "", path: dst }
+        return FsOpResult { ok: true, error: "", path: dst }
     }
-    if file.exists(dst) {
-        return { ok: false, error: "已存在同名项目: " + new_name, path: dst }
+    if File.exists(dst) {
+        return FsOpResult { ok: false, error: "已存在同名项目: " + new_name, path: dst }
     }
     try {
         fs.rename(can_old, dst)
     } catch {
-        return { ok: false, error: "重命名失败（权限被拒绝）: " + new_name, path: can_old }
+        return FsOpResult { ok: false, error: "重命名失败（权限被拒绝）: " + new_name, path: can_old }
     }
-    if !file.exists(dst) {
-        return { ok: false, error: "重命名失败（权限被拒绝）: " + new_name, path: can_old }
+    if !File.exists(dst) {
+        return FsOpResult { ok: false, error: "重命名失败（权限被拒绝）: " + new_name, path: can_old }
     }
-    return { ok: true, error: "", path: dst }
+    return FsOpResult { ok: true, error: "", path: dst }
 }
 
 fn impl_copy(src_path str, dst_dir str, name str) FsOpResult {
     if !valid_entry_name(name) {
-        return { ok: false, error: "非法名称: " + name, path: "" }
+        return FsOpResult { ok: false, error: "非法名称: " + name, path: "" }
     }
     let can_src str = fs.canonical(src_path)
-    if can_src == "" || !file.exists(can_src) {
-        return { ok: false, error: "源文件不存在", path: "" }
+    if can_src == "" || !File.exists(can_src) {
+        return FsOpResult { ok: false, error: "源文件不存在", path: "" }
     }
     let can_dst str = fs.canonical(dst_dir)
-    if can_dst == "" || !file.is_dir(can_dst) {
-        return { ok: false, error: "目标目录不存在", path: "" }
+    if can_dst == "" || !fs.is_dir(can_dst) {
+        return FsOpResult { ok: false, error: "目标目录不存在", path: "" }
     }
     let dst str = fs.join(can_dst, name)
-    if file.exists(dst) {
-        return { ok: false, error: "已存在同名项目: " + name, path: dst }
+    if File.exists(dst) {
+        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
     }
     try {
         fs.copy_recursive(can_src, dst)
     } catch {
-        return { ok: false, error: "复制失败（权限被拒绝）: " + name, path: can_src }
+        return FsOpResult { ok: false, error: "复制失败（权限被拒绝）: " + name, path: can_src }
     }
-    if !file.exists(dst) {
-        return { ok: false, error: "复制失败（权限被拒绝）: " + name, path: can_src }
+    if !File.exists(dst) {
+        return FsOpResult { ok: false, error: "复制失败（权限被拒绝）: " + name, path: can_src }
     }
-    return { ok: true, error: "", path: dst }
+    return FsOpResult { ok: true, error: "", path: dst }
 }
 
 fn impl_move(src_path str, dst_dir str, name str) FsOpResult {
     if !valid_entry_name(name) {
-        return { ok: false, error: "非法名称: " + name, path: "" }
+        return FsOpResult { ok: false, error: "非法名称: " + name, path: "" }
     }
     let can_src str = fs.canonical(src_path)
-    if can_src == "" || !file.exists(can_src) {
-        return { ok: false, error: "源文件不存在", path: "" }
+    if can_src == "" || !File.exists(can_src) {
+        return FsOpResult { ok: false, error: "源文件不存在", path: "" }
     }
     let can_dst str = fs.canonical(dst_dir)
-    if can_dst == "" || !file.is_dir(can_dst) {
-        return { ok: false, error: "目标目录不存在", path: "" }
+    if can_dst == "" || !fs.is_dir(can_dst) {
+        return FsOpResult { ok: false, error: "目标目录不存在", path: "" }
     }
     let dst str = fs.join(can_dst, name)
     if dst == can_src {
-        return { ok: true, error: "", path: dst }
+        return FsOpResult { ok: true, error: "", path: dst }
     }
-    if file.exists(dst) {
-        return { ok: false, error: "已存在同名项目: " + name, path: dst }
+    if File.exists(dst) {
+        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
     }
     try {
         fs.rename(can_src, dst)
     } catch {
-        return { ok: false, error: "移动失败（权限被拒绝）: " + name, path: can_src }
+        return FsOpResult { ok: false, error: "移动失败（权限被拒绝）: " + name, path: can_src }
     }
-    if !file.exists(dst) {
-        return { ok: false, error: "移动失败（权限被拒绝）: " + name, path: can_src }
+    if !File.exists(dst) {
+        return FsOpResult { ok: false, error: "移动失败（权限被拒绝）: " + name, path: can_src }
     }
-    return { ok: true, error: "", path: dst }
+    return FsOpResult { ok: true, error: "", path: dst }
 }
 
 fn impl_delete(target_path str) FsOpResult {
     let can str = fs.canonical(target_path)
-    if can == "" || !file.exists(can) {
-        return { ok: false, error: "目标不存在", path: "" }
+    if can == "" || !File.exists(can) {
+        return FsOpResult { ok: false, error: "目标不存在", path: "" }
     }
     try {
-        if file.is_dir(can) {
+        if fs.is_dir(can) {
             var kids int = 0
             var kids_src str = fs.read_dir(can)
             if kids_src != "[]" && kids_src != "" {
@@ -358,20 +358,20 @@ fn impl_delete(target_path str) FsOpResult {
                 }
             }
             if kids == 0 {
-                file.remove_dir(can)
+                fs.remove_dir(can)
             } else {
-                file.remove_dir_all(can)
+                fs.remove_dir_all(can)
             }
         } else {
-            file.delete(can)
+            fs.delete(can)
         }
     } catch {
-        return { ok: false, error: "删除失败（权限被拒绝）", path: can }
+        return FsOpResult { ok: false, error: "删除失败（权限被拒绝）", path: can }
     }
-    if file.exists(can) {
-        return { ok: false, error: "删除失败（权限被拒绝）", path: can }
+    if File.exists(can) {
+        return FsOpResult { ok: false, error: "删除失败（权限被拒绝）", path: can }
     }
-    return { ok: true, error: "", path: can }
+    return FsOpResult { ok: true, error: "", path: can }
 }
 
 #[api(method = "POST", path = "/api/fs/mkdir")]

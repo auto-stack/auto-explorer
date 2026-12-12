@@ -84,19 +84,29 @@ fn err_json(code str, msg str) str {
 
 fn service_request(method str, path str, body_json str) str {
     try {
-        let response = http.request(method, svc_base() + path).header("Content-Type", "application/json").body(body_json).timeout(5000).send()
-        let raw = response.body()
-        let status int = response.status_code()
+        let url = svc_base() + path
+        var raw str = ""
+        var status int = 0
+        if method == "GET" {
+            let response = http.get(url)
+            raw = response.body()
+            status = response.status()
+        } else {
+            let response = http.post_json_reply(url, body_json)
+            raw = response.body()
+            status = response.status()
+        }
+        if status == 0 {
+            return err_json("service_unreachable", "无法连接到下载服务")
+        }
         if status >= 200 && status < 300 {
             return raw
         }
         let issue = json.parse(raw)
         var code str = "service_error"
         var message str = "下载服务请求失败"
-        if issue != null {
-            try { if issue.error != null { code = issue.error } } catch { }
-            try { if issue.message != null { message = issue.message } } catch { }
-        }
+        if json.has_key(issue, "error") { code = issue.error }
+        if json.has_key(issue, "message") { message = issue.message }
         if code == "not_found" { message = "无法找到这项下载任务" }
         return err_json(code, message)
     } catch {
@@ -115,10 +125,10 @@ fn service_gate() str {
     let raw = service_request("GET", "/api/health", "")
     try {
         let health = json.parse(raw)
-        if health.status == "ok" && health.interface == "downloads.fpack/1" {
+        if json.has_key(health, "status") && json.has_key(health, "interface") && health.status == "ok" && health.interface == "downloads.fpack/1" {
             return ""
         }
-        if health.error == "service_unreachable" {
+        if json.has_key(health, "error") && health.error == "service_unreachable" {
             return raw
         }
     } catch { }
@@ -182,12 +192,12 @@ pub fn task_action(task_id str, action str) str {
         if result.ok != true {
             return raw
         }
-        let task = result.task
-        if task.state != "completed" {
+        let completed_task = result.task
+        if completed_task.state != "completed" {
             return err_json("task_incomplete", "下载完成后才能定位文件")
         }
-        let target str = task.managed_target
-        if !file.exists(target) || file.is_dir(target) {
+        let target str = completed_task.managed_target
+        if !File.exists(target) || fs.is_dir(target) {
             return err_json("file_missing", "下载文件已移动或不存在")
         }
         let display_path = fs.canonical(target)
