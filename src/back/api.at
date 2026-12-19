@@ -343,10 +343,45 @@ fn impl_move(src_path str, dst_dir str, name str) FsOpResult {
     return FsOpResult { ok: true, error: "", path: dst }
 }
 
+fn entry_name_of(path str) str {
+    var s str = path.replace("\\", "/")
+    while s.len() > 1 && s.ends_with("/") {
+        s = s.sub(0, s.len() - 1)
+    }
+    var idx int = -1
+    var i int = 0
+    while i < s.len() {
+        if s.sub(i, i + 1) == "/" {
+            idx = i
+        }
+        i = i + 1
+    }
+    if idx < 0 {
+        return s
+    }
+    return s.sub(idx + 1, s.len())
+}
+
 fn impl_delete(target_path str) FsOpResult {
+    if target_path == "" {
+        return FsOpResult { ok: false, error: "目标不存在", path: "" }
+    }
+    let parent_raw str = fs.parent(target_path)
+    let name str = entry_name_of(target_path)
+    if name == "" || name == "." || name == ".." {
+        return FsOpResult { ok: false, error: "拒绝删除非法路径", path: "" }
+    }
+    let can_parent str = fs.canonical(parent_raw)
     let can str = fs.canonical(target_path)
     if can == "" || !File.exists(can) {
         return FsOpResult { ok: false, error: "目标不存在", path: "" }
+    }
+    // Symlink safety: never follow canonical() across a link target for recursive delete.
+    if can_parent != "" {
+        let direct str = fs.join(can_parent, name)
+        if direct.replace("\\", "/") != can.replace("\\", "/") {
+            return FsOpResult { ok: false, error: "拒绝沿符号链接删除目标，请仅在宿主移除链接本身", path: direct }
+        }
     }
     try {
         if fs.is_dir(can) {

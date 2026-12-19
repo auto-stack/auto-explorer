@@ -2567,6 +2567,11 @@ widget App {
                     n = n + 1
                     cand = fs.join(.current_path, stem + " (" + n.str() + ")" + suffix)
                 }
+                if file.exists(cand) {
+                    .toast_kind = "error"
+                    .toast_msg = "无法生成未占用名称: " + nm
+                    return
+                }
                 target = cand
                 .paste_renamed = .paste_renamed + 1
             }
@@ -2638,13 +2643,31 @@ widget App {
                             .toast_kind = "info"
                             .toast_msg = "目录过大（超过 2 万文件），整目录复制中…"
                         }
-                        fs.copy_recursive(src, target)
+                        try {
+                            fs.copy_recursive(src, target)
+                        } catch {
+                            .toast_kind = "error"
+                            .toast_msg = "复制失败（权限被拒绝）: " + nm
+                            return
+                        }
                     }
                 } else {
-                    fs.copy_recursive(src, target)
+                    try {
+                        fs.copy_recursive(src, target)
+                    } catch {
+                        .toast_kind = "error"
+                        .toast_msg = "复制失败（权限被拒绝）: " + nm
+                        return
+                    }
                 }
             } else {
-                fs.rename(src, target)
+                try {
+                    fs.rename(src, target)
+                } catch {
+                    .toast_kind = "error"
+                    .toast_msg = "移动失败（权限被拒绝）: " + nm
+                    return
+                }
             }
             .paste_done = .paste_done + 1
             }

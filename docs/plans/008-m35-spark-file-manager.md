@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-008
-status: drafting
+status: executing
 feature_name: "M3.5 S5b · Spark 文件管理与失败恢复（C04）"
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
-current_step: 0
+current_step: 2
 total_steps: 7
 supersedes_spec_components: []
 new_spec_components: [docs/specs/spark-file-operations.md]
@@ -89,9 +89,9 @@ python3 -B tests/verify_spark_files.py --root "$P" --mode "$MODE"
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 核 §4、组件与实际两后端路径，冻结隔离样本和当前首败。V-01、05 / AC-01、04。
-- [ ] T-02 · work · 接 T-01，在 `tests/ace_acceptance.py` 保留 Windows 对照并补 Linux 等价夹具，新建验证入口。V-01～03 / AC-01、02。
-- [ ] T-03 · work · 接 T-02，按命中路径处理 `api.at`、`app.at` 的冲突、权限、删除与恢复。V-02、03 / AC-02。
+- [x] T-01 · work · 核 §4、组件与实际两后端路径，冻结隔离样本和当前首败。V-01、05 / AC-01、04。
+- [x] T-02 · work · 接 T-01，在 `tests/ace_acceptance.py` 保留 Windows 对照并补 Linux 等价夹具，新建验证入口。V-01～03 / AC-01、02。
+- [ ] T-03 · work · 接 T-02，按命中路径处理 `api.at`、`app.at` 的冲突、权限、删除与恢复。V-02、03 / AC-02。（代码已修，待解锁 X11 实跑验证）
 - [ ] T-04 · work · 接 T-03，验队列取消和目录重开。V-04 / AC-03。
 - [ ] T-05 · work · 接 T-04，实测四格、对话框、打开及服务降级，交 UI-278、OS-102。V-01～05 / AC-01～04。
 - [ ] T-06 · review · 冻结后独立复审。AC-05。
@@ -99,7 +99,15 @@ python3 -B tests/verify_spark_files.py --root "$P" --mode "$MODE"
 
 ## 9. 复审记录
 
-2026-12-20 · stage: new · PLAN-008 r1 · outcome: pass（草案核对）· next: 等待用户另行授权。0/7，未运行任何验证项。后续记录版本、命令、原始差异、时耗与未验范围。
+- 2026-12-20 · stage: new · PLAN-008 r1 · outcome: pass（草案核对）· next: 等待用户另行授权。0/7，未运行任何验证项。
+- 2026-12-20 · stage: work · PLAN-008 r1 · outcome: executing (2/7；非 X11 准备、夹具及本仓源码修复完成，待解锁 X11 与 `auto-ui` A2R 缺陷修复后继续) · repo: `/home/zpm/autostack/auto-explorer` `main` · base: `db50b88552` · scope: `/home/zpm/autostack/plan-artifacts/plan-008/auto-explorer`（登记保留）。
+  - **组件核查**：已按 §2.1 建立真实独立 clone `/home/zpm/autostack/auto-get`（`0b49579e97f08d701b1271f3b40519bd17c5209c`），确认 `src/front/components` 与 OS pin `d601ef964c70407a20e61c1855ff72984919a3d3` 零差异。
+  - **本仓修复（待解锁实窗复验）**：`src/back/api.at` 新增 `entry_name_of` 并加固 `impl_delete`（拒绝沿符号链接经 `canonical()` 递归删除目标）；`src/front/app.at` 为 `PasteOne` 的 `keepboth` 补编号耗尽拒绝（防止覆盖已有文件）及 `fs.copy_recursive`/`fs.rename` 的 `try/catch` 错误回报（避免失败误计 `paste_done`）；`tests/ace_acceptance.py` 保留 Windows `icacls` 分支并新增 Linux POSIX `0o555` + 同 UID 拒写验证；新增 `tests/verify_spark_files.py`（独立前/后目录 SHA-256 与符号链接扫描器）。
+  - **已执行非 X11 验证**：
+    - `python3 -B tests/verify_spark_files.py --root "$P" --mode manifest-selftest`：**PASS**（`甲 目录/{a.txt, A.txt}` 大小写区分、同 UID `0o555` 拒写、符号链接/断链与哨兵保真）。
+    - `python3 -B -m py_compile tests/ace_acceptance.py tests/verify_spark_files.py`：**PASS**。
+    - **A2R 发射首败（跨仓阻断，交 `auto-ui`）**：使用 LAUNCHER-004 同版锁定工具 `emit-aunix-a2r-app`（`0995759d...`）试发射 `auto-explorer`：`--emitter auto` 报 `source.syntax: module package::package: expected fn, found name`（rc=1）；`--emitter rust-ui` 在 `crates/auto-ui-compiler/src/ui_gen/rust.rs:11358:35` **panic**（`end byte index 45 is not a char boundary; it is inside 'æ' (bytes 44..46)`，rc=101）。
+  - **阻断与待验**：Spark X11 会话 `9776` 处于 `LockedHint=yes`，`ace_acceptance.py`、`verify_spark_files.py` 的 AV 真窗及 `V-01`～`V-05` 实窗用例待解锁后运行；`a2r-independent`、`a2r-rq` 另待 `auto-ui` 修复 `rust.rs:11358` UTF-8 切片 panic。
 
 ## 10. 待澄清事项
 

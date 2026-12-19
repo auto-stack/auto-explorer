@@ -285,14 +285,26 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
             self.assertEqual((root / "alpha.txt").read_text(encoding="utf-8"), "alpha")
             self.assertEqual((root / "beta.txt").read_text(encoding="utf-8"), "beta")
 
-            # (b) OS ACL write-permission-denied on locked_dir: try moving alpha.txt into locked_dir
-            subprocess.run(
-                ["icacls", str(locked_dir), "/deny", "*S-1-1-0:(WD,AD)"],
-                check=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            # (b) OS write-permission-denied on locked_dir: try moving alpha.txt into locked_dir
+            if os.name == "nt":
+                subprocess.run(
+                    ["icacls", str(locked_dir), "/deny", "*S-1-1-0:(WD,AD)"],
+                    check=True,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            else:
+                orig_mode = locked_dir.stat().st_mode
+                os.chmod(locked_dir, 0o555)
+                # Confirm current non-root UID is genuinely denied write access.
+                probe = locked_dir / ".write_probe"
+                try:
+                    probe.write_text("x", encoding="utf-8")
+                    probe.unlink(missing_ok=True)
+                    raise unittest.SkipTest("current UID can write to 0o555 dir (likely root)")
+                except PermissionError:
+                    pass
             try:
                 locked_s = str(locked_dir.resolve())
                 acl_script = (
@@ -323,13 +335,16 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
                 self.assertEqual((root / "alpha.txt").read_text(encoding="utf-8"), "alpha")
                 self.assertFalse((locked_dir / "alpha.txt").exists())
             finally:
-                subprocess.run(
-                    ["icacls", str(locked_dir), "/remove:d", "*S-1-1-0"],
-                    check=False,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+                if os.name == "nt":
+                    subprocess.run(
+                        ["icacls", str(locked_dir), "/remove:d", "*S-1-1-0"],
+                        check=False,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                else:
+                    os.chmod(locked_dir, orig_mode)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
