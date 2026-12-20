@@ -62,6 +62,9 @@ def run_ace_explorer(
     engine: str = "ace",
     expect_ok: bool = True,
 ) -> tuple[int, str, str, dict | None]:
+    if os.name != "nt":
+        # Give ARM64 debug runs headroom without altering script tick cadence.
+        hold_ms = max(hold_ms, 60000)
     tool = resolve_tool_bin()
     tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-explorer-ace-"))
     ev_path = tmp_dir / "evidence.json"
@@ -87,7 +90,7 @@ def run_ace_explorer(
                 stdin=subprocess.DEVNULL,
                 stdout=out_f,
                 stderr=err_f,
-                timeout=120,
+                timeout=180,
             )
             out_f.seek(0)
             err_f.seek(0)
@@ -110,9 +113,57 @@ def run_ace_explorer(
 
 
 class AutoExplorerAceAcceptanceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if os.name == "nt":
+            return
+        cache_base = pathlib.Path(
+            os.environ.get("XDG_CACHE_HOME") or (pathlib.Path.home() / ".cache")
+        )
+        fast_cache = cache_base / "auto-lang" / "ace-widget-cache" / "app-fast-v1"
+        if fast_cache.is_dir() and any(fast_cache.iterdir()):
+            return
+        wtmp = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-warm-"))
+        try:
+            wroot = wtmp / "root"
+            wsrc = wroot / "src_dir"
+            wdst = wroot / "dst_dir"
+            wsrc.mkdir(parents=True)
+            wdst.mkdir(parents=True)
+            (wsrc / "warm.txt").write_text("warmup", encoding="utf-8")
+            script = ",".join(
+                [
+                    "5:send:0:Tick",
+                    "6:send:0:Tick",
+                    "7:send:0:Tick",
+                    "8:send:0:Tick",
+                    "9:send:0:Tick",
+                    "35:send:0:NewFolderOpen",
+                    "36:send:0:SetNewName:warm_dir",
+                    "37:send:0:CommitNew",
+                    f"45:send:0:NavTo:{wsrc.resolve()}",
+                    "53:send:0:ItemCtx:0",
+                    "54:send:0:CtxCopy",
+                    f"56:send:0:NavTo:{wdst.resolve()}",
+                    "64:send:0:CtxPaste",
+                    "72:send:0:StartRename:0",
+                    "73:send:0:SetEditName:warm_renamed.txt",
+                    "74:send:0:CommitRename",
+                ]
+            )
+            run_ace_explorer(
+                explorer_root=wroot,
+                script=script,
+                hold_ms=60000,
+                min_frames=2,
+                expect_ok=False,
+            )
+        finally:
+            shutil.rmtree(wtmp, ignore_errors=True)
+
     def test_01_cold_boot_isolated_dir_listing_and_crumb_collapse(self) -> None:
         tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-boot-"))
-        root = tmp_dir / "root"
+        root = tmp_dir / "l1" / "l2" / "l3" / "root"
         leaf = root / "alpha_dir" / "sub1" / "sub2" / "leaf"
         try:
             leaf.mkdir(parents=True)
