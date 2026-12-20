@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-008
-status: executing
+status: blocked
 feature_name: "M3.5 S5b · Spark 文件管理与失败恢复（C04）"
 author: [Codex]
 created_at: 2026-12-20
@@ -108,6 +108,21 @@ python3 -B tests/verify_spark_files.py --root "$P" --mode "$MODE"
     - `python3 -B -m py_compile tests/ace_acceptance.py tests/verify_spark_files.py`：**PASS**。
     - **A2R 发射首败（跨仓阻断，交 `auto-ui`）**：使用 LAUNCHER-004 同版锁定工具 `emit-aunix-a2r-app`（`0995759d...`）试发射 `auto-explorer`：`--emitter auto` 报 `source.syntax: module package::package: expected fn, found name`（rc=1）；`--emitter rust-ui` 在 `crates/auto-ui-compiler/src/ui_gen/rust.rs:11358:35` **panic**（`end byte index 45 is not a char boundary; it is inside 'æ' (bytes 44..46)`，rc=101）。
   - **阻断与待验**：Spark X11 会话 `9776` 处于 `LockedHint=yes`，`ace_acceptance.py`、`verify_spark_files.py` 的 AV 真窗及 `V-01`～`V-05` 实窗用例待解锁后运行；`a2r-independent`、`a2r-rq` 另待 `auto-ui` 修复 `rust.rs:11358` UTF-8 切片 panic。
+- 2026-12-20 · stage: work · PLAN-008 r1 · outcome: **`blocked`（2/7；解锁 Spark X11 后确认 AV 与 A2R 均被上游跨仓缺陷阻断，未冒充归档）**：
+  - **`ace_acceptance.py`（Spark X11 解锁，隔离 HOME/XDG/TMPDIR，`logs/ace_acceptance.log`）**：`test_04_vm_engine_refusal` **PASS**；`test_01`/`test_02`/`test_03` 均开窗（`frames=203/315/207`）但在首个 `Tick` 失败（`rc=1`、`script_settled=false`）：
+    `Infra("checked widget result does not match its cell in d_p3_appm3_app___age_p_hidden_runtime_handler_0_1")`（`auto-lang/crates/av/src/age_package/live_session.rs:1632`），差异字段：`d_ext`（`cell=10` vs `result=17`）、`files_view`（`cell=10` vs `result=19`）。
+  - **基线反控（`885fdfc`，未含本案 `89c66b0` 修改，`logs/baseline_885fdfc_tick.log`）**：导出 `885fdfc` 并旁置 `auto-get/src/front/components` 后运行单拍 `Tick`，**精确复现同一错误与字段差异** `{'d_ext': ('10', '17'), 'files_view': ('10', '19')}`（RC=1），证实属上游 `auto-lang` `6fa63e219d`（Plan 1355 `4813c59d1` 后）跨仓回归。
+  - **试探已回退**：在 `auto-explorer/src/front/app.at` 尝试 `var d_ext []str = []` 与 `let ext_i str = "" + .d_ext[ix]` 均仍触发同一 `cell != result` 错误，均已 `git checkout -- src/front/app.at` 回退（`HEAD` 仅含 `89c66b0` 修复与验证脚本）。
+  - **`verify_spark_files.py` 解锁五模式（`logs/verify-*.json`）**：
+    - `manifest-selftest`：**`pass`**（大小写区分、同 UID `0o555` 拒写、符号链接哨兵保真）。
+    - `av-independent`：`window_opened=true`（`owner_pid=683936`、`windows=["0x6000004"]`、`client_rc=-15`、`13154.0ms`；脚本 1.5s 采样窗口未捕获 `Tick` 诊断，但 `ace_acceptance.py` 已证实 `Tick` 必败）。
+    - `av-rq`：**`blocked`**（`window_opened=true`、`endpoint="rq08"`、`owner_pid=684617`、`windows=["0x6000004"]`、`adopted=true`、`listener_gone=true`、`client_rc=-15`、`host_rc=-15`、`14886.5ms`、`av_tick_status="blocked"`，捕获同一 `live_session.rs:1632` 字段差异 `d_ext: 10 vs 17`、`files_view: 10 vs 19`）。
+    - `a2r-independent` / `a2r-rq`：**`blocked`**（`--emitter auto`：`source.syntax: module package::package: expected fn, found name`，rc=1；`--emitter rust-ui`：`crates/auto-ui-compiler/src/ui_gen/rust.rs:11358:35` UTF-8 字符边界 panic `'æ'`，rc=101）。
+  - **解除阻断条件（跨仓移交）**：
+    1. `auto-lang` 修复 `age_package` `Tick` 处理器的 `cell_ty != signature.result` 不一致（`d_ext` / `files_view`）并由 `auto-ui` 更新锁镜像。
+    2. `auto-ui` 修复 A2R `rust.rs:11358:35` UTF-8 切片 panic 与 `--emitter auto` `package::package` 解析错误。
+    3. 解除后在解锁 Spark X11 复跑 `ace_acceptance.py` 与 `verify_spark_files.py` 补完 V-01～V-05、`SD-01`、T-06 独立复审及 T-07 归档。
+  - **产物保留**：已清理大体积可重建缓存（`src/`、`host/`、`baseline-885fdfc/`、`mode-*/` 等），仅保留紧凑 `plan-artifacts/plan-008/auto-explorer/logs/` 证据回执（见 `.retention/policy.json`）。
 
 ## 10. 待澄清事项
 
