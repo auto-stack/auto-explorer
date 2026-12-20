@@ -6,7 +6,12 @@ Usage:
 
 Modes:
     manifest-selftest (non-X11 independent disk scanner & symlink/conflict oracle)
-    av-independent, av-rq, a2r-independent, a2r-rq (require unlocked local X11)
+    av-independent, av-rq (require unlocked local X11)
+
+    A2R app (PLAN-009), each on a private Xvfb with real XTEST input:
+    a2r-prepare (build stage: emit, check, link, finalize, verify), a2r-negatives,
+    a2r-independent / a2r-rq (launch-dev lifecycle), and the a2r-* file cases in
+    tests/a2r_window_flow.py (--render-mode independent|rq)
 """
 
 from __future__ import annotations
@@ -24,6 +29,11 @@ import subprocess
 import sys
 import time
 from typing import Any
+
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import a2r_window_flow as flow  # noqa: E402
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -926,69 +936,20 @@ def run_v05(root: pathlib.Path) -> dict[str, Any]:
     }
 
 
-def run_x11_mode(root: pathlib.Path, mode: str) -> dict[str, Any]:
-    if mode.startswith("a2r-"):
-        ui_root = pathlib.Path(os.environ.get("AUTO_UI_ROOT") or "/home/zpm/autostack/auto-ui")
-        emit_bin = pathlib.Path(
-            os.environ.get("EMIT_A2R_BIN") or (ui_root / "target" / "debug" / "emit-aunix-a2r-app")
-        )
-        emit_status = "skipped"
-        emit_rc = None
-        emit_detail: dict[str, Any] | str | None = None
-        if emit_bin.is_file() and (ui_root / "Cargo.toml").is_file():
-            out_crate = root / f"emit-{mode}"
-            if out_crate.exists():
-                shutil.rmtree(out_crate)
-            proc = subprocess.run(
-                [
-                    str(emit_bin),
-                    "emit",
-                    "--project",
-                    str(REPO_ROOT),
-                    "--app-id",
-                    "explorer",
-                    "--out-crate",
-                    str(out_crate),
-                    "--workspace",
-                    str(ui_root),
-                    "--package-target",
-                    "spark-arm64-dev",
-                    "--emitter",
-                    "auto",
-                ],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=120,
-            )
-            emit_rc = proc.returncode
-            emit_status = "pass" if proc.returncode == 0 else "fail"
-            m = re.search(r"\{\s*\"app_id\".*\}", proc.stdout, re.S)
-            if m:
-                try:
-                    emit_detail = json.loads(m.group(0))
-                except json.JSONDecodeError:
-                    emit_detail = proc.stdout[-500:]
-            else:
-                emit_detail = (proc.stdout + proc.stderr)[-500:]
-            if out_crate.exists():
-                shutil.rmtree(out_crate)
-        return {
-            "mode": mode,
-            "status": "blocked",
-            "emit_status": emit_status,
-            "emit_rc": emit_rc,
-            "emit_detail": emit_detail,
-            "compile_status": "blocked",
-            "reason": (
-                "Post auto-ui PLAN-282 (a257c045): emit succeeds (rc=0, rust-ui, zero UTF-8 panic, "
-                "zero package::package error), but cargo check remains blocked by PLAN-027 explicit "
-                "rejection gates (15x prop `title` on <button>, 1x event `onkeydown.up` on <col>, "
-                "1x prop `disabled` on <button>) and missing `fs`/`file` VM builtins in rust-ui A2R "
-                "(196 errors total; see auto-ui/docs/reports/plan-282.md)."
-            ),
-            "handoff": ["auto-ui", "PLAN-282", "UI-278", "OS-102"],
-        }
+def run_x11_mode(root: pathlib.Path, mode: str, render_mode: str = "independent") -> dict[str, Any]:
+    if mode == "a2r-prepare" or mode == "a2r-negatives" or mode in flow.CASES or mode in ("a2r-independent", "a2r-rq", "a2r-rq-probe"):
+        # PLAN-009: the A2R app is a real package with a real window (tests/a2r_window_flow.py).
+        # The former branch returned a fixed "blocked" for these modes; see docs/specs for the history.
+        if mode == "a2r-prepare":
+            return flow.prepare(root)
+        if mode == "a2r-negatives":
+            return flow.negatives(root)
+        if mode == "a2r-rq-probe":
+            return flow.rq_probe(root)
+        if mode in ("a2r-independent", "a2r-rq"):
+            native = os.environ.get("A2R_NATIVE_DISPLAY")
+            return flow.lifecycle(root, mode[len("a2r-"):], native, os.environ.get("A2R_NATIVE_SESSION") if native else None)
+        return flow.run(root, mode, render_mode)
 
     login = check_x11_unlocked()
     if not login.get("ok"):
@@ -1148,8 +1109,16 @@ def main() -> int:
             "v03",
             "v04",
             "v05",
+            "a2r-prepare",
+            "a2r-negatives",
+            *flow.CASES,
+            "a2r-rq-probe",
+            "a2r-independent",
+            "a2r-rq",
         ],
     )
+    ap.add_argument("--render-mode", choices=("independent", "rq"), default="independent",
+                    help="window of the a2r-* file-operation cases (default: independent)")
     args = ap.parse_args()
     root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -1166,7 +1135,7 @@ def main() -> int:
     elif args.mode == "v05":
         res = run_v05(root)
     else:
-        res = run_x11_mode(root, args.mode)
+        res = run_x11_mode(root, args.mode, args.render_mode)
     out = root / "logs" / f"verify-{args.mode}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
