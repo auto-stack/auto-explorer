@@ -2,7 +2,7 @@
 
 - **来源计划**：[PLAN-008](../plans/archive/008-m35-spark-file-manager.md)（M3.5 S5b · C04）
 - **适用平台**：Linux AArch64（`spark-805f`，X11 解锁会话）
-- **来源计划（增补）**：[PLAN-009](../plans/009-m3-explorer-a2r-file-flows.md)（A2R 真窗与失败保护，见 §6）
+- **来源计划（增补）**：[PLAN-009](../plans/archive/009-m3-explorer-a2r-file-flows.md)（A2R 真窗与失败保护，见 §6）
 - **对应源码**：`src/front/app.at`、`src/front/components/fs_util.at`、`src/back/api.at`、`src/back/downloads.at`
 
 ## 1. 运行拓扑与隔离边界
@@ -54,5 +54,5 @@ A2R 轨取 `Env.track() == "vm"`（rust-ui 代码生成把 `Env.track()` 折叠�
 - **打开文件**：双击文件在 A2R 轨走到宿主打开分支，当前按 Windows `cmd /c start` 调用，Linux 开发包上只留提示，文件不变。真实文件关联未验，交 C06。
 - **launch-dev 契约**：无效 ELF 与错包在任何进程启动前被拒绝。发射器对缺失的 FeaturePack 包不报错（`rc=0`），只在编译期失败，产品必须与 `auto-get` 并列。
 - **RQ 窗**：宿主 `rqhost` 采纳窗口、出首帧、退出后监听消失均成立。新建文件夹可经真实输入完成：工具栏按钮与键入到达应用，提交后目录落盘（连跑 5 次均成，8.3～9.3 s）。RQ 宿主逐帧转交输入，点击偶有丢失，其余文件操作在 RQ 窗保持待验。
-同包在 ACE 轨（`tests/ace_acceptance.py`、`v01`～`v05`、`av-independent`）复跑结果与各例耗时见 [PLAN-009 §9](../plans/009-m3-explorer-a2r-file-flows.md)。§5 的“下载全链路不在本案范围”自本节起由真实下载链一条承接；`av-rq` 本机未跑。
+同包在 ACE 轨（`tests/ace_acceptance.py`、`v01`～`v05`、`av-independent`）复跑结果与各例耗时见 [PLAN-009 §9](../plans/archive/009-m3-explorer-a2r-file-flows.md)。§5 的“下载全链路不在本案范围”自本节起由真实下载链一条承接；`av-rq` 本机未跑。
 

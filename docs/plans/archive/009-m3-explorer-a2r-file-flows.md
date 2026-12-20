@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-009
-status: reviewed
+status: archived
 feature_name: "M3 C04 · Explorer 原生文件操作与应用联动"
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -34,18 +34,18 @@ RustUi、AV、AutoGet、POSIX ACL、RQHost。Spark 使用 Linux ARM64 原生工�
 
 ## 4. 需求分析与背景调查
 
-[联合排期](../../../auto-lang/docs/design/strategy/v06-m3-delivery-roadmap.md#wave-4) · [状态与执行顺序](../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md) · [当前合同](../specs/spark-file-operations.md)。规划时 auto-explorer 为 `9324b65a04`，语言仓为 `00145dec1b`，UI 为 `8d42e2d4df`，AutoOS 为 `cddc39e38b`。开工时重新核对实际采用提交、依赖锁与活动写入者。
+[联合排期](../../../../auto-lang/docs/design/strategy/v06-m3-delivery-roadmap.md#wave-4) · [状态与执行顺序](../../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md) · [当前合同](../../specs/spark-file-operations.md)。规划时 auto-explorer 为 `9324b65a04`，语言仓为 `00145dec1b`，UI 为 `8d42e2d4df`，AutoOS 为 `cddc39e38b`。开工时重新核对实际采用提交、依赖锁与活动写入者。
 
-[Explorer-008](archive/008-m35-spark-file-manager.md) 已验 AV 和文件操作。OS 固定 `47d26b49eb`，UI-285 测 `9324b65`。[UI-285 交接](../../../auto-ui/docs/reports/plan-285.md) 仅含链接与离窗调用。`tests/verify_spark_files.py` 原 A2R 路径发射后即返回历史阻断。
+[Explorer-008](008-m35-spark-file-manager.md) 已验 AV 和文件操作。OS 固定 `47d26b49eb`，UI-285 测 `9324b65`。[UI-285 交接](../../../../auto-ui/docs/reports/plan-285.md) 仅含链接与离窗调用。`tests/verify_spark_files.py` 原 A2R 路径发射后即返回历史阻断。
 
 **前置和交接。** 复用 UI-285，按本机工具、文件关联与受控服务开工。向 C06 交指定目录调用约定，安装机八格和系统桌面服务另验。
 
 **本案归档边界**　按用户 2026-12-21 的分工，Spark 在 Linux/ARM64 完成本案实现与实际验证。涉及 Aunix/ARM64 的应用验收由 Spark 的 OS-105 集中执行（KVM/QEMU），按清单和适用范围收件。Windows/x86-64 和 Aunix/x86-64 分别由 Win 端验收。四种结果按系统与架构分列。
 
-本案在 §9 或正式报告中给出提交、工具与依赖锁、可复建输入、命令、逐项预期和实测、首败与剩余项。核 [分平台交接表](../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#handoff) 中的接收计划和键后，可独立复审、合入及归档，无需下游运行或回签。缺少本机必验证据、真实失败未处置或未通过复审仍阻断本案。下游失败阻断对应验收和签收，具名回交修复并按同版重测。
+本案在 §9 或正式报告中给出提交、工具与依赖锁、可复建输入、命令、逐项预期和实测、首败与剩余项。核 [分平台交接表](../../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#handoff) 中的接收计划和键后，可独立复审、合入及归档，无需下游运行或回签。缺少本机必验证据、真实失败未处置或未通过复审仍阻断本案。下游失败阻断对应验收和签收，具名回交修复并按同版重测。
 
-- **C04-A** → [OS-108 · D06](../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md)、[OS-109 · J02](../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md)。Explorer 菜单、文件关联、中文目录、205 项逐个比对、冲突取消、权限与链接保护、受控下载与缺服务、重开和指定目录移交。
-- 本产品阶段件交 [OS-105 · S5b](../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 核 ARM64 来宾（S5b-K），由 [UI-278 · W3a](../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 和 [OS-102 · W3b](../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 分别验 S5b-W 与 S5b-A 的适用项。
+- **C04-A** → [OS-108 · D06](../../../../auto-os/docs/plans/108-m3-release-candidate-freeze.md)、[OS-109 · J02](../../../../auto-os/docs/plans/109-m3-installed-system-acceptance.md)。Explorer 菜单、文件关联、中文目录、205 项逐个比对、冲突取消、权限与链接保护、受控下载与缺服务、重开和指定目录移交。
+- 本产品阶段件交 [OS-105 · S5b](../../../../auto-os/docs/plans/105-m35-spark-apps-acceptance.md) 核 ARM64 来宾（S5b-K），由 [UI-278 · W3a](../../../../auto-ui/docs/plans/278-m35-windows-ui-desktop-acceptance.md) 和 [OS-102 · W3b](../../../../auto-os/docs/plans/102-m35-aunix-wayland-acceptance.md) 分别验 S5b-W 与 S5b-A 的适用项。
 
 ## 5. 详细设计
 
@@ -87,7 +87,7 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 - [x] T-03 · work · 接 T-02，验证 ACL、冲突取消与删除守卫。 V-02、03，AC-02、03。
 - [x] T-04 · work · 接 T-03，完成本机关联、下载及重开，交目录调用样本。V-04，AC-03。
 - [x] T-05 · review · 接全部 work，独立核 §7，记录于 `docs/reviews/plan-009.md`。AC-04。
-- [ ] T-06 · merge · 接 T-05，在冻结提交验证并交 `docs/reports/plan-009.md`，更新排期引用，归档和守卫清理。AC-05。
+- [x] T-06 · merge · 接 T-05，在冻结提交验证并交 `docs/reports/plan-009.md`，更新排期引用，归档和守卫清理。AC-05。
 
 ## 9. 复审记录
 
@@ -97,7 +97,7 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 
 ### 2026-12-21 · stage: new · PLAN-009 · revision: 2 · outcome: pass（仅分工修订） · next: work（T-01）
 
-用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `2e9b4ecea8dc8fb63e6400670bc1f15fc4ac09b7cb2a3fdf27e1838acbd35578`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#handoff) 执行。
+用户确认两台主机、四种系统与架构组合。原计划 r1 文本 SHA-256 为 `2e9b4ecea8dc8fb63e6400670bc1f15fc4ac09b7cb2a3fdf27e1838acbd35578`。本次仅修订计划，未新增验证通过项。此前排期和等待条件保留作历史，当前按 §§4、6～8 及 [分平台交接表](../../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#handoff) 执行。
 
 专树 plan-009-dev 已有实现，按 executing 记 0/6，T-01 起逐项核真实结果。代码存在不计完成。
 
@@ -144,7 +144,11 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 
 ### 2026-12-21 · stage: review · PLAN-009 · outcome: pass · next: merge（T-06）
 
-独立复审上下文首轮就新用例超 10 s 与缺计时判 `needs_fix`（复审提交 `d47fdda`，核 `a3243b3`）。整改见上节；复审核 `61467ea`，复审提交 `c886d4a`，结论 **pass**（final）。复测：r5 19 模式全过（14 文件用例 3.4～9.4 s，下载 8.0 s，RQ 9.2 s，负控 1.8 s 另建包 7.6 s，生命周期 4.7 / 5.3 s 另启动器阶段 39.1 / 39.2 s），r1 基线 5 项首败复现，原生 `:1` 两种窗均过。ACE 轨沿用首轮全过证据（产品代码未变）。正式记录见 [docs/reviews/plan-009.md](../reviews/plan-009.md)。AC-05 归 merge。
+独立复审上下文首轮就新用例超 10 s 与缺计时判 `needs_fix`（复审提交 `d47fdda`，核 `a3243b3`）。整改见上节；复审核 `61467ea`，复审提交 `c886d4a`，结论 **pass**（final）。复测：r5 19 模式全过（14 文件用例 3.4～9.4 s，下载 8.0 s，RQ 9.2 s，负控 1.8 s 另建包 7.6 s，生命周期 4.7 / 5.3 s 另启动器阶段 39.1 / 39.2 s），r1 基线 5 项首败复现，原生 `:1` 两种窗均过。ACE 轨沿用首轮全过证据（产品代码未变）。正式记录见 [docs/reviews/plan-009.md](../../reviews/plan-009.md)。AC-05 归 merge。
+
+### 2026-12-21 · stage: merge · PLAN-009 · outcome: pass
+
+变基到 `main`（`dd6b5d7`，计划 r2 已在主线，`4f74d68` 与之重复被跳过）。复审所核 `61467ea` 与变基后 `28935d1` 源码与测试树相同；旧新映射：`df39b2e`→`353293c`、`4936fbb`→`79a1d91`、`6a8b033`→`10d41dd`、`c9b6a67`→`e7bf4cd`、`b4e898a`→`8633a59`、`a3243b3`→`6b0baf0`、`4e9a5d4`→`fb4fd17`、`61467ea`→`28935d1`。报告见 [plan-009.md](../../reports/plan-009.md)。
 
 ## 10. 待澄清事项
 

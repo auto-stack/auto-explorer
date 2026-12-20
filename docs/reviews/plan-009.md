@@ -1,6 +1,6 @@
 # PLAN-009 · 独立复审报告（M3 C04 · Explorer 原生文件操作与应用联动）
 
-- **计划**：[009-m3-explorer-a2r-file-flows.md](../plans/009-m3-explorer-a2r-file-flows.md) · revision 2（T-01～T-04 已完成，§9 载执行记录）
+- **计划**：[009-m3-explorer-a2r-file-flows.md](../plans/archive/009-m3-explorer-a2r-file-flows.md) · revision 2（T-01～T-04 已完成，§9 载执行记录）
 - **仓库 / 分支**：`/home/zpm/autostack/.wt/explorer-009/auto-explorer` · `plan-009-dev`
 - **基线提交**：`c540341`（`main` 起点）
 - **绑定实施提交（reviewed_commit，第 1 轮）**：`a3243b36f967318e6a41035eeb3459c02fa50265`（第 2 轮见文末）
