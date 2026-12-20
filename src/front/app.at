@@ -17,7 +17,7 @@
 //   排序→统计→render_cap 窗口物化，零触盘）；排序/隐藏/搜索交互不再
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
-use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key
+use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source
 use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult
 use fpack.fp_download_button: FpDownloadButton
 use fpack.fp_download_list: FpDownloadList
@@ -1582,7 +1582,13 @@ widget App {
                     .download_items = download_cards(result.tasks)
                     .downloads_error = ""
                 } else {
-                    .downloads_error = "" + result.message
+                    // PLAN-009：原生后端对缺服务只回错误码（message 为空），
+                    // 与 ACE 轨的 downloads.at::service_gate 同一句提示。
+                    var why str = "" + result.message
+                    if why == "" && result.error == "service_unconfigured" {
+                        why = "未配置下载服务地址"
+                    }
+                    .downloads_error = why
                 }
             } catch {
                 .downloads_error = "无法读取下载任务"
@@ -1623,6 +1629,9 @@ widget App {
                     .RefreshDownloads()
                 } else {
                     .download_error = "" + result.message
+                    if .download_error == "" && result.error == "service_unconfigured" {
+                        .download_error = "未配置下载服务地址"
+                    }
                 }
             } catch {
                 .download_error = "下载提交失败，请重试"
@@ -2574,6 +2583,12 @@ widget App {
                 }
                 target = cand
                 .paste_renamed = .paste_renamed + 1
+            }
+            // PLAN-009：目录不得被复制或移动到自身内部（含 keepboth 改名后的落点）
+            if file.is_dir(src) && inside_source(src, target) {
+                .toast_kind = "error"
+                .toast_msg = "不能将文件夹放入自身内部: " + nm
+                return
             }
             if op == "copy" {
                 if file.is_dir(src) {
@@ -3554,7 +3569,10 @@ widget App {
             if Env.track() == "vm" {
             if .clipboard_path != "" {
                 let dst str = fs.join(.current_path, .clipboard_name)
-                if file.exists(dst) {
+                if file.is_dir(.clipboard_path) && inside_source(.clipboard_path, dst) {
+                    .toast_kind = "error"
+                    .toast_msg = "不能将文件夹放入自身内部: " + .clipboard_name
+                } else if file.exists(dst) {
                     .toast_kind = "error"
                     .toast_msg = "已存在同名项目: " + .clipboard_name
                 } else {
@@ -3723,17 +3741,22 @@ widget App {
                     }
                     if kids == 0 {
                         file.remove_dir(del_path)
-                        .toast_kind = "success"
                         .toast_msg = "已删除空文件夹: " + del_name
                     } else {
                         file.remove_dir_all(del_path)
-                        .toast_kind = "success"
                         .toast_msg = "已删除文件夹（含 " + kids.str() + " 项）: " + del_name
                     }
                 } else {
                     file.delete(del_path)
-                    .toast_kind = "success"
                     .toast_msg = "已删除: " + del_name
+                }
+                // PLAN-009：以磁盘结果为准——指向目录的符号链接被原生递归删除
+                // 拒绝时原路径仍在，不得报成功（Spark A2R 真窗实证误报）。
+                if file.exists(del_path) {
+                    .toast_kind = "error"
+                    .toast_msg = "未能删除（符号链接或权限不足，请仅在宿主移除链接本身）: " + del_name
+                } else {
+                    .toast_kind = "success"
                 }
                 .SelectItem(-1)
                 .selected_info = "未选中任何项目"

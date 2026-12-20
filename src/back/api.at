@@ -200,6 +200,19 @@ pub type FsOpResult = {
     path: str
 }
 
+/// PLAN-009：目标是否落在源目录内部。copy/move 到自身内部会边读边写、
+/// 无限自嵌，ACE 轨后端与前端 VM 配方同判据拒绝。
+fn inside_source(src str, target str) bool {
+    if src == "/" {
+        return true
+    }
+    var sep str = "/"
+    if src.contains("\\") && !src.contains("/") {
+        sep = "\\"
+    }
+    return target.contains(src + sep)
+}
+
 fn valid_entry_name(name str) bool {
     if name == "" || name == "." || name == ".." {
         return false
@@ -302,6 +315,9 @@ fn impl_copy(src_path str, dst_dir str, name str) FsOpResult {
     if File.exists(dst) {
         return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
     }
+    if fs.is_dir(can_src) && inside_source(can_src, dst) {
+        return FsOpResult { ok: false, error: "不能将文件夹放入自身内部: " + name, path: can_src }
+    }
     try {
         fs.copy_recursive(can_src, dst)
     } catch {
@@ -331,6 +347,9 @@ fn impl_move(src_path str, dst_dir str, name str) FsOpResult {
     }
     if File.exists(dst) {
         return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
+    }
+    if fs.is_dir(can_src) && inside_source(can_src, dst) {
+        return FsOpResult { ok: false, error: "不能将文件夹放入自身内部: " + name, path: can_src }
     }
     try {
         fs.rename(can_src, dst)

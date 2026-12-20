@@ -400,6 +400,18 @@ pub fn sort_indices(ranks List, keys List, idx List, desc bool) List {
     return ci
 }
 
+/// PLAN-009：目标是否落在源目录内部（任意深度；分隔符两侧归一）。
+/// 复制或移动一个目录到自身内部会边读边写、无限自嵌（Spark A2R 真窗实证
+/// 365 层），两条轨的粘贴与后端 copy/move 共用本判据先行拒绝。
+pub fn inside_source(src str, target str) bool {
+    var s str = src.replace("\\", "/")
+    var t str = target.replace("\\", "/")
+    if s == "/" {
+        return true
+    }
+    return t.contains(s + "/")
+}
+
 /// PLAN-016 T-09：扩展名 → 桌面 open_with 关联（v1 静态表——注册表
 /// `opens:` 投影面落地前，027 内置默认关联；与 041/031 pac.at opens
 /// 声明保持同源，host 执行臂仍按注册表校验）。无关联返回 ""。
