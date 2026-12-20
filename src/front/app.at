@@ -2665,6 +2665,11 @@ widget App {
                             .toast_msg = "复制失败（权限被拒绝）: " + nm
                             return
                         }
+                        if !file.exists(target) {
+                            .toast_kind = "error"
+                            .toast_msg = "复制失败（权限被拒绝）: " + nm
+                            return
+                        }
                     }
                 } else {
                     try {
@@ -2674,11 +2679,21 @@ widget App {
                         .toast_msg = "复制失败（权限被拒绝）: " + nm
                         return
                     }
+                    if !file.exists(target) {
+                        .toast_kind = "error"
+                        .toast_msg = "复制失败（权限被拒绝）: " + nm
+                        return
+                    }
                 }
             } else {
                 try {
                     fs.rename(src, target)
                 } catch {
+                    .toast_kind = "error"
+                    .toast_msg = "移动失败（权限被拒绝）: " + nm
+                    return
+                }
+                if !file.exists(target) {
                     .toast_kind = "error"
                     .toast_msg = "移动失败（权限被拒绝）: " + nm
                     return
@@ -3581,17 +3596,29 @@ widget App {
                         // 调用——单文件与目录统一走 copy_recursive（native.rs
                         // 对文件分支即 std::fs::copy）
                         fs.copy_recursive(.clipboard_path, dst)
-                        .toast_kind = "success"
-                        .toast_msg = "已粘贴: " + .clipboard_name
+                        // PLAN-009：原生 copy_recursive 失败时不抛错只返回，
+                        // 以落盘结果为准（只读目录粘贴曾误报成功）
+                        if !file.exists(dst) {
+                            .toast_kind = "error"
+                            .toast_msg = "复制失败（权限被拒绝）: " + .clipboard_name
+                        } else {
+                            .toast_kind = "success"
+                            .toast_msg = "已粘贴: " + .clipboard_name
+                        }
                     } else if .clipboard_op == "cut" {
                         fs.rename(.clipboard_path, dst)
-                        .toast_kind = "success"
-                        .toast_msg = "已移动: " + .clipboard_name
-                        .clipboard_op = ""
-                        .clipboard_path = ""
-                        .clipboard_name = ""
-                        .clipboard_is_dir = false
-                        .clipboard_label = ""
+                        if !file.exists(dst) {
+                            .toast_kind = "error"
+                            .toast_msg = "移动失败（权限被拒绝）: " + .clipboard_name
+                        } else {
+                            .toast_kind = "success"
+                            .toast_msg = "已移动: " + .clipboard_name
+                            .clipboard_op = ""
+                            .clipboard_path = ""
+                            .clipboard_name = ""
+                            .clipboard_is_dir = false
+                            .clipboard_label = ""
+                        }
                     }
                     .NavTo(.current_path)
                 }
