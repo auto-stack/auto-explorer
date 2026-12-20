@@ -230,6 +230,8 @@ widget App {
         var locate_download_name str = ""
         var locate_download_started bool = false
         var locate_download_until int = 0
+        // PLAN-009：上一次任务列表里已结束的任务数；变化即重列目录，下载完成的文件才出现在列表中。
+        var download_finished int = -1
         var download_items []FpTaskView = []
 
         // 选中与重命名
@@ -1581,6 +1583,16 @@ widget App {
                 if result.ok == true {
                     .download_items = download_cards(result.tasks)
                     .downloads_error = ""
+                    var finished int = 0
+                    for item in .download_items {
+                        if item.state == "completed" || item.state == "failed" || item.state == "canceled" {
+                            finished = finished + 1
+                        }
+                    }
+                    if .download_finished != -1 && finished != .download_finished && .current_path != "" {
+                        .NavTo(.current_path)
+                    }
+                    .download_finished = finished
                 } else {
                     // PLAN-009：原生后端对缺服务只回错误码（message 为空），
                     // 与 ACE 轨的 downloads.at::service_gate 同一句提示。
