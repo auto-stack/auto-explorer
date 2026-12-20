@@ -2,6 +2,7 @@
 
 - **来源计划**：[PLAN-008](../plans/archive/008-m35-spark-file-manager.md)（M3.5 S5b · C04）
 - **适用平台**：Linux AArch64（`spark-805f`，X11 解锁会话）
+- **来源计划（增补）**：[PLAN-009](../plans/009-m3-explorer-a2r-file-flows.md)（A2R 真窗与失败保护，见 §6）
 - **对应源码**：`src/front/app.at`、`src/front/components/fs_util.at`、`src/back/api.at`、`src/back/downloads.at`
 
 ## 1. 运行拓扑与隔离边界
@@ -39,4 +40,20 @@
 
 - **缺服务降级（`V-05`）**：清除 `AUTO_GET_DAEMON` 后执行 `ToggleDownloads`，`downloads_open=true` 且 `downloads_error="未配置下载服务地址"`（来自 `downloads.at::service_gate` 的 `service_unconfigured`）；再次 `ToggleDownloads` 后干净关闭，随后本地复制仍 `toast_kind="success"` 且哈希匹配。下载全链路归属在途 `PLAN-007`，不在本案范围。
 - **AV 双模式**：`auto-lang` `PLAN-1411`（`dc141b387`）修复 `age_package` 懒惰组件 `Tick` 模型一致性后，`av-independent` 与 `av-rq`（`rq08`、`adopted=true`、`listener_gone=true`）均 `av_tick_status="ok"`、`tick_mismatch=null`。
-- **A2R 跨仓阻断**：经 `auto-ui` `PLAN-282`（`a257c045`）修复后，`emit-aunix-a2r-app` 发射 `rc=0`（`rust-ui`，无 UTF-8 panic，无 `package::package` 语法错），但编译仍受 `PLAN-027` 显式拒绝门禁（15× `<button> prop title`、1× `<col> event onkeydown.up`、1× `<button> prop disabled`）及缺失 `fs`/`file` VM 内建函数阻断（196 个编译错误，见 `auto-ui/docs/reports/plan-282.md`）。`a2r-independent` / `a2r-rq` 保持 `blocked`，移交 `auto-ui` / `UI-278` / `OS-102`。
+- **A2R 跨仓阻断（PLAN-008 时点，已由 §6 取代）**：经 `auto-ui` `PLAN-282`（`a257c045`）修复后，`emit-aunix-a2r-app` 发射 `rc=0`（`rust-ui`，无 UTF-8 panic，无 `package::package` 语法错），但编译仍受 `PLAN-027` 显式拒绝门禁（15× `<button> prop title`、1× `<col> event onkeydown.up`、1× `<button> prop disabled`）及缺失 `fs`/`file` VM 内建函数阻断（196 个编译错误，见 `auto-ui/docs/reports/plan-282.md`）。`a2r-independent` / `a2r-rq` 保持 `blocked`，移交 `auto-ui` / `UI-278` / `OS-102`。
+
+## 6. A2R 真实窗口与失败保护（PLAN-009）
+
+A2R 轨取 `Env.track() == "vm"`（rust-ui 代码生成把 `Env.track()` 折叠为 `"vm"`），所以 §3 表中 VM 列就是 A2R 的实际命中路径。以下各条在 Linux ARM64 开发包 `spark-arm64-dev` 的真实窗口里用真实输入（XTEST 点击与按键，每例私有 Xvfb）得出；状态只经只读诊断服务读取，不经它输入。
+
+- **自嵌守卫**：目录不得被复制或移动到自身内部。`fs_util.at::inside_source` 与 `api.at::inside_source` 同判据；菜单粘贴、状态栏粘贴和 ACE 后端均拒绝，提示 `不能将文件夹放入自身内部: <名>`，磁盘不变。旧包会递归自嵌 365 层并报 `已粘贴`。
+- **删除如实**：VM 轨删除按落盘结果报告。指向目录的符号链接删不掉时提示 `未能删除（符号链接或权限不足，请仅在宿主移除链接本身）: <名>`，链接与其目标目录保持原样；ACE 轨仍由 `impl_delete` 在动手前拒绝（§4）。
+- **粘贴如实**：复制或移动后以目标是否存在为准。写入 `0o555` 目录失败时提示 `复制失败（权限被拒绝）: <名>`，源件保留，恢复权限后同一操作成功。旧包对拒写粘贴报 `已粘贴`。
+- **缺服务**：未配置 `AUTO_GET_DAEMON` 时，下载面板与提交都提示 `未配置下载服务地址`，不产生文件。
+- **真实下载链**：auto-get 的托管 `downloads-service`（`downloads.fpack/1`，`DOWNLOADS_HOSTED=1`，策略文件限定目录范围与凭据）监听回环时，Explorer 以 `DOWNLOADS_FP_CRED` 提交受控的回环文件，落盘字节与源一致。面板打开期间任务列表轮询，一旦有任务结束就重读当前目录，下载的文件不经离开再进入即出现在列表中。
+- **打开文件**：双击文件在 A2R 轨走到宿主打开分支，当前按 Windows `cmd /c start` 调用，Linux 开发包上只留提示，文件不变。真实文件关联未验，交 C06。
+- **launch-dev 契约**：无效 ELF 与错包在任何进程启动前被拒绝。发射器对缺失的 FeaturePack 包不报错（`rc=0`），只在编译期失败，产品必须与 `auto-get` 并列。
+- **RQ 窗**：宿主 `rqhost` 采纳窗口、出首帧、退出后监听消失均成立，但文件操作无法在 RQ 窗验证——应用状态读不到，工具栏点击与键入可到达，对话框的提交点击未生效。此项保持待验。
+
+同包在 ACE 轨（`tests/ace_acceptance.py`、`v01`～`v05`、`av-independent`）复跑结果与各例耗时见 [PLAN-009 §9](../plans/009-m3-explorer-a2r-file-flows.md)。§5 的“下载全链路不在本案范围”自本节起由真实下载链一条承接；`av-rq` 本机未跑。
+

@@ -82,10 +82,10 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 
 复用独立 auto-explorer 开发检出，按产品仓规则维护唯一写入点，不在 AutoOS 组合子模块开发。材料登记到 `~/autostack/plan-artifacts/plan-009/auto-explorer/`，按机器和轮次隔离，原始日志不入库。禁止在树内建链接，清理前按仓规做归属与守卫检查。
 
-- [ ] T-01 · work · 核 §4 前置，更新验证器的历史阻断判据。 V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，接入原样应用并跑文件正例。 V-02，AC-02。
-- [ ] T-03 · work · 接 T-02，验证 ACL、冲突取消与删除守卫。 V-02、03，AC-02、03。
-- [ ] T-04 · work · 接 T-03，完成本机关联、下载及重开，交目录调用样本。V-04，AC-03。
+- [x] T-01 · work · 核 §4 前置，更新验证器的历史阻断判据。 V-01，AC-01。
+- [x] T-02 · work · 接 T-01，接入原样应用并跑文件正例。 V-02，AC-02。
+- [x] T-03 · work · 接 T-02，验证 ACL、冲突取消与删除守卫。 V-02、03，AC-02、03。
+- [x] T-04 · work · 接 T-03，完成本机关联、下载及重开，交目录调用样本。V-04，AC-03。
 - [ ] T-05 · review · 接全部 work，独立核 §7，记录于 `docs/reviews/plan-009.md`。AC-04。
 - [ ] T-06 · merge · 接 T-05，在冻结提交验证并交 `docs/reports/plan-009.md`，更新排期引用，归档和守卫清理。AC-05。
 
@@ -102,6 +102,43 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 专树 plan-009-dev 已有实现，按 executing 记 0/6，T-01 起逐项核真实结果。代码存在不计完成。
 
 采用版本、工具或场景变化时，原证据仅供对照，补验受影响项。本次修订不扩大执行、发布或环境操作授权。
+
+### 2026-12-21 · stage: work · PLAN-009 · outcome: execution_done · next: review（T-05）
+
+**专树与提交。** `plan-009-dev`，自 `main` 的 `c540341` 起。产品修复：`df39b2e`（自嵌守卫、删除如实、缺服务提示、粘贴如实）、`c9b6a67`（下载完成后重列目录）。验证器：`6a8b033`（`tests/x11_real_input.py`、`tests/a2r_window_flow.py`，`verify_spark_files.py` 改接 a2r-* 模式）、`b4e898a`（真实服务下载用例）。基线为 `c540341` 的原样包，对照同一验证器。
+
+**工具与依赖。** 工具链取 auto-ui `fc1a1622`（`emit-aunix-a2r-app` `cb7cb85a…`，`auto-ui-tool` `02f986e7…`）。依赖：auto-lang `094222159`、auto-get `0b49579e`、auto-web `10db13179`、auto-down `48cd962f`。主线 auto-ui `a084f296` 的工具编译 Explorer 报 11 个错（3 处 `serde_json::Value` 相加、8 处 `Value as i64`），属 TERM-030 代码生成回归，交 auto-ui。
+
+**可复建输入。** 材料 `~/autostack/plan-artifacts/plan-009/auto-explorer/`：`r1`（基线源与旧包）、`r5`（终包，`a2r-prepared.json` 记源 `90b67024…`、ELF `d0bbd61b…`、清单 `2265cbeb…`）。下载服务取 auto-get `0b49579e` 的 `downloads-service`（`602ca560…`）。原始日志不入库。
+
+**命令。** `python3 -B tests/verify_spark_files.py --root "$P" --mode <模式>`，模式为 `a2r-prepare`、14 个 `a2r-*` 文件用例、`a2r-download-service`、`a2r-rq-probe`、`a2r-negatives`、`a2r-independent`、`a2r-rq`。
+
+**终包实测（r5）。** 构建分项：emit 6.6 s、check 37.5 s、link 93.2 s、finalize 117.1 s、verify 38.6 s。
+
+| 模式 | 结果 | 用例耗时 | 要点 |
+|---|---|---|---|
+| a2r-list / new-folder / new-file | pass | 7.4 / 5.2 / 5.8 s | 中文、空格、大小写近邻、空目录 |
+| a2r-rename / rename-conflict | pass | 8.9 / 9.4 s | 冲突提示 `已存在同名项目`，原件不变 |
+| a2r-copy / cut / conflict | pass | 8.4 / 8.3 / 8.4 s | 右键与状态栏粘贴，哈希一致 |
+| a2r-selfcopy | pass | 5.4 s | `不能将文件夹放入自身内部: work` |
+| a2r-symlink | pass | 5.5 s | 链接与目标目录保留 |
+| a2r-denywrite | pass | 8.7 s | `复制失败（权限被拒绝）: keep.txt`，恢复后成功 |
+| a2r-bulk | pass | 5.4 s | 205/205 逐个哈希一致 |
+| a2r-downloads | pass | 6.5 s | 面板与提交均 `未配置下载服务地址` |
+| a2r-download-service | pass | 12.3 s | 落盘字节一致，完成后列表出现；超 10 s 指引，含服务启动与窗口启动 |
+| a2r-open | pass（记实况） | 3.4 s | 仅提示，文件不变 |
+| a2r-negatives | pass | 10.4 s 墙钟 | 坏包被拒；缺包发射不拒 |
+| a2r-independent / a2r-rq（launch-dev） | pass | 43.6 / 44.2 s | 含 launch-dev 自带 verify 约 38 s；退出 -15、无残留进程、RQ 监听消失 |
+| a2r-rq-probe | blocked | 21.0 s | RQ 文件操作待验 |
+| a2r-independent / a2r-rq（原生 `:1`，无输入） | pass | 45.4 / 52.4 s | 会话 9776 `LockedHint=no` |
+
+**基线首败（r1，旧包）。** `a2r-selfcopy`、`a2r-symlink`、`a2r-denywrite`、`a2r-downloads`、`a2r-download-service` 五项失败，其余 13 项与终包相同。每项失败对应上列一条修复。
+
+**ACE 轨回归（终包源，工具同上）。** `av-independent` pass（`av_tick_status=ok`）；`v02`～`v05` pass；`ace_acceptance` 8 次中 6 次 4/4，2 次在 `test_02` 的“粘贴后改名”处失败；`v01` 5 次中 1 次在同类位置失败。基线源 `ace_acceptance` 4/4、`v01` 4 次中 1 次同类失败。按拍脚本在异步粘贴未落盘时即改名，属既有抖动，非本案引入，未修。`v05` 另有 1 次关闭状态时序失败，复跑通过。`av-rq` 本机无 `auto` 二进制，未跑，保持待验。
+
+**交接。** auto-ui：主线工具 11 错回归；A2R 未发射 `actions { shortcut }` 按键；输入框不识别 Ctrl+A；侧栏、选中行高亮未绘制；右键菜单脱离到右缘；地址编辑无跳转/取消按钮；状态栏粘贴按钮与文字重叠；日期列呈橙色；`请选择本地目录并输入 HTTP 或 HTTPS 下载链接` 只渲染出拉丁词。C06：双击打开的目录调用约定，Linux 开发包上未落地。验收脚本：按拍脚本的粘贴后改名抖动。
+
+**剩余项。** RQ 窗文件操作、真实文件关联、`av-rq`、Windows 与 Aunix 各架构。
 
 ## 10. 待澄清事项
 
