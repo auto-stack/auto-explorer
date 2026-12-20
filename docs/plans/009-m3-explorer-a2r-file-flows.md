@@ -125,7 +125,7 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 | a2r-denywrite | pass | 8.7 s | `复制失败（权限被拒绝）: keep.txt`，恢复后成功 |
 | a2r-bulk | pass | 5.4 s | 205/205 逐个哈希一致 |
 | a2r-downloads | pass | 6.5 s | 面板与提交均 `未配置下载服务地址` |
-| a2r-download-service | pass | 12.3 s | 落盘字节一致，完成后列表出现；超 10 s 指引，含服务启动与窗口启动 |
+| a2r-download-service | pass | 10.4～10.6 s | 落盘字节一致，完成后列表出现；服务就绪在计时之外，仍略超 10 s 指引（含窗口启动约 2.5 s 与 28 字符键入） |
 | a2r-open | pass（记实况） | 3.4 s | 仅提示，文件不变 |
 | a2r-negatives | pass | 10.4 s 墙钟 | 坏包被拒；缺包发射不拒 |
 | a2r-independent / a2r-rq（launch-dev） | pass | 43.6 / 44.2 s | 含 launch-dev 自带 verify 约 38 s；退出 -15、无残留进程、RQ 监听消失 |

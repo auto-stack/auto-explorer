@@ -1160,7 +1160,7 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
     origin = rdir / "origin"
     origin.mkdir()
     payload = f"CONTROLLED FILE {os.getpid()}\n".encode()
-    (origin / "sample.txt").write_bytes(payload)
+    (origin / "s.txt").write_bytes(payload)
     (rdir / "policy.json").write_text(json.dumps({"entries": [{"cred": CRED, "principal": "fp-explorer", "source_app_id": "explorer",
                                                             "operations": ["submit", "get", "list"], "dir_scopes": [str(home)]}]}), encoding="utf-8")
     with socket.socket() as probe:
@@ -1169,7 +1169,7 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         origin_port = probe.getsockname()[1]
-    url = f"http://127.0.0.1:{origin_port}/sample.txt"
+    url = f"http://127.0.0.1:{origin_port}/s.txt"
     facts: dict[str, Any] = {"mode": "a2r-download-service", "render_mode": "independent", "identity": prep["identity"], "url": url,
                              "service_sha256": hashlib.sha256(svc.read_bytes()).hexdigest()}
     (rdir / "data").mkdir()
@@ -1180,19 +1180,19 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
     daemon = subprocess.Popen([str(svc)], env={**clean, "DOWNLOADS_HOSTED": "1", "DOWNLOADS_SERVICE_PORT": str(svc_port), "DOWNLOADS_DATA_DIR": str(rdir / "data"),
                                                "DOWNLOADS_POLICY": str(rdir / "policy.json")},
                               stdin=subprocess.DEVNULL, stdout=(rdir / "service.log").open("w", encoding="utf-8"), stderr=subprocess.STDOUT, start_new_session=True)
+    deadline = time.monotonic() + 15
+    health = ""
+    while time.monotonic() < deadline:
+        try:
+            health = urllib.request.urlopen(f"http://127.0.0.1:{svc_port}/api/health", timeout=2).read().decode()
+            break
+        except OSError:
+            time.sleep(0.1)
+    assert '"interface":"downloads.fpack/1"' in health and '"status":"ok"' in health, f"service did not answer: {health!r}"
+    facts["health"] = "ok downloads.fpack/1"
     t0 = time.monotonic_ns()
     os.environ["EXPLORER_CASE_HOME"] = str(home)
     try:
-        deadline = time.monotonic() + 15
-        health = ""
-        while time.monotonic() < deadline:
-            try:
-                health = urllib.request.urlopen(f"http://127.0.0.1:{svc_port}/api/health", timeout=2).read().decode()
-                break
-            except OSError:
-                time.sleep(0.1)
-        assert '"interface":"downloads.fpack/1"' in health and '"status":"ok"' in health, f"service did not answer: {health!r}"
-        facts["health"] = "ok downloads.fpack/1"
         with PrivateDisplay(rdir) as display:
             session = Session(root, prep, rdir, home, display, "independent",
                               extra_env={"AUTO_GET_DAEMON": f"http://127.0.0.1:{svc_port}", "DOWNLOADS_FP_CRED": CRED})
@@ -1207,7 +1207,7 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
                 session.type_text(url)
                 session.wait_state("download_url", f'"{url}"')
                 session.key("Return")
-                target = home / "inbox" / "sample.txt"
+                target = home / "inbox" / "s.txt"
                 deadline = time.monotonic() + 6
                 while time.monotonic() < deadline and not (target.is_file() and target.read_bytes() == payload):
                     time.sleep(0.1)
@@ -1228,12 +1228,12 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
                     except AssertionError:
                         time.sleep(0.2)
                         continue
-                    if "sample.txt" in listed:
+                    if "s.txt" in listed:
                         break
                 facts["listing_after"] = listed
                 # Closing the window and opening the same directory again shows the downloaded file.
                 assert facts["downloaded_bytes_equal"] and facts["submit_error"] == "", facts
-                assert "sample.txt" in listed, f"the downloaded file is not listed after the panel closed: {listed}"
+                assert "s.txt" in listed, f"the downloaded file is not listed after the panel closed: {listed}"
             finally:
                 facts["exit"] = session.close()
         assert facts["exit"]["leftover_processes"] is False, facts["exit"]
