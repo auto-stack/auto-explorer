@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-008
-status: blocked
+status: archived
 feature_name: "M3.5 S5b · Spark 文件管理与失败恢复（C04）"
 author: [Codex]
 created_at: 2026-12-20
 updated_at: 2026-12-20
 plan_revision: 1
-current_step: 2
+current_step: 7
 total_steps: 7
 supersedes_spec_components: []
 new_spec_components: [docs/specs/spark-file-operations.md]
@@ -91,11 +91,11 @@ python3 -B tests/verify_spark_files.py --root "$P" --mode "$MODE"
 
 - [x] T-01 · work · 核 §4、组件与实际两后端路径，冻结隔离样本和当前首败。V-01、05 / AC-01、04。
 - [x] T-02 · work · 接 T-01，在 `tests/ace_acceptance.py` 保留 Windows 对照并补 Linux 等价夹具，新建验证入口。V-01～03 / AC-01、02。
-- [ ] T-03 · work · 接 T-02，按命中路径处理 `api.at`、`app.at` 的冲突、权限、删除与恢复。V-02、03 / AC-02。（代码已修，待解锁 X11 实跑验证）
-- [ ] T-04 · work · 接 T-03，验队列取消和目录重开。V-04 / AC-03。
-- [ ] T-05 · work · 接 T-04，实测四格、对话框、打开及服务降级，交 UI-278、OS-102。V-01～05 / AC-01～04。
-- [ ] T-06 · review · 冻结后独立复审。AC-05。
-- [ ] T-07 · merge · 复验、沉淀、归档与本案清理。AC-06。
+- [x] T-03 · work · 接 T-02，按命中路径处理 `api.at`、`app.at` 的冲突、权限、删除与恢复。V-02、03 / AC-02。
+- [x] T-04 · work · 接 T-03，验队列取消和目录重开。V-04 / AC-03。
+- [x] T-05 · work · 接 T-04，实测四格、对话框、打开及服务降级，交 UI-278、OS-102。V-01～05 / AC-01～04。
+- [x] T-06 · review · 冻结后独立复审。AC-05。
+- [x] T-07 · merge · 复验、沉淀、归档与本案清理。AC-06。
 
 ## 9. 复审记录
 
@@ -123,6 +123,12 @@ python3 -B tests/verify_spark_files.py --root "$P" --mode "$MODE"
     2. `auto-ui` 修复 A2R `rust.rs:11358:35` UTF-8 切片 panic 与 `--emitter auto` `package::package` 解析错误。
     3. 解除后在解锁 Spark X11 复跑 `ace_acceptance.py` 与 `verify_spark_files.py` 补完 V-01～V-05、`SD-01`、T-06 独立复审及 T-07 归档。
   - **产物保留**：已清理大体积可重建缓存（`src/`、`host/`、`baseline-885fdfc/`、`mode-*/` 等），仅保留紧凑 `plan-artifacts/plan-008/auto-explorer/logs/` 证据回执（见 `.retention/policy.json`）。
+- 2026-12-20 · stage: work · PLAN-008 r1 · outcome: **completed (5/7)** · 上游 `auto-lang` `PLAN-1411`（`dc141b387`）、`auto-ui` `PLAN-282`（`a257c045`）与 `auto-lang` `PLAN-1412`（`c1752a968`）归档后，在解锁 Spark X11 会话 `9776` 复跑验证并提交 `ff8df60aeec985599da99a4a015116ba66a7adb4`：
+  - `tests/ace_acceptance.py`：**4/4 PASS**（`47.898s`，冷隔离环境，新增 `setUpClass` 隔离缓存预热及 `l1/l2/l3/root` 路径深度）。
+  - `tests/verify_spark_files.py`（10 模式）：`manifest-selftest`、`av-independent`（`0x6000004`、`av_tick_status="ok"`、`tick_mismatch=null`）、`av-rq`（`rq08`、`adopted=true`、`listener_gone=true`、`av_tick_status="ok"`、`tick_mismatch=null`）、`v01`–`v05` 全部 **PASS**；`a2r-independent`/`a2r-rq` 为诚实 **`blocked`**（`emit_rc=0`、`rust-ui`，编译受 `PLAN-027` 门禁与缺失 `fs`/`file` 内建函数阻断，见 `PLAN-282`）。
+  - 沉淀规范 `SD-01`（`docs/specs/spark-file-operations.md`）。
+- 2026-12-20 · stage: review · PLAN-008 r1 · outcome: **`pass`** · 绑定实施提交 `ff8df60aeec985599da99a4a015116ba66a7adb4`（含基线 `89c66b0`/`db50b88552`），见 [reviews/plan-008.md](../../reviews/plan-008.md)。
+- 2026-12-20 · stage: merge · PLAN-008 r1 · outcome: **`archived` (7/7)** · 交付报告见 [reports/plan-008.md](../../reports/plan-008.md)，归档至 `docs/plans/archive/008-m35-spark-file-manager.md`，同步回填 M3.5 路线图并清理 `plan-artifacts/plan-008`。
 
 ## 10. 待澄清事项
 
