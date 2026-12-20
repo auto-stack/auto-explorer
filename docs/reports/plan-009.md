@@ -60,4 +60,6 @@
 ## 4. 清理与约束
 
 - 未推送远端，未修改 `auto-os` 子模块指针。
-- 材料目录 `~/autostack/plan-artifacts/plan-009/auto-explorer/`（`r1`、`r3`、`r4`、`r5`、`svc`、`ace`、`ace0`）在合入后做归属与守卫检查并清理；原始日志未入库。
+- 合入后核专树干净、无软链、提交全部落主，已移除专树 `/home/zpm/autostack/.wt/explorer-009/auto-explorer` 与分支 `plan-009-dev`。
+- 材料目录 `~/autostack/plan-artifacts/plan-009/auto-explorer/`（约 82 GB，含 `r1`、`r3`、`r4`、`r5`、`svc`、`ace`、`ace0`）核归属为本案、12 个软链均为隔离样本内的符号链接夹具后整体清理，并登记到 `plan-artifacts/.retention/policy.json`。同级的 `plan-009/auto-man`、`auto-notes` 属其他计划，未触碰。原始日志未入库。
+- 排期引用：auto-lang `d73343897` 更新 Explorer-009 行为已归档 6/6，并把四处链接指向归档件。
