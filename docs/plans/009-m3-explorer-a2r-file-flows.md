@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-009
-status: executing
+status: reviewed
 feature_name: "M3 C04 · Explorer 原生文件操作与应用联动"
 author: [Codex]
 created_at: 2026-12-20
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -86,7 +86,7 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 - [x] T-02 · work · 接 T-01，接入原样应用并跑文件正例。 V-02，AC-02。
 - [x] T-03 · work · 接 T-02，验证 ACL、冲突取消与删除守卫。 V-02、03，AC-02、03。
 - [x] T-04 · work · 接 T-03，完成本机关联、下载及重开，交目录调用样本。V-04，AC-03。
-- [ ] T-05 · review · 接全部 work，独立核 §7，记录于 `docs/reviews/plan-009.md`。AC-04。
+- [x] T-05 · review · 接全部 work，独立核 §7，记录于 `docs/reviews/plan-009.md`。AC-04。
 - [ ] T-06 · merge · 接 T-05，在冻结提交验证并交 `docs/reports/plan-009.md`，更新排期引用，归档和守卫清理。AC-05。
 
 ## 9. 复审记录
@@ -141,6 +141,10 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 **复审后的计时整改（2026-12-21）。** 首轮复审就新用例超 10 s 判 `needs_fix`。整改：负控把孤儿包编译划为建包阶段（7.6 s），用例只计两次拒绝（1.6 s）并补齐计时；生命周期把 launch-dev 自带 verify 划为启动器阶段单列；下载用例与 RQ 用例去掉计时内的截图与多余等待。RQ 提交点击由此稳定落盘，`a2r-rq-probe` 由 blocked 转为通过。
 
 **剩余项。** RQ 窗其余文件操作、真实文件关联、`av-rq`、Windows 与 Aunix 各架构。
+
+### 2026-12-21 · stage: review · PLAN-009 · outcome: pass · next: merge（T-06）
+
+独立复审上下文首轮就新用例超 10 s 与缺计时判 `needs_fix`（复审提交 `d47fdda`，核 `a3243b3`）。整改见上节；复审核 `61467ea`，复审提交 `c886d4a`，结论 **pass**（final）。复测：r5 19 模式全过（14 文件用例 3.4～9.4 s，下载 8.0 s，RQ 9.2 s，负控 1.8 s 另建包 7.6 s，生命周期 4.7 / 5.3 s 另启动器阶段 39.1 / 39.2 s），r1 基线 5 项首败复现，原生 `:1` 两种窗均过。ACE 轨沿用首轮全过证据（产品代码未变）。正式记录见 [docs/reviews/plan-009.md](../reviews/plan-009.md)。AC-05 归 merge。
 
 ## 10. 待澄清事项
 
