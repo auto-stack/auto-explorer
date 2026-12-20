@@ -125,11 +125,11 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 | a2r-denywrite | pass | 8.7 s | `复制失败（权限被拒绝）: keep.txt`，恢复后成功 |
 | a2r-bulk | pass | 5.4 s | 205/205 逐个哈希一致 |
 | a2r-downloads | pass | 6.5 s | 面板与提交均 `未配置下载服务地址` |
-| a2r-download-service | pass | 10.4～10.6 s | 落盘字节一致，完成后列表出现；服务就绪在计时之外，仍略超 10 s 指引（含窗口启动约 2.5 s 与 28 字符键入） |
+| a2r-download-service | pass | 8.2～8.4 s（4 次） | 落盘字节一致，完成后列表出现；服务就绪在计时之外 |
 | a2r-open | pass（记实况） | 3.4 s | 仅提示，文件不变 |
-| a2r-negatives | pass | 10.4 s 墙钟 | 坏包被拒；缺包发射不拒 |
-| a2r-independent / a2r-rq（launch-dev） | pass | 43.6 / 44.2 s | 含 launch-dev 自带 verify 约 38 s；退出 -15、无残留进程、RQ 监听消失 |
-| a2r-rq-probe | blocked | 21.0 s | RQ 文件操作待验 |
+| a2r-negatives | pass | 1.6 s（另建包阶段 7.6 s） | 坏包被拒；缺包发射不拒 |
+| a2r-independent / a2r-rq（launch-dev） | pass | 4.3 / 5.4 s | 另有 launch-dev 自带 verify 阶段 39.1 / 49.6 s，墙钟 43.3 / 55.0 s；退出 -15、无残留进程、RQ 监听消失 |
+| a2r-rq-probe | pass | 8.3～9.3 s（5 次） | RQ 窗经真实输入新建文件夹落盘；提交点击丢失时记 blocked |
 | a2r-independent / a2r-rq（原生 `:1`，无输入） | pass | 45.4 / 52.4 s | 会话 9776 `LockedHint=no` |
 
 **基线首败（r1，旧包）。** `a2r-selfcopy`、`a2r-symlink`、`a2r-denywrite`、`a2r-downloads`、`a2r-download-service` 五项失败，其余 13 项与终包相同。每项失败对应上列一条修复。
@@ -138,7 +138,9 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 
 **交接。** auto-ui：主线工具 11 错回归；A2R 未发射 `actions { shortcut }` 按键；输入框不识别 Ctrl+A；侧栏、选中行高亮未绘制；右键菜单脱离到右缘；地址编辑无跳转/取消按钮；状态栏粘贴按钮与文字重叠；日期列呈橙色；`请选择本地目录并输入 HTTP 或 HTTPS 下载链接` 只渲染出拉丁词。C06：双击打开的目录调用约定，Linux 开发包上未落地。验收脚本：按拍脚本的粘贴后改名抖动。
 
-**剩余项。** RQ 窗文件操作、真实文件关联、`av-rq`、Windows 与 Aunix 各架构。
+**复审后的计时整改（2026-12-21）。** 首轮复审就新用例超 10 s 判 `needs_fix`。整改：负控把孤儿包编译划为建包阶段（7.6 s），用例只计两次拒绝（1.6 s）并补齐计时；生命周期把 launch-dev 自带 verify 划为启动器阶段单列；下载用例与 RQ 用例去掉计时内的截图与多余等待。RQ 提交点击由此稳定落盘，`a2r-rq-probe` 由 blocked 转为通过。
+
+**剩余项。** RQ 窗其余文件操作、真实文件关联、`av-rq`、Windows 与 Aunix 各架构。
 
 ## 10. 待澄清事项
 

@@ -53,7 +53,6 @@ A2R 轨取 `Env.track() == "vm"`（rust-ui 代码生成把 `Env.track()` 折叠�
 - **真实下载链**：auto-get 的托管 `downloads-service`（`downloads.fpack/1`，`DOWNLOADS_HOSTED=1`，策略文件限定目录范围与凭据）监听回环时，Explorer 以 `DOWNLOADS_FP_CRED` 提交受控的回环文件，落盘字节与源一致。面板打开期间任务列表轮询，一旦有任务结束就重读当前目录，下载的文件不经离开再进入即出现在列表中。
 - **打开文件**：双击文件在 A2R 轨走到宿主打开分支，当前按 Windows `cmd /c start` 调用，Linux 开发包上只留提示，文件不变。真实文件关联未验，交 C06。
 - **launch-dev 契约**：无效 ELF 与错包在任何进程启动前被拒绝。发射器对缺失的 FeaturePack 包不报错（`rc=0`），只在编译期失败，产品必须与 `auto-get` 并列。
-- **RQ 窗**：宿主 `rqhost` 采纳窗口、出首帧、退出后监听消失均成立，但文件操作无法在 RQ 窗验证——应用状态读不到，工具栏点击与键入可到达，对话框的提交点击未生效。此项保持待验。
-
+- **RQ 窗**：宿主 `rqhost` 采纳窗口、出首帧、退出后监听消失均成立。新建文件夹可经真实输入完成：工具栏按钮与键入到达应用，提交后目录落盘（连跑 5 次均成，8.3～9.3 s）。RQ 宿主逐帧转交输入，点击偶有丢失，其余文件操作在 RQ 窗保持待验。
 同包在 ACE 轨（`tests/ace_acceptance.py`、`v01`～`v05`、`av-independent`）复跑结果与各例耗时见 [PLAN-009 §9](../plans/009-m3-explorer-a2r-file-flows.md)。§5 的“下载全链路不在本案范围”自本节起由真实下载链一条承接；`av-rq` 本机未跑。
 
