@@ -125,14 +125,14 @@ SD-01 · 沿用 `docs/specs/spark-file-operations.md`，本案验证既有合同
 | a2r-denywrite | pass | 8.7 s | `复制失败（权限被拒绝）: keep.txt`，恢复后成功 |
 | a2r-bulk | pass | 5.4 s | 205/205 逐个哈希一致 |
 | a2r-downloads | pass | 6.5 s | 面板与提交均 `未配置下载服务地址` |
-| a2r-download-service | pass | 8.2～8.4 s（4 次） | 落盘字节一致，完成后列表出现；服务就绪在计时之外 |
+| a2r-download-service | pass | 7.6～8.2 s（6 次） | 落盘字节一致，完成后列表出现；服务就绪在计时之外 |
 | a2r-open | pass（记实况） | 3.4 s | 仅提示，文件不变 |
 | a2r-negatives | pass | 1.6 s（另建包阶段 7.6 s） | 坏包被拒；缺包发射不拒 |
 | a2r-independent / a2r-rq（launch-dev） | pass | 4.3 / 5.4 s | 另有 launch-dev 自带 verify 阶段 39.1 / 49.6 s，墙钟 43.3 / 55.0 s；退出 -15、无残留进程、RQ 监听消失 |
 | a2r-rq-probe | pass | 8.3～9.3 s（5 次） | RQ 窗经真实输入新建文件夹落盘；提交点击丢失时记 blocked |
 | a2r-independent / a2r-rq（原生 `:1`，无输入） | pass | 45.4 / 52.4 s | 会话 9776 `LockedHint=no` |
 
-**基线首败（r1，旧包）。** `a2r-selfcopy`、`a2r-symlink`、`a2r-denywrite`、`a2r-downloads`、`a2r-download-service` 五项失败，其余 13 项与终包相同。每项失败对应上列一条修复。
+**基线首败（r1，旧包）。** `a2r-selfcopy`、`a2r-symlink`、`a2r-denywrite`、`a2r-downloads`、`a2r-download-service` 五项失败，其余 13 项与终包相同。每项失败对应上列一条修复。三轮基线中 `a2r-cut` 有 1 次因输入丢失失败（`reason=""`），复跑 2 次均过。
 
 **ACE 轨回归（终包源，工具同上）。** `av-independent` pass（`av_tick_status=ok`）；`v02`～`v05` pass；`ace_acceptance` 8 次中 6 次 4/4，2 次在 `test_02` 的“粘贴后改名”处失败；`v01` 5 次中 1 次在同类位置失败。基线源 `ace_acceptance` 4/4、`v01` 4 次中 1 次同类失败。按拍脚本在异步粘贴未落盘时即改名，属既有抖动，非本案引入，未修。`v05` 另有 1 次关闭状态时序失败，复跑通过。`av-rq` 本机无 `auto` 二进制，未跑，保持待验。
 

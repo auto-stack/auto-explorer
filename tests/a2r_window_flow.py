@@ -1175,7 +1175,7 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
     origin = rdir / "origin"
     origin.mkdir()
     payload = f"CONTROLLED FILE {os.getpid()}\n".encode()
-    (origin / "s.txt").write_bytes(payload)
+    (origin / "s").write_bytes(payload)
     (rdir / "policy.json").write_text(json.dumps({"entries": [{"cred": CRED, "principal": "fp-explorer", "source_app_id": "explorer",
                                                             "operations": ["submit", "get", "list"], "dir_scopes": [str(home)]}]}), encoding="utf-8")
     with socket.socket() as probe:
@@ -1184,7 +1184,7 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         origin_port = probe.getsockname()[1]
-    url = f"http://127.0.0.1:{origin_port}/s.txt"
+    url = f"http://127.0.0.1:{origin_port}/s"
     facts: dict[str, Any] = {"mode": "a2r-download-service", "render_mode": "independent", "identity": prep["identity"], "url": url,
                              "service_sha256": hashlib.sha256(svc.read_bytes()).hexdigest()}
     (rdir / "data").mkdir()
@@ -1223,7 +1223,7 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
                 session.type_text(url)
                 session.wait_state("download_url", f'"{url}"')
                 session.key("Return")
-                target = home / "inbox" / "s.txt"
+                target = home / "inbox" / "s"
                 deadline = time.monotonic() + 6
                 while time.monotonic() < deadline and not (target.is_file() and target.read_bytes() == payload):
                     time.sleep(0.1)
@@ -1243,12 +1243,12 @@ def download_service(root: pathlib.Path) -> dict[str, Any]:
                     except AssertionError:
                         time.sleep(0.2)
                         continue
-                    if "s.txt" in listed:
+                    if "s" in listed:
                         break
                 facts["listing_after"] = listed
                 # Closing the window and opening the same directory again shows the downloaded file.
                 assert facts["downloaded_bytes_equal"] and facts["submit_error"] == "", facts
-                assert "s.txt" in listed, f"the downloaded file is not listed after the panel closed: {listed}"
+                assert "s" in listed, f"the downloaded file is not listed after the panel closed: {listed}"
             finally:
                 facts["exit"] = session.close()
         assert facts["exit"]["leftover_processes"] is False, facts["exit"]
