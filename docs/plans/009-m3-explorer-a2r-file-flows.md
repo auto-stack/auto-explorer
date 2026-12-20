@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
