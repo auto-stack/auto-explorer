@@ -937,7 +937,7 @@ def run_v05(root: pathlib.Path) -> dict[str, Any]:
 
 
 def run_x11_mode(root: pathlib.Path, mode: str, render_mode: str = "independent") -> dict[str, Any]:
-    if mode == "a2r-prepare" or mode == "a2r-negatives" or mode in flow.CASES or mode in ("a2r-independent", "a2r-rq", "a2r-rq-probe"):
+    if mode == "a2r-prepare" or mode == "a2r-negatives" or mode in flow.CASES or mode in ("a2r-independent", "a2r-rq", "a2r-rq-probe", "a2r-download-service"):
         # PLAN-009: the A2R app is a real package with a real window (tests/a2r_window_flow.py).
         # The former branch returned a fixed "blocked" for these modes; see docs/specs for the history.
         if mode == "a2r-prepare":
@@ -946,6 +946,8 @@ def run_x11_mode(root: pathlib.Path, mode: str, render_mode: str = "independent"
             return flow.negatives(root)
         if mode == "a2r-rq-probe":
             return flow.rq_probe(root)
+        if mode == "a2r-download-service":
+            return flow.download_service(root)
         if mode in ("a2r-independent", "a2r-rq"):
             native = os.environ.get("A2R_NATIVE_DISPLAY")
             return flow.lifecycle(root, mode[len("a2r-"):], native, os.environ.get("A2R_NATIVE_SESSION") if native else None)
@@ -1113,6 +1115,7 @@ def main() -> int:
             "a2r-negatives",
             *flow.CASES,
             "a2r-rq-probe",
+            "a2r-download-service",
             "a2r-independent",
             "a2r-rq",
         ],

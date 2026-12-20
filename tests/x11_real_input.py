@@ -80,6 +80,9 @@ class _ClientMessage(ctypes.Structure):
     ]
 
 
+SHIFTED = set('~!@#$%^&*()_+{}:"<>?|')
+
+
 class X11Window:
     """XTEST input, geometry and screenshots for one top-level window."""
 
@@ -286,6 +289,20 @@ class X11Window:
         """Type literal text, one keysym per code point."""
         self.wait_focus()
         for ch in text:
+            if ch in SHIFTED:
+                # XKeysymToKeycode names the unshifted symbol of that key; without Shift it would come out as ";" for ":".
+                code = self.x11.XKeysymToKeycode(self.dpy, ord(ch))
+                shift = self.x11.XKeysymToKeycode(self.dpy, self.x11.XStringToKeysym(b"Shift_L"))
+                if not code or not shift:
+                    raise InputLost(f"no key for {ch!r}")
+                self._key_code(shift, True)
+                time.sleep(self.KEY_HOLD)
+                self._key_code(code, True)
+                time.sleep(self.KEY_HOLD)
+                self._key_code(code, False)
+                self._key_code(shift, False)
+                time.sleep(self.TYPE_REST)
+                continue
             point = ord(ch)
             keysym = point if point < 0x80 else 0x01000000 | point
             code = self._keycode_for(keysym)

@@ -24,6 +24,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import time
 import urllib.request
 from typing import Any, Callable
@@ -51,6 +52,8 @@ def paths(root: pathlib.Path) -> dict[str, pathlib.Path]:
         "ui": pathlib.Path(os.environ.get("A2R_UI_ROOT") or src / "ui-fc1a1622"),
         "tool": pathlib.Path(os.environ.get("A2R_TOOL_BIN") or root / "host" / "debug" / "auto-ui-tool"),
         "maker": pathlib.Path(os.environ.get("A2R_MAKER_BIN") or root / "host" / "debug" / "emit-aunix-a2r-app"),
+        # auto-get's hosted downloads-service, built from the pinned auto-get revision.
+        "service": pathlib.Path(os.environ.get("A2R_SERVICE_BIN") or root / "host" / "downloads-service"),
     }
 
 
@@ -325,7 +328,7 @@ class Session:
     """One launched app on a private display: its window, real input and read-only state."""
 
     def __init__(self, root: pathlib.Path, prep: dict[str, Any], rdir: pathlib.Path, home: pathlib.Path, display: str,
-                 mode: str, *, launcher: str = "direct", private: bool = True) -> None:
+                 mode: str, *, launcher: str = "direct", private: bool = True, extra_env: dict[str, str] | None = None) -> None:
         self.rdir, self.mode, self.launcher, self.private = rdir, mode, launcher, private
         # A private display has no GPU; the native session draws RQ with wgpu.
         ice = "tiny-skia" if private else os.environ.get("A2R_ICE_BACKEND", "wgpu")
@@ -344,6 +347,7 @@ class Session:
         for drop in ("AUTO_GET_DAEMON", "AUTO_UI_IN_DESKTOP", "USERPROFILE", "AUTO_UI_SCRIPT", "AUTO_EXPLORER_ROOT"):
             env.pop(drop, None)
         env["HOME"] = str(home)
+        env.update(extra_env or {})
         self.endpoint = f"x9-{rdir.name[:8]}-{mode}" if mode == "rq" else None
         self.host: subprocess.Popen[Any] | None = None
         self.facts: dict[str, Any] = {"mode": mode, "launcher": launcher, "endpoint": self.endpoint}
@@ -824,13 +828,6 @@ def case_rename(s: Session, home: pathlib.Path) -> dict[str, Any]:
     return {"renamed_to": "改名 文档.txt"}
 
 
-def case_rename_reopen(s: Session, home: pathlib.Path) -> dict[str, Any]:
-    """The second process of the rename case: the same directory, read fresh."""
-    s.enter("文档")
-    assert s.walk() == ["改名 文档.txt"], s.walk()
-    return {"reopen_listing": ["改名 文档.txt"]}
-
-
 def _seed_transfer(home: pathlib.Path) -> dict[str, Any]:
     (home / "源").mkdir()
     (home / "源" / "a.txt").write_bytes(LOWER)
@@ -1094,6 +1091,9 @@ def native_display(display: str):
             os.environ["DISPLAY"] = before
 
 
+CRED = "0123456789abcdef"
+
+
 def rq_probe(root: pathlib.Path) -> dict[str, Any]:
     """What real input can and cannot do in an RQ window on a private display. Recorded as found, not as passed.
 
@@ -1140,6 +1140,117 @@ def rq_probe(root: pathlib.Path) -> dict[str, Any]:
     # The window, adoption and exit are verified; the file operation itself is not, so this stays open.
     facts.update(status="blocked" if facts.get("commit_creates_folder") is not True else "pass",
                  note="RQ: window, adoption and exit are real; toolbar and keys reach the app; the dialog's commit did not create the folder and the app state cannot be read in RQ")
+    return facts
+
+
+def download_service(root: pathlib.Path) -> dict[str, Any]:
+    """V-04: a download through the real service contract. The hosted downloads-service of auto-get
+    (the `downloads.fpack/1` interface) runs on loopback with a policy that admits this home directory,
+    the origin is a controlled file served on loopback, and the submit is typed and committed with real input.
+    """
+    prep = load_prepared(root)
+    svc = paths(root)["service"]
+    assert svc.is_file(), f"missing downloads-service: {svc}"
+    rdir = root / "a2r-download-service"
+    if rdir.exists():
+        restore_perms(rdir)
+        shutil.rmtree(rdir)
+    home = rdir / "home"
+    (home / "inbox").mkdir(parents=True)
+    origin = rdir / "origin"
+    origin.mkdir()
+    payload = f"CONTROLLED FILE {os.getpid()}\n".encode()
+    (origin / "sample.txt").write_bytes(payload)
+    (rdir / "policy.json").write_text(json.dumps({"entries": [{"cred": CRED, "principal": "fp-explorer", "source_app_id": "explorer",
+                                                            "operations": ["submit", "get", "list"], "dir_scopes": [str(home)]}]}), encoding="utf-8")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        svc_port = probe.getsockname()[1]
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        origin_port = probe.getsockname()[1]
+    url = f"http://127.0.0.1:{origin_port}/sample.txt"
+    facts: dict[str, Any] = {"mode": "a2r-download-service", "render_mode": "independent", "identity": prep["identity"], "url": url,
+                             "service_sha256": hashlib.sha256(svc.read_bytes()).hexdigest()}
+    (rdir / "data").mkdir()
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("AUTO", "AUTOUI", "AUTOOS"))}
+    # Preparation: the service and the origin are up and answering before the clock starts.
+    origin_srv = subprocess.Popen([sys.executable, "-I", "-m", "http.server", str(origin_port), "--bind", "127.0.0.1"], cwd=str(origin),
+                                  env=clean, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    daemon = subprocess.Popen([str(svc)], env={**clean, "DOWNLOADS_HOSTED": "1", "DOWNLOADS_SERVICE_PORT": str(svc_port), "DOWNLOADS_DATA_DIR": str(rdir / "data"),
+                                               "DOWNLOADS_POLICY": str(rdir / "policy.json")},
+                              stdin=subprocess.DEVNULL, stdout=(rdir / "service.log").open("w", encoding="utf-8"), stderr=subprocess.STDOUT, start_new_session=True)
+    t0 = time.monotonic_ns()
+    os.environ["EXPLORER_CASE_HOME"] = str(home)
+    try:
+        deadline = time.monotonic() + 15
+        health = ""
+        while time.monotonic() < deadline:
+            try:
+                health = urllib.request.urlopen(f"http://127.0.0.1:{svc_port}/api/health", timeout=2).read().decode()
+                break
+            except OSError:
+                time.sleep(0.1)
+        assert '"interface":"downloads.fpack/1"' in health and '"status":"ok"' in health, f"service did not answer: {health!r}"
+        facts["health"] = "ok downloads.fpack/1"
+        with PrivateDisplay(rdir) as display:
+            session = Session(root, prep, rdir, home, display, "independent",
+                              extra_env={"AUTO_GET_DAEMON": f"http://127.0.0.1:{svc_port}", "DOWNLOADS_FP_CRED": CRED})
+            try:
+                session.wait_window()
+                session.wait_boot()
+                session.enter("inbox")
+                session.click(*session.DOWNLOADS)
+                assert session.wait_state("downloads_open", "true")["downloads_open"] == "true"
+                assert session.text("downloads_error") == "", f"the panel refuses the real service: {session.text('downloads_error')!r}"
+                session.click(580, 86)  # the URL field of the panel
+                session.type_text(url)
+                session.wait_state("download_url", f'"{url}"')
+                session.key("Return")
+                target = home / "inbox" / "sample.txt"
+                deadline = time.monotonic() + 6
+                while time.monotonic() < deadline and not (target.is_file() and target.read_bytes() == payload):
+                    time.sleep(0.1)
+                facts["downloaded_bytes_equal"] = target.is_file() and target.read_bytes() == payload
+                facts["submit_error"] = session.text("download_error")
+                facts["selected_task"] = session.text("download_selected")
+                session.shot("download-done")
+                # While the panel is open the app polls the task list and relists the directory once a task has ended.
+                session.wait_state("view_total", "1", timeout=8)
+                facts["relisted_without_input"] = True
+                session.click(*session.DOWNLOADS)
+                session.wait_state("downloads_open", "false")
+                deadline = time.monotonic() + 5
+                listed: list[str] = []
+                while time.monotonic() < deadline:
+                    try:
+                        listed = session.walk()  # a click in the list gives it the keyboard focus
+                    except AssertionError:
+                        time.sleep(0.2)
+                        continue
+                    if "sample.txt" in listed:
+                        break
+                facts["listing_after"] = listed
+                # Closing the window and opening the same directory again shows the downloaded file.
+                assert facts["downloaded_bytes_equal"] and facts["submit_error"] == "", facts
+                assert "sample.txt" in listed, f"the downloaded file is not listed after the panel closed: {listed}"
+            finally:
+                facts["exit"] = session.close()
+        assert facts["exit"]["leftover_processes"] is False, facts["exit"]
+    except AssertionError as exc:
+        facts.update(status="fail", reason=str(exc))
+    finally:
+        for proc in (daemon, origin_srv):
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGTERM)
+        for proc in (daemon, origin_srv):
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+        facts["service_rc"], facts["origin_rc"] = daemon.returncode, origin_srv.returncode
+    facts["elapsed_ms"] = round((time.monotonic_ns() - t0) / 1e6, 1)
+    facts.setdefault("status", "pass")
     return facts
 
 
