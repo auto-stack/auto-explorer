@@ -126,6 +126,15 @@ fn impl_drives() []DirEntry {
         }
         k = k + 1
     }
+    if out.len() == 0 && File.exists("/") && fs.is_dir("/") {
+        out.push(DirEntry {
+            name: "根目录 (/)",
+            path: "/",
+            is_dir: true,
+            size: 0,
+            mtime: 0
+        })
+    }
     return out
 }
 

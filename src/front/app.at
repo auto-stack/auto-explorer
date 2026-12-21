@@ -1567,6 +1567,9 @@ widget App {
                         }
                         k = k + 1
                     }
+                    if .drives.len() == 0 && file.exists("/") && file.is_dir("/") {
+                        .drives.push({ path: "/", label: "根目录 (/)" })
+                    }
                     .NavTo(.home)
                 } else {
                     .toast_kind = "error"
