@@ -154,8 +154,11 @@ pub fn parent_of(p str) str {
             j = j - 1
         }
     }
-    if sep <= 0 {
+    if sep < 0 {
         return ""
+    }
+    if sep == 0 {
+        return "/"
     }
     // 盘根保留 "C:/" 形态（fs.parent 同款——drives 列表/再次 parent 到 ""）
     if sep == 2 {

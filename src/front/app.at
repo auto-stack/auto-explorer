@@ -140,7 +140,7 @@ widget App {
         Init, Tick,
         ToggleDownloads, RefreshDownloads, EditDownloadUrl(str), SubmitDownload, SelectDownload(str), RunDownloadAction(str), LocateDownloadedFile,
         NavTo(str), GoBack, GoForward, GoUp,
-        SetViewMode(str), SortByName, SortBySize, SortByDate, SortByType, ToggleHidden,
+        SetViewMode(str), SortByName, SortBySize, SortByDate, SortByType, ToggleHidden, ToggleSidebar,
         SetSearch(str), SetAddr(str), AddrGo, AddrEdit, AddrCancel, SelectItem(int), OpenItem(int), OpenSelected,
         RefreshView, GrowRender,
         // PLAN-002：多选与键盘面
@@ -208,6 +208,7 @@ widget App {
         var sort_col str = "name"           // "name" | "size" | "date" | "type"
         var sort_dir str = "asc"            // "asc" | "desc"
         var show_hidden bool = false
+        var sidebar_open bool = true
         var search_q str = ""
         var addr str = ""                    // 地址编辑值（Phase 2：点击面包屑区进入编辑态）
         var addr_editing bool = false
@@ -417,6 +418,13 @@ widget App {
                 // 历史导航与路径面包屑
                 row {
                     style: "items-center gap-1.5 flex-1 min-w-0"
+
+                    // 侧栏切换
+                    button (variant: "ghost", title: "显示/隐藏侧栏") {
+                        onclick: .ToggleSidebar
+                        style: if .sidebar_open { "h-8 w-8 rounded-lg bg-accent text-foreground hover:bg-accent/70 flex items-center justify-center" } else { "h-8 w-8 rounded-lg bg-accent/40 text-muted-foreground hover:bg-accent/70 flex items-center justify-center" }
+                        icon (name: "panel-left", size: 16) {}
+                    }
 
                     // 后退
                     button (variant: "ghost") {
@@ -633,80 +641,82 @@ widget App {
 
                 // ---- 左侧导航栏（Sidebar 组件族；PLAN-016 用户反馈换装——
                 // 手搓 button 列退役。015-notes NavTree 同款形态）----
-                sidebar_provider (class: "min-h-0 w-auto shrink-0") {
-                    col {
-                        style: "w-56 h-full flex flex-col overflow-hidden bg-card border-r border-border"
+                if .sidebar_open {
+                    sidebar_provider (class: "min-h-0 w-auto shrink-0") {
+                        col {
+                            style: "w-56 h-full flex flex-col overflow-hidden bg-card border-r border-border"
 
-                        sidebar_content (style: "px-2 pb-2") {
-                            // PLAN-004：收藏夹（storage 持久化）
-                            if .favs.len() > 0 {
-                                sidebar_group {
-                                    sidebar_group_label { text "收藏夹" }
-                                    sidebar_group_content {
-                                        sidebar_menu {
-                                            for fv in .fav_view {
-                                                sidebar_menu_item {
-                                                    sidebar_menu_button (active: .current_path == fv.path) {
-                                                        onclick: .FavGo(fv.idx)
-                                                        icon (name: "star", size: 14) {}
-                                                        text fv.label { style: "text-xs truncate", title: fv.path }
+                            sidebar_content (style: "px-2 pb-2") {
+                                // PLAN-004：收藏夹（storage 持久化）
+                                if .favs.len() > 0 {
+                                    sidebar_group {
+                                        sidebar_group_label { text "收藏夹" }
+                                        sidebar_group_content {
+                                            sidebar_menu {
+                                                for fv in .fav_view {
+                                                    sidebar_menu_item {
+                                                        sidebar_menu_button (active: .current_path == fv.path) {
+                                                            onclick: .FavGo(fv.idx)
+                                                            icon (name: "star", size: 14) {}
+                                                            text fv.label { style: "text-xs truncate", title: fv.path }
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            sidebar_group {
-                                sidebar_group_label { text "快速访问" }
-                                sidebar_group_content {
-                                    sidebar_menu {
-                                        for q in .quick {
-                                            sidebar_menu_item {
-                                                sidebar_menu_button (active: .current_path == q.path) {
-                                                    onclick: .NavTo(q.path)
-                                                    if q.is_home {
-                                                        icon (name: "home", size: 15) {}
-                                                    } else {
-                                                        if q.label == "桌面" {
-                                                            icon (name: "monitor", size: 15) {}
+                                sidebar_group {
+                                    sidebar_group_label { text "快速访问" }
+                                    sidebar_group_content {
+                                        sidebar_menu {
+                                            for q in .quick {
+                                                sidebar_menu_item {
+                                                    sidebar_menu_button (active: .current_path == q.path) {
+                                                        onclick: .NavTo(q.path)
+                                                        if q.is_home {
+                                                            icon (name: "home", size: 15) {}
                                                         } else {
-                                                            if q.label == "文档" {
-                                                                icon (name: "file-text", size: 15) {}
+                                                            if q.label == "桌面" {
+                                                                icon (name: "monitor", size: 15) {}
                                                             } else {
-                                                                if q.label == "下载" {
-                                                                    icon (name: "download", size: 15) {}
+                                                                if q.label == "文档" {
+                                                                    icon (name: "file-text", size: 15) {}
                                                                 } else {
-                                                                    if q.label == "图片" {
-                                                                        icon (name: "image", size: 15) {}
+                                                                    if q.label == "下载" {
+                                                                        icon (name: "download", size: 15) {}
                                                                     } else {
-                                                                        if q.label == "音乐" {
-                                                                            icon (name: "music", size: 15) {}
+                                                                        if q.label == "图片" {
+                                                                            icon (name: "image", size: 15) {}
                                                                         } else {
-                                                                            icon (name: "folder", size: 15) {}
+                                                                            if q.label == "音乐" {
+                                                                                icon (name: "music", size: 15) {}
+                                                                            } else {
+                                                                                icon (name: "folder", size: 15) {}
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
                                                             }
                                                         }
+                                                        text q.label { style: "text-sm" }
                                                     }
-                                                    text q.label { style: "text-sm" }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            sidebar_group {
-                                sidebar_group_label { text "此电脑" }
-                                sidebar_group_content {
-                                    sidebar_menu {
-                                        for d in .drives {
-                                            sidebar_menu_item {
-                                                sidebar_menu_button (active: .current_path == d.path) {
-                                                    onclick: .NavTo(d.path)
-                                                    icon (name: "hard-drive", size: 15) {}
-                                                    text d.label { style: "text-xs" }
+                                sidebar_group {
+                                    sidebar_group_label { text "此电脑" }
+                                    sidebar_group_content {
+                                        sidebar_menu {
+                                            for d in .drives {
+                                                sidebar_menu_item {
+                                                    sidebar_menu_button (active: .current_path == d.path) {
+                                                        onclick: .NavTo(d.path)
+                                                        icon (name: "hard-drive", size: 15) {}
+                                                        text d.label { style: "text-xs" }
+                                                    }
                                                 }
                                             }
                                         }
@@ -3324,6 +3334,10 @@ widget App {
             .show_hidden = !.show_hidden
             if Env.track() == "vm" { storage.set("fileman.show_hidden", if .show_hidden { "true" } else { "false" }) }
             .RefreshView()
+        }
+
+        .ToggleSidebar -> {
+            .sidebar_open = !.sidebar_open
         }
 
         .SetSearch(q) -> {
