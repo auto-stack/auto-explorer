@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-012
-status: execution_done
+status: reviewed
 feature_name: "文件浏览器布局与视觉层次"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 3
+current_step: 4
 total_steps: 5
 ---
 
@@ -74,7 +74,7 @@ AutoUI 语义主题、现有图标和 AutoLang 视图。浅色与深色均沿用
 - [x] T-01 · work · 无前置。梳理 `src/front/app.at` 顶栏、侧栏和底栏，在新建设计文档中交付布局与状态稿（AC-01）。
 - [x] T-02 · work · T-01 后用现有主题调整单面板和公用控件，保留 `ToggleDownloads`、`ToggleSidebar` 和预览入口（AC-02）。
 - [x] T-03 · work · T-02 后验证实窗、空态、焦点与主题，记录尺寸矩阵，按 §5 更新规范（AC-01 至 AC-03）。
-- [ ] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
+- [x] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
 - [ ] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
 
 ## 9. 复审记录
@@ -107,6 +107,7 @@ AutoUI 语义主题、现有图标和 AutoLang 视图。浅色与深色均沿用
     - `python -B -m unittest discover -s tests -p test_explorer_layout.py -v --durations=15`：**10/10 通过**，测试段 `41.286s`、外层墙钟 `41.496s`；逐例 elapsed（含 setup/子进程/清理）依次为：`4.655993, 4.007889, 3.288536, 2.759838, 3.454734, 4.455397, 4.868249, 2.919086, 4.719230, 6.156706` s（按套件 stdout 顺序；新两例分别为 `3.454734s`、`4.455397s`，全部 ≤6.16s < 10s）。原始日志 `final-test-logs/layout_suite_repair1.log`。
     - `python -B -m unittest discover -s tests -p test_quick_filters.py -v`：未改正式测试条件，跑 2 次均 `2/3`（`Ran 3 tests` `16.394s` / `16.485s`，外层 `16.582s` / `16.684s`），唯一失败仍为已知基线同现 `test_selection_over_window` 固定 `hold_ms=8100` `script_settled=false`（复审员首轮已独立判定不阻断 AC）。日志 `final-test-logs/quick_filters_repair1_*.log`。
     - `matrix_v3` 实窗矩阵在修复后源码重跑：**14/14 断言通过**，外层 `47.177s`（`final-test-logs/matrix_v3_repair1.log`）。`gen-vue` 未因本次文档/守卫修复产生新预期——`src/back/api.ts` 与 `app.at` 下载导入未变，Vue 阻断仍为 `EXPLORER-010-VUE`（如复审需要可复跑）。
+- 2026-12-22 · stage: review（repair round 1 re-review）· PLAN-012 r1 · review_scope: final · outcome: pass · status: reviewed · current_step: 4/5 · T-04 已勾选（T-05 仍未勾选，merge 所有 closeout gates 不提前完成）。reviewed_commit = `41500b7468cd11a6dfc36e446e5ff606f88854a9`（分支 `plan-012-dev` 实现树在复验前后 HEAD 为该值且 `git status --short` 干净，`app.at` SHA-256 `c531d4502ca7a7eb115e013596c9bb4e07be0689bdaf1ef5527916aabc62e0aa`；`04a515c..41500b7` 仅改 `SPEC.md`、设计稿、`app.at`、`test_explorer_layout.py`）。Review 文档单独提交 **`84f4b36468397ad96aa0a64a3f80414acd0e16f8`**（`docs/reviews/plan-012.md`，文档专用提交，位于 `41500b7` 之后，`reviewed_commit` 不变），正式 Review 链接：[plan-012.md](../reviews/plan-012.md)。复验环境同首轮（debug `auto-ui-tool` SHA `13e77f3a…8acc6`），`cache-final` 与 `cache-qf3` 跑前实测 `cache_ready()=True`，全量跑前 CIM 查无 cargo/rustc/nextest/linker 占用。本轮实测：①`python -B -m unittest discover -s tests -p test_explorer_layout.py -v --durations=15`（`PLAN012_EVIDENCE_DIR=…/review-shots-r2`）第 1 跑 9/10（仅 `test_real_keyboard_esc_closes_overlays` 报 `ClearSelFilter` 计数 1≠2：Esc #1 与后续 `AddrEdit` 均已生效，两次 `SendInput` 返回值断言=2 均过而第 2 次物理 Esc 未进入应用分发，判断为共享桌面焦点/IME 外部投递偶发丢失，该次 `elapsed=6.364739s`；单独连跑该例 3/3 全过，6.231/6.237/6.247s）；全量第 2 跑 **10/10 通过**，unittest `41.432s`、墙钟 `41.684s`，逐例 `elapsed`：`test_controls_execute_core_flows` 4.702736、`test_empty_nomatch_loading_and_reset_button` 4.079461、`test_error_retry_and_back_buttons` 3.255522、`test_light_theme_real_window_selection` 2.849074、`test_modal_cancel_buttons_return_focus` 3.497934（首跑亦过 3.475998）、`test_more_strip_blocks_navigation_until_closed` 4.283665（首跑亦过 4.240158）、`test_more_strip_visible_and_closes_back_to_button` 4.885971、`test_narrow_800_controls_present_and_working` 2.917092、`test_overlay_close_restores_focus_model` 4.720724、`test_real_keyboard_esc_closes_overlays` 6.238736 s——10 例所有尝试全部 ≤10s，测试体零外部构建。②F-01 按方案 B 闭合：SPEC §3、设计 §5/§6 如实写明物理 Esc 仅覆盖扩展条/地址编辑/行右键菜单，`alert-dialog` 模态经常显「取消」钮退出并归还焦点，`ClearSelFilter` 模态分支明确为程序化路径；复跑 `replay_f01_modal_esc`（输出至 `review-shots-r2`）三个模态物理 Esc 均 0 次 `ClearSelFilter` 且模态保持 `true`（5.790/5.919/5.904s，截图目视弹层仍在），同场 `MoreToggle` 对照 Esc 1 次关闭归还 `btn-more`、程序化正控立即关闭 `confirm_del_open`；新增 `test_modal_cancel_buttons_return_focus` 正反断言加实窗截图确认两弹层取消后关闭、`item1.txt` 选中恢复。N-2 闭合（5 个 handler 首行 `more_open` 守卫 + 新用例 `GoUp/GoBack/GoForward` 拦截反例与收起后 `GoUp` 导航正控均通过）；N-3/N-4 闭合（`SyncListPhase` 与焦点清理无副作用，`vm` 分支真跑通过）。③`test_quick_filters.py`（`cache-qf3`）本轮 1 跑 `2/3`（unittest `16.776s`、墙钟 `16.999s`，逐例 `4.228338/3.410675/9.136281s`，仅已知基线同现 `script_settled` 失败；该跑曾与 F-01 replay 并行窗口重叠但签名与基线完全一致，已在 Review 透明说明）；`gen-vue` 阻断复用首轮隔离亲测 `EXPLORER-010-VUE`（导入未变）。AC-01..AC-04 与 SD-01（SPEC §1.5/§2）、SD-02（SPEC §3）最终全部判一致通过。剩余 **merge-owned pending closeout gates**（归 T-05 / merge，未标完成）：归档至 `docs/plans/archive/` 并修正链接、ROADMAP B 补齐实装/复审证据链接、AC-05 追溯复审提交与远端/AutoOS 组合指针核对，以及 AutoOS 台账如实登记宿主 `NativeThemeCarrier` 运行时 `SetTheme` 选择保持联验、`EXPLORER-010-VUE` Vue 阻断、Linux A2R 未执行、基线同现 `script_settled` 抖动、共享桌面 `SendInput` 偶发丢键边界与模态物理 Esc 捕获说明。
 
 ## 10. 待澄清事项
 
