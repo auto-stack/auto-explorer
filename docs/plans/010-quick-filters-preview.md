@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-010
-status: execution_done
+status: reviewed
 feature_name: "按类型找文件与连续预览"
 author: [Codex]
 created_at: 2026-12-22
@@ -72,6 +72,7 @@ README 更新入口，不改变发布路线。
 - `python -B tests/ace_acceptance.py -v --durations=4` 首跑 3/4，34.554161 s，test_02 20.766 s 未见 note_renamed.txt。捕获事件重放原 test_02 8.678 s，复制、重命名、剪切和重启回读均正确。相同代码和断言重跑 4/4，0 跳过，测试 18.801 s、墙钟 18.950898 s。01–04 分别 5.677、7.364、5.684、0.077 s。冷启动时序仍需复核。
 - 开发探针初次发现遗漏旧样式、排序下标移交过早，已修。真窗 1280×800 复核列表、图标、类型计数、勾选、连续预览；修正侧栏重复、表头和行错位、文本信封外露。ACE 提示 sticky 降级。启动探针过早触发时结果不稳定，7 s 截止曾超时（一次 30.044618 s 无首帧，7.958335 和 8.681801 s 两次已得正确数据但会话未退出）。调整预热、节拍和起始时间，未删样本，原 5 步大目录探针 6.981745 s 正常退出。主目录快捷入口复用目录响应，筛选路径仅读内存，未做速度倍数推断。
 - `auto-ui-tool gen-vue D:/autostack/auto-explorer` 末版 11.109457 s，隔离基线 18.892923 s，同报 `source.module-missing: module fpack::fp_download_list: unknown module back.api`。Vue 运行态未验。旧 VM 入口在此工具上已退役，Linux/A2R、真实快捷键和大规模基准未测。由 AutoOS docs/plans/DEBTS.md 记录，未改 AutoGet 或生成器。
+- stage: review · PLAN-010 r1 · review_scope: final · outcome: pass · 独立 review010 核对 c5fa198、AC-01–03、SD-01/02，复用 §9 运行记录。[正式复审](../../reviews/plan-010.md)。next: merge。
 
 ## 10. 待澄清事项
 
