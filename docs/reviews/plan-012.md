@@ -1,0 +1,162 @@
+# PLAN-012 r1 · 文件浏览器布局与视觉层次终审
+
+- review_scope: final
+- outcome: needs_fix
+- reviewer: 独立新上下文终审子代理（未参与本计划设计与实现；复审期间冻结实现，未修改任何实现、测试、SPEC 或设计文档）
+- reviewed_commit: c5408bb4a15d4479a22d6e1e0b16b51e39b2f7f8
+- plan_revision: r1（主检出 `docs/plans/012-explorer-layout.md`）
+- worktree / branch: 独立 clone `D:/autostack/auto-explorer-p012`，分支 `plan-012-dev`，base `cf8fc0d`；T-01 `aa9e293`、T-02 `6d7526e`、T-03 `c5408bb`
+- [计划与验收记录](../plans/012-explorer-layout.md)（合并归档前链接 `../plans/` 下本计划）
+- 代码冻结核验：复审开始与结束时 `git -C D:/autostack/auto-explorer-p012 rev-parse HEAD` 均为 `c5408bb4a15d4479a22d6e1e0b16b51e39b2f7f8`、`git status --short` 均为空；`src/front/app.at` SHA-256 始终为 `4db1efd2e92cfb337d8545b137efc9f3524aa5c4c8aba093505fec64f865ef30`。本 Review 文档单独提交，属文档专用提交，`reviewed_commit` 保持不变。
+
+## 1. 环境、依赖与机器占用
+
+- 工具：`AUTO_UI_TOOL_BIN = D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`（debug，实测 SHA-256 `13e77f3a210671b408ca428909fba1f975e190958431bd04fd726eaaf7bdacc6`）。
+- 源码根：`AUTO_LANG_ROOT = D:/autostack/auto-lang`、`AUTO_UI_ROOT = D:/autostack/auto-ui`；Python（Windows x64，PIL 可用）。
+- 预热线程绑定缓存：`AUTO_AV_CACHE_DIR = D:/autostack/plan-artifacts/explorer-plan-012/cache-final`（布局套件），跑前实测 `test_explorer_layout.cache_ready() == True`；`D:/autostack/plan-artifacts/explorer-plan-012/cache-qf2`（`test_quick_filters.py`），跑前实测其 `cache_ready() == True`。测试体通过 `setUp` 强制 `cache_ready()`，缓存失配时具名拒绝而不是在测试体内编译。本次复审不重新执行 `--prepare`（复用 work 已完成的体外显式预热）。
+- 缓存未命中与编译纪律代码核查：
+  - `tests/test_explorer_layout.py` 体内只调用 `run_ace_explorer` / `subprocess.Popen` 启动 `auto-ui-tool --internal-vm-exec-ace`；`run_ace_explorer`（`tests/ace_acceptance.py:55-113`）无 Cargo/编译调用。
+  - 宿主 `run_ace_entry_file` → `execute_vm_entry`（`auto-ui/crates/auto-ui-tools/src/run_vm.rs:118-230`）走 ACE 包车道；ACE 包桥源码（`auto-ui-runtime/src/ui/ace_package_bridge/*.rs`）无 `Command::new` / `cargo` / `rustc` 调用，「编译」为进程内 AV/MIR 代码生成并缓存于 `app-fast-v1`（实测子进程 stderr 为 `[ace-cache] FAST-HIT` 与 `[ace-lazy] CACHE-HIT`，非外部构建）。外部后端 `prepare_external_backend_from_root` 仅在 `load_desktop_backend && !file_access_granted` 分支可达，本测试文件管理器访问路径已授予访问权且全程未观察到 Cargo/rustc 进程。故无测试体内可达外部构建。
+  - 工具为 debug `auto-ui-tool.exe`，符合 debug/incremental 纪律；未运行 `--release`。
+  - `SHOT_DIR` 取 env `PLAN012_EVIDENCE_DIR` 或默认输出目录，仅 `mkdir(parents=True, exist_ok=True)` 写截图与 evidence，不读取 `plan-artifacts` 中任何预置输入文件；测试目录由 `tempfile.TemporaryDirectory` 自建并清理，他人可复现。
+- 机器占用检查：布局套件运行前用 PowerShell CIM 查询全机进程 `cargo|rustc|nextest|link.exe|cl.exe|cmake|--internal-vm-exec-ace` 为 0 个匹配，紧接着运行前复查 `busy build procs: 0`（占用检查本身 <1s，无排队等待）。后续各轮运行均在单进程串行下进行，未发现并发构建或测试冲突。
+- 复审证据输出目录（独立于 work 原始证据，未覆盖 work 文件）：`D:/autostack/plan-artifacts/explorer-plan-012/review-shots/`。
+
+## 2. 本次复审实际运行的测试与耗时
+
+### 2.1 模块/套件运行表（test-discipline 格式）
+
+| 测试模块 / 实际范围 | 结果与执行/排除计数 | 准备/构建(s) | 发现(s) | 测试(s) | 清理(s) | 总墙钟(s) |
+|---|---|---|---|---|---|---|
+| `test_explorer_layout.py` 全部 8 例：`python -B -m unittest discover -s tests -p test_explorer_layout.py -v --durations=12`（cwd=`D:/autostack/auto-explorer-p012`，`AUTO_AV_CACHE_DIR=.../cache-final`） | 8/8 通过，0 失败，0 跳过 | 复用既有体外预热（本次未跑 `--prepare`；`cache_ready` 核验 <0.1s） | 未单独拆时（含于 unittest 运行内） | 35.148（unittest `Ran 8 tests in 35.148s`） | 含于各例 `elapsed`（未单独拆时） | 35.405（shell 外层计时） |
+| `test_quick_filters.py` 第 1 跑（同一 unittest discover 形式，`cache-qf2`） | 2/3 通过，`test_selection_over_window` 1 失败（`script_settled=false` deadline），0 跳过 | 复用既有预热（未跑 `--prepare`） | 未单独拆时 | 17.427 | 未单独拆时 | 17.651 |
+| `test_quick_filters.py` 第 2 跑（同源码同条件紧接复跑） | 2/3 通过，`test_selection_over_window` 同签名失败 | 同上复用 | 未单独拆时 | 16.739 | 未单独拆时 | 16.985 |
+
+### 2.2 新增 8 例逐例计时（本次复审实测 `elapsed`，含 setUp、子进程、断言与清理，门 ≤10.000s）
+
+| 新用例 ID（前缀 `test_explorer_layout.ExplorerLayout.`） | 测试的行为与判定器 | Profile / 工具 | 实测耗时(s) | 结果 / ≤10s 门 |
+|---|---|---|---|---|
+| `test_controls_execute_core_flows` | `await-click`/`await-type` 驱动搜索、Aa、预览、选中、清筛选、更多收藏、隐藏开关、下载开合；核 `package_actions` 含 `ToggleDownloads`/`ToggleSidebar` 等及标签 | debug `auto-ui-tool`，ACE | 4.779866 | Pass / ≤10s |
+| `test_empty_nomatch_loading_and_reset_button` | 真实地址跳转空目录→回原目录→无匹配→清除筛选；`AddrGo`/`SetSearch`/`ResetFilters` 状态序列与 boot `loading` | 同上 | 4.043424 | Pass / ≤10s |
+| `test_error_retry_and_back_buttons` | 地址跳转不存在目录→错误态保留 `current_path`→真钮 `RetryLoad` 仍失败→真钮 `ErrorBack` 回 `ready` | 同上 | 3.309805 | Pass / ≤10s |
+| `test_light_theme_real_window_selection` | `AUTO_UI_THEME=light` 1440×900 真窗选中与文本预览，PrintWindow 帧亮度均值 >230 且方差 >15 | 同上 | 2.832159 | Pass / ≤10s |
+| `test_more_strip_visible_and_closes_back_to_button` | 1024×720 展开更多条标签齐全；再会话真钮 `MoreClose` 关闭且 `focus_owner=btn-more` | 同上 | 5.678097 | Pass / ≤10s |
+| `test_narrow_800_controls_present_and_working` | 800×600 侧栏+预览同开、深路径展开与行选中、暗色像素与非空白方差、核心 action 齐全 | 同上 | 3.158050 | Pass / ≤10s |
+| `test_overlay_close_restores_focus_model` | 新建文件夹/文件取消、地址取消、扩展条侧栏开关、右键复制后 `focus_owner` 与 `addr` 还原断言 | 同上 | 4.841621 | Pass / ≤10s |
+| `test_real_keyboard_esc_closes_overlays` | Win32 `SendInput` 两次真实 Esc：`more_open` 与地址编辑各退一层，`ClearSelFilter` 恰好 2 次 | 同上 | 6.503670 | Pass / ≤10s |
+
+8 例均内嵌 `setUp` 计时与 `assert_under_10s()`（`assertLess(dt, 10.0)`），stdout 逐例打印 `elapsed` 且 `--durations=12` 亦列出，无隐式编译、无 release 构建、不依赖暂存目录预置输入。测试纪律的 10s 门与无隐式构建门均满足。
+
+### 2.3 基线回归 `test_quick_filters` 抖动的独立复核
+
+- 本次 2 跑均只败 `test_selection_over_window`（固定 `hold_ms=8100`），报错均为 `VM_SESSION_FATAL: ace node desktop app lane: node desktop verification deadline reached (frames=..., min_frames=2, script_settled=false)`，stderr 显示 `FAST-HIT` 且 5 个 handler（`SetKind`/`SelectAll`/`HeaderSelToggle`/`ToggleSel`/`InvertSel`）全部 `CACHE-HIT` 并分发。逐例时间：第 1 跑 `4.476010 / 3.848505 / 9.101944s`（总 17.427s）；第 2 跑 `4.350173 / 3.390509 / 8.998193s`（总 16.739s）。这 3 例为 PLAN-010 既有用例（非本计划新增），不受新用例 10s 门约束。
+- 独立基线对照（不修改主检出文件，直接以主检出未改动的基线 `app.at` 实跑）：先核 `D:/autostack/auto-explorer/src/front/app.at` SHA-256 `e23edcc772c791a3cd0b906b10125fb1ac1cd5d1e4a421d78feccd4b7898f51c` == `cf8fc0d:src/front/app.at`，且 work 的 `cache-base-qf` manifest 16 个监听文件哈希全部匹配。以 `AUTO_EXPLORER_ROOT` 指向自建 123 文件样本、同一脚本与 `hold_ms=8100` 连跑 3 次：**基线 2 败 1 过**（失败墙钟 8.938s / 8.897s，通过墙钟 7.153s），失败签名与候选完全相同；且 **3 次 evidence JSON 中 5 个 dispatch 状态快照的 5 组功能断言全部为 True**（`view_total/render_cap=123/120`、`sel_count/sel_bytes=123/246`、`0`、`1`、`122/244`），`errors=[]`、5 个 handler 全部 `Ok` 执行。
+- 候选诊断回放（仅本次内存探针，不改测试文件）：放宽 `hold_ms=16000` 实跑 rc=0（墙钟 8.84s），同一 5 组断言全部通过。
+- 独立判断：该 `script_settled` 不收敛属**基线同现的宿主测试结束判定抖动**，且失败时模型侧功能结果已全部正确。PLAN-012 对 `SelectResults`/`InvertSel` 仅新增 `more_open` 守卫（该回放 `more_open=false`）及 `RefreshView` 尾部标量 `SyncListPhase`，不改变该功能结果。因此**不阻断本计划 AC-01..04**；正式 `test_quick_filters.py` 的失败与基线对照记录一并保留在 `review-shots/qf_run1.log`、`qf_run2.log` 与 `review-shots/flake-baseline/*.json`，留待 merge 台账按既有基线债记录，不在本计划内篡改其 `hold_ms` 或断言。
+
+### 2.4 Vue 生成独立核查（隔离副本，不污染实现树）
+
+- 将候选 `src/`、`pac.at`、`vendor/` 复制到同级临时目录 `D:/autostack/tmp-p012-review-vue`（保证 `vendor/...` 与 `../auto-get` 相对路径解析一致），运行 `auto-ui-tool gen-vue .`：**rc=1，耗时 18.448s**，报 `source.module-missing: module fpack::fp_download_list: unknown module back.api`。运行后已删除整个临时目录，`D:/autostack/auto-explorer-p012` `git status` 仍为空。确认 work 关于 `EXPLORER-010-VUE` 基线同现阻断的声明属实（work 已记录基线同样 `rc=1` 报同一错误）。
+
+## 3. AC、SD 与规范不变量核对
+
+| 项 | 结论 | 独立核对依据 |
+|---|---|---|
+| AC-01（work） | 通过 | `docs/design/explorer-layout.md`（`aa9e293` 起并在 `c5408bb` 回填）含 L1/L2/L3 三幅 ASCII 尺寸图与像素预算、L1/L2/L3 宽度阈值（单面板侧栏 144–224、预览 208–256、双栏单侧面板 ≥380px、`<960` 侧栏收起、`<760` 单活动侧、L3 `<1280` 预览覆盖层 `w-80`）、语义 token 七态表、窄窗收纳顺序、PLAN-013 焦点/方向合同（`panel_id`/`active_pane_id`、跨侧命令须同时给方向与目标名、提交固定源与目标、Tab/F5–F7/Ctrl+U 等键位裁定）。T-01 验收对象完整、可追溯。 |
+| AC-02（work） | 通过（在已核实的独立 ACE 宿主边界内；运行时宿主 `SetTheme` 联验列为 AutoOS 宿主残余核验） | 三档真窗双主题：亲自目视 `matrix-v3` 的 `m1440_dark/light`、`m1024_dark`、`m800_dark` 及本次自跑 `test_narrow_800_controls_present_and_working.png`、`test_light_theme_real_window_selection.png`、`test_more_strip_visible_and_closes_back_to_button.png`。1440/1024/800 均无控件覆盖或丢失；列收纳（类型 `<lg` 隐、日期 `<xl` 隐）、侧栏与预览宽度分档与 SPEC §1.5 一致。导航/筛选/收藏/预览经本次 8/8 重跑真实按钮与输入验证。「切换主题不改变选择」明确结论见 §5(a)。 |
+| AC-03（work） | **不通过（因 F-01）** | 空目录/无匹配/加载/失败四态确实可区分且截图清晰（`state_empty.png`、`state_nomatch.png`、`state_error.png`、`state_loading_v2.png` 均已目视）；无匹配有「清除筛选」钮，错误态有「重试」「返回」且 `current_path` 与历史不改写、重试与返回经本次用例真钮验证通过；取消按钮与「收起」焦点归还有效；物理 Esc 在更多条、地址编辑、行右键菜单上可退出并归还焦点。**但 SPEC §3 与设计 §5 明确写入的 Esc 退出并归还焦点路径对 5 类模态在真实键盘下不生效**（F-01）。 |
+| AC-04（review） | 已独立执行抽查并发现缺口 F-01（对应 AC-03 缺口，另附非阻断观察项） | 在同一 `reviewed_commit` 上对照 `docs/design/explorer-layout.md` 三档布局设计独立抽查窄窗、长路径/长文件名、焦点恢复与下载入口，详见 §4。 |
+| SD-01（`SPEC.md` §1.5、§2） | 一致 | §1.5 共享工具栏与两行面板头、禁 `justify-between`、深路径坍缩 `max-w-[6rem] md:max-w-[7rem] xl:max-w-[10rem] truncate`（模板未加 `nowrap`）、窄窗收纳断点与列宽常量均与 `app.at:448-1240` 实装一致。§2 语义 token、`dark_mode` 派生 `design.mode`（`app.at:438`）、状态冗余与右对齐大小列/固定日期列均一致。未改 `vendor/`（`git diff --stat cf8fc0d..c5408bb` 确认）。 |
+| SD-02（`SPEC.md` §3） | **部分不一致（F-01）** | `list_phase` 五态、失败通用原因文案、`RetryLoad`/`ErrorBack` 保留 `current_path` 与历史、`focus_owner`/`FocusReturn` 模型描述与代码及真窗测试相符；但新增「Esc 唯一入口在 `ClearSelFilter`，按层优先级一次只关一层：粘贴冲突 → 重命名 → 新建 → 删除确认 → 多选删除确认 → …」对全部 `alert-dialog` 模态的物理 Esc 不可达（`app.at:2483-2498` 中这 5 个分支仅能被脚本消息直接调用 `ClearSelFilter` 触发，真实键盘 Esc 到达不了）。 |
+| SPEC §3 checkbox 计数不变量 | 保持 | 全文件 `checkbox` 仍恰好 3 处节点：行 checkbox（`app.at:929`，每行 1 个）、表头全选（`app.at:856`）、粘贴冲突模态关闭态仍在树的 checkbox（`app.at:1417`）。新增更多扩展条与状态面板均未引入 checkbox；列表模式条件由 `view_mode == "list"` 改为 `view_mode == "list" && .has_items && .load_error == ""` 只控制列表容器挂载，原代码中表头本就只在 `view_mode == "list"` 列表内，计数口径未变（测试 `test_quick_filters` 选择相关断言亦佐证）。 |
+| `ToggleDownloads` / `ToggleSidebar` 消息保留 | 保持 | 均在 `msg` 声明（`app.at:151`），处理器在（`1698`、`3750`），工具栏按钮 `onclick: .ToggleDownloads`（`title: "下载任务"`、`text "下载"`，行 524-528）与 `onclick: .ToggleSidebar`（行 451-454）真实挂载；`ToggleDownloads` 亦在 `package_actions` 中可分发。 |
+| 设计与路线回写（§5） | 基本到位（一处 merge 收尾） | `docs/design/explorer-layout.md` 已建并含快捷键冲突表；`docs/ROADMAP.md` B 项已链接设计稿 `[布局设计稿](design/explorer-layout.md)`，但尚未链接实装证据（T-05 merge 任务本身含「更新路线链接」，列入 pending closeout gates，要求 merge 时补上实装/复审链接）。 |
+
+补充代码阅读结论（用户点名核对项）：
+
+- `ClearSelFilter` 顺序：代码为 `paste_conflict_open`（直接 `return`）→ `rename_open` → `new_modal_open` → `confirm_del_open` → `confirm_multi_open` → `more_open` → `ctx_id >= 0` → `addr_editing` → `ResetFilters`/`ClearSel`，与设计 §5 顺序字面一致。问题不在 handler 内顺序，而在物理 Esc 事件根本到不了 handler 的前 5 个模态分支（F-01）。
+- `more_open` 守卫：11 处列表导航/选择守卫与 `PreviewToggle`、`StartRenameSelected`、`OpenSelected` 均已含 `more_open`；但 `GoBack`/`GoForward`/`GoUp`（`Backspace`/`Alt+Left`/`Alt+Right`，`app.at:3638-3670`）与 `DeleteSel`/`PasteInto` 未含 `more_open`（非新增守卫体系覆盖的全部键位，见 §6 观察项 N-2）。
+- `RetryLoad`/`ErrorBack`：`RetryLoad` 用 `failed_path` 为空回退 `current_path`，重读失败会由 `NavTo` 重新置 `load_error` 并回 `focus_owner="btn-retry"`；`ErrorBack` 优先 `current_path`、空则 `home`，失败保留错误态。边界仅有一处极轻微瞬态：若 `RetryLoad` 时 `failed_path` 与 `current_path` 同时为空、或 `ErrorBack` 时 `current_path` 与 `home` 同时为空，handler 清了 `load_error` 但未调 `SyncListPhase()`，`list_phase` 暂留 `"error"` 至下一拍 `Tick`（正常 boot 后 `current_path` 非空，不触发实际可见缺陷）。
+- `FocusReturn` / `CommitNew` / `CommitRename`：`files_view[i].id` 在 `RefreshView` 中构造为 `f2`（即数组下标，`app.at:2322`），故 `FocusReturn` 中 `SelectItem(found)` 的索引与 `SelectItem` 内 `.files_view[id]` 一致。`CommitNew`/`CommitRename` 调 `NavTo(.current_path)` 后调 `FocusReturn()`：新建来源 `btn-new-folder`/`btn-new-file` 正常归还；重命名来源 `row-menu` 按旧 `focus_row_path` 找行（改名成功旧路径不在列表则落 `main-list`，未改名/改名失败旧路径仍在则恢复该行 `selected_id`），与设计 §5 描述一致。`FocusReturn` 会覆盖 `NavTo` 错误臂刚设的 `btn-retry`，仅当模态提交后原地 `NavTo` 也失败（如当前目录恰被删）才出现，极边缘。
+
+## 4. AC-04 独立实窗抽查记录（本次复审自跑，非引用 work 汇总）
+
+所有截图与 evidence JSON 均在 `D:/autostack/plan-artifacts/explorer-plan-012/review-shots/`，关键截图已由本复审员用图像工具亲自目视核对。抽查脚本：`review-shots/run_spot_checks.py` 与 `review-shots/replay_f01_modal_esc.py`（均位于仓库外证据目录，不写仓库文件）。
+
+| 抽查维度 | 场景与输入 | 实测结果 | 截图 / evidence 证据与目视结论 |
+|---|---|---|---|
+| 窄窗 800×600 + 长路径 + 下载面板 + 预览同开 | `spot_800_deep_downloads_dark`：自建 6 层中英文混合深目录作为根，含 67 字符英文文件名与长中文 `.md`；`await-click` `SelectItem` → `ToggleDownloads` → `PreviewToggle`（1024/1440 矩阵外独立样本） | rc=0，墙钟 2.938s，`errors=[]`，`downloads_open=True`、`preview_on=True`、`crumb_gap=True`、`selected_name` 为长英文文件、预览 `text` | `spot_800_deep_downloads_dark.png`：下载面板（链接输入、「下载到当前目录」、未配置服务提示、「重新连接」、「暂无下载任务」）完整展开在顶栏下方流式区，不悬浮遮挡文件行；下方侧栏/文件面板/预览三栏仍完整，路径胶囊 `C:\ › ... › 五级目录-eta › ...` 内折行未压铅笔钮，长文件名在行内截断不压右对齐 `14 B` 与 `···` |
+| 1024 更多扩展条→「下载任务」文字项 | `spot_1024_more_to_downloads`：`MoreToggle` 后真按钮点击扩展条内 `MoreDownloads` | rc=0，墙钟 2.956s，`more_open=False`、`downloads_open=True`、`focus_owner="btn-more"` | `spot_1024_more_to_downloads.png`：更多条执行后自动收起，下载面板展开，「更多」按钮带主色焦点边框，文件区与侧栏无重叠；长中英文文件名完整可读 |
+| 行右键菜单物理 Esc 焦点归还（新路径） | 真实 Win32 `SendInput` Esc（脚本只发 `SelectItem:0` 与 `ItemCtx:0` 打开菜单，不发 `ClearSelFilter`；脚本尾部 `150:send:0:Tick` 保活防脚本结算即退出） | rc=0，墙钟 5.625s，`errors=[]`；非 `Tick` 分发序列严格为 `SelectItem` → `ItemCtx`（`ctx_id=0, focus_owner=menu-ctx`）→ `ClearSelFilter`（`ctx_id=-1, focus_owner="main-list"`，`selected_id=0` 与原行 `selected_name` 保持） | `spot_real_esc_ctx_final_before_esc.png` 与 `spot_real_esc_ctx_final_after_esc.png`：Esc 前菜单打开，Esc 后菜单关闭、原行仍选中 |
+| 下载入口按钮与消息 | `test_controls_execute_core_flows`（重跑）+ 上述两个自开下载面板场景 + 代码核对 | 工具栏常驻「下载」图标+文字钮（`title: "下载任务"`，`ToggleDownloads`），扩展条另有「下载任务」文字项；`ToggleDownloads` 在 `package_actions` 中 `disabled: false` 且可开关面板 | 上述两张下载面板截图 + `test_controls_execute_core_flows.evidence.json`；下载面板内部提示「未配置下载服务地址」为独立环境未配置服务地址的正常业务提示，入口本身完全可用 |
+| 模态弹层物理 Esc 焦点归还（F-01 反例与正控） | 同一 `replay_f01_modal_esc.py` 下：物理 Esc 分别作用于 `NewFolderOpen`、`StartRename:0`、`DeleteSel`（及同场对照 `MoreToggle`），并用程序化 `send:ClearSelFilter` 作用于同一 `DeleteSel` 弹层做正控 | 见 §6 F-01 精确数据表：三个模态物理 Esc 均 0 次 `ClearSelFilter`、弹层保持 `true`；对照 `MoreToggle` 物理 Esc 1 次 `ClearSelFilter`、关闭且 `focus_owner="btn-more"`；正控脚本消息 1 次即关闭并置 `main-list` | `f01_phys_esc_new_after_esc.png`、`f01_phys_esc_rename_after_esc.png`、`f01_phys_esc_confirm_del_after_esc.png` 经目视确认弹层仍在屏幕中央；`spot_real_esc_ctx_final_after_esc.png` 显示非模态菜单正常关闭 |
+
+注：抽查过程中本复审员曾出现两轮临时脚本时序失误（`tick=15` 在 boot 完成前触发、`tick=135` 在 4.0s 物理 Esc 之后才触发，导致 Esc 落在弹层打开之前）。这些无效时序产物（`spot_real_esc_ctx_close*.png/json` 非 `final` 版本等）如实保留在 `review-shots/` 供追溯，**不作为通过或失败证据**；有效证据仅为上表与 F-01 统一重跑结果。
+
+## 5. Work 已声明限制的独立裁定
+
+**(a) 运行时主题切换与「切换主题不改变选择」判定**：
+
+- 已核实宿主事实：ACE 脚本动作集合（`ace_node_desktop.rs:9345-9435` 的 `parse_env_script`）只有 `await-page/click/clickmsg/type/await-click/await-type/send/close/late/reopen`，没有运行时宿主 `SetTheme` 推送动词；`NativeThemeCarrier` 位于 AutoOS 桌面协议宿主层（`desktop_protocol/native_theme_carrier.rs`）。在独立 `--internal-vm-exec-ace` 车道内无法经脚本触发宿主运行时 `SetTheme`，因此 work 不交付「点了只翻转 `dark_mode` 而不重染原生 token」的自换肤按钮是合理且符合 `theme-adoption.md` 宿主跟随原则的。
+- 「切换主题不改变选择」的明确结论：在**本计划独立 ACE 车道可验证范围内判为成立**，理由：(1) 代码上 `dark_mode` 仅用于 `design.mode`（`app.at:182,438`），全工程无任何消息 handler 修改 `dark_mode` 或在主题相关逻辑中触碰 `sel_paths`/`selected_id`/`search_q`/`preview_*`；宿主 `SetTheme` 对该变量的回写不会触发选择重置；(2) `AUTO_UI_THEME=dark` 与 `light` 两条宿主启动轨真窗均验证选中行（`bg-accent`+左竖条）、文本预览与筛选各自完整（本次重跑浅色测试及双主题截图目视均通过）。(3) 残余未覆盖点仅为 AutoOS 桌面宿主内由 `NativeThemeCarrier` 推送 `SetTheme` 瞬间的实机联验，列入 merge/AutoOS 台账联验项而非本计划阻断项。
+
+**(b) Vue `gen-vue` 阻断**：确认与基线同为 `EXPLORER-010-VUE`（本次隔离复现 `rc=1` / 18.448s，错误串一字不差）。PLAN-012 AC-01..03 未把 Vue 生成运行列为通过硬门，且计划 §6 明言「生成阻断单列」，work 亦未标通过。**接受该单列阻断，不阻断本次 final pass 判定（本次 needs_fix 与 Vue 无关）**。
+
+**(c) Linux A2R 实窗未执行**：核对 Plan §7 AC-01..AC-04 文本，均未列 Linux A2R 硬门（§3 技术栈虽提及「Windows 桌面与 Linux A2R 实窗、Vue 窗口分别核验」，但 §6/§7 具体验收未把 A2R 实窗纳入 AC，且 PLAN-010 终审同样未将 A2R 列入 Windows ACE 交付门）。裁定：属已披露的平台覆盖边界，不阻断本计划；merge 时须在 AutoOS 台账如实登记 A2R 未在本计划实测。
+
+**(d) `test_selection_over_window` `script_settled` 抖动**：本次亲自在未改动基线 `app.at` 上复现（3 跑 2 败同签名），并证明失败运行中全部功能断言在 evidence 内为真。**接受其为基线同现宿主抖动，不阻断本计划 AC**；正式套件 2 跑失败记录已保留，merge 台账应如实记录而不能把该套件写成候选 3/3 正式通过。
+
+## 6. Findings 与非阻断观察项
+
+### F-01（阻断 finding）物理键盘 Esc 无法退出任何 `alert-dialog` 模态，SPEC §3 / 设计 §5 的 Esc 分层归还焦点契约对模态不可达
+
+- **ID**：F-01
+- **严重度**：major（不造成数据破坏，但属本计划 SD-02 规范交付与 AC-03 弹层退出/焦点合同在真实键盘路径上的功能缺失与规范失实；5 个新增 handler 分支对物理键盘为死分支）
+- **违反的判据/不变量**：AC-03（弹层退出与焦点归还）、SD-02 的 `SPEC.md` §3 新增条款「Esc 唯一入口在 `ClearSelFilter`，按层优先级一次只关一层：粘贴冲突 → 重命名 → 新建 → 删除确认 → 多选删除确认 → …」以及 `docs/design/explorer-layout.md` §5 表格中新建/重命名/删除确认模态的「Esc (`ClearSelFilter`) / Esc」退出方式与焦点归还承诺。
+- **代码路径**：
+  - 本仓：`src/front/app.at:1314-1425`（5 个 `alert-dialog`：`new_modal_open`、`rename_open`、`confirm_del_open`、`confirm_multi_open`、`paste_conflict_open`）；`src/front/app.at:2483-2498`（`ClearSelFilter` 前 5 个分支）。
+  - 框架根因（只读定位，未改框架）：
+    1. `D:/autostack/auto-ui/crates/auto-ui-runtime/src/ui/ace_node_desktop/widgets/composite.rs:201`：`alert-dialog` 生成 `View::Popover` 时显式写 `on_dismiss: (kind != "alert-dialog").then(|| self.action(close_action))`，即模态框的 `on_dismiss = None`。
+    2. `D:/autostack/auto-ui/crates/auto-ui-runtime/src/ui/iced/popover.rs:922-928`：`Popover` 收到 `Escape` 键时无条件执行 `dismiss(shell, &self.on_dismiss); shell.capture_event();`——`on_dismiss=None` 时 `dismiss` 不发任何消息，却照样 `capture_event()`。
+    3. `D:/autostack/auto-ui/crates/auto-ui-runtime/src/ui/iced/renderer/subscriptions.rs:334-337`：全局快捷键订阅检查 `status == Captured` 直接 `return None`，于是 `actions` 中 `shortcut: "Escape"` 的 `ClearSelFilter`（`app.at:147`）永不派发。
+  - 对照：更多扩展条是普通流式 `row`、地址编辑不是 popover、行菜单 `popover` 虽有 `on_dismiss` 但实测也未拦截 `ClearSelFilter`（`CtxClose` 或 `ClearSelFilter` 均正常退出），故这些非 `alert-dialog` 弹层 Esc 正常。
+- **复现输入与命令**：
+  - 环境：`cwd = D:/autostack/auto-explorer-p012`，`AUTO_UI_TOOL_BIN=D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`、`AUTO_LANG_ROOT=D:/autostack/auto-lang`、`AUTO_UI_ROOT=D:/autostack/auto-ui`、`AUTO_AV_CACHE_DIR=D:/autostack/plan-artifacts/explorer-plan-012/cache-final`（先确认 `test_explorer_layout.cache_ready() == True`）。
+  - 直接命令：`python -B D:/autostack/plan-artifacts/explorer-plan-012/review-shots/replay_f01_modal_esc.py`（脚本内置自建临时目录、Win32 `SendInput` 注入真实 Esc 与清场）。
+  - 核心输入序列：`AUTO_UI_SCRIPT = "1:send:0:Tick,2:send:0:Tick,3:send:0:Tick,4:send:0:Tick,50:send:0:SelectItem:0,70:send:0:<打开步骤>,150:send:0:Tick"`，`AUTO_VM_WINDOW=1024x720`，`AUTO_UI_HOLD_MS=20000`，在进程启动后约 4.2s（弹层已打开）对聚焦的 ACE 窗口 `SendInput` 发送 VK_ESCAPE 按下+抬起。打开步骤分别取 `NewFolderOpen`、`StartRename:0`、`DeleteSel`，对照取 `MoreToggle`；正控则将 `90:send:0:ClearSelFilter` 直接作为消息送入。
+- **期望 vs 实际**（统一一次重跑结果，完整 JSON 在 `review-shots/f01_replay_summary.json`）：
+
+  | 用例 | 输入 | `SendInput` 返回值 | `ClearSelFilter` 分发次数 | 退出后 `open` 标志实测 | `focus_owner` | rc / 墙钟(s) |
+  |---|---|---|---|---|---|---|
+  | `phys_esc_new` | 物理 Esc，`new_modal_open` | 2 | **0** | **期望 false，实际 `new_modal_open=true`** | 期望 `btn-new-folder`，实际 `main-list`（弹层未退） | rc=0 / 5.576 |
+  | `phys_esc_rename` | 物理 Esc，`rename_open` | 2 | **0** | **期望 false，实际 `rename_open=true`** | 期望 `main-list` 并恢复行选中，实际弹层未退 | rc=0 / 5.638 |
+  | `phys_esc_confirm_del` | 物理 Esc，`confirm_del_open`（弹层内无输入框，排除文本框吞键） | 2 | **0** | **期望 false，实际 `confirm_del_open=true`** | 期望 `main-list`，实际 `main-list`（弹层未退） | rc=0 / 5.618 |
+  | `phys_esc_more_control`（同场对照） | 物理 Esc，`more_open` | 2 | 1 | `more_open=false`（符合期望） | `btn-more`（符合期望） | rc=0 / 5.566 |
+  | `programmatic_clearselfilter_posctrl`（正控） | 脚本 `send:ClearSelFilter` 于 `confirm_del_open` | — | 1 | `confirm_del_open=false`（handler 分支逻辑本身正确） | `main-list` | rc=0 / `errors=[]` |
+
+  所有运行 `errors=[]`。`f01_phys_esc_new_after_esc.png`、`f01_phys_esc_rename_after_esc.png`、`f01_phys_esc_confirm_del_after_esc.png` 与 Esc 前画面一致，弹层仍在屏幕中央。既有正式用例 `test_real_keyboard_esc_closes_overlays` 之所以通过，是因为它只测了 `more_open` 与 `addr_editing` 两个非 `alert-dialog` 场景；`test_overlay_close_restores_focus_model` 全部用按钮取消，未覆盖模态物理 Esc。
+- **最小修复方向与复核 oracle**（二选一，均属本计划有界 work 修复，不需重定 AC）：
+  - **方案 A（兑现 SPEC/设计已写的 Esc 模态退出）**：使 `alert-dialog` 的 Escape 能够触发对应取消 handler（`CancelRename`、`NewModalClose`、`CancelDelete`、`CancelDeleteSel`，粘贴冲突保持不自动提交），并在 `FocusReturn` 后归还焦点。由于 `popover.rs` 在派发内容子控件之前捕获 Escape，`app.at` 内层 `onkeydown` 无法拦截；若框架不改（且本计划不越权改 `auto-ui`），可将模板中这 4 类需 Esc 的模态改用支持 `on_dismiss` 的容器/弹层形式（或给 `popover` 配置等价模态样式与关闭回调），注意保持 checkbox 计数不变量与 `alert-dialog-cancel/action` 按钮路径。修复后须满足：在新增或修改的真实键盘用例中对至少新建/重命名/删除确认模态用 `SendInput` Esc 实测弹层关闭、只多一层退出、焦点归还符合 SPEC §3，且 `review-shots/replay_f01_modal_esc.py`（或等价新脚本）中三个 `phys_esc_*` 用例 `ClearSelFilter`（或直接取消消息）按预期触发、`open` 标志变 `false`。
+  - **方案 B（对齐已批准 AC 与规范文本到实际行为）**：核对 AC-03 原文仅要求「弹层退出后焦点回原控件」（取消按钮路径已全部验证通过，并未要求模态必须物理 Esc 关闭），则修正 `SPEC.md` §3 与 `docs/design/explorer-layout.md` §5：删除「Esc 一次关一层覆盖新建/重命名/删除确认/多选删除确认」的不实承诺，明确写为「扩展条、地址编辑、行右键菜单支持 Esc 退出并归还焦点；`alert-dialog` 模态框因桌面模态 popover 捕获 Esc 且无 dismiss 回调，当前经「取消」按钮退出并归还焦点」，并同步清理或注释说明 `ClearSelFilter` 中仅脚本可达的模态分支。复核 oracle：规范文字与真窗物理 Esc 实测行为逐句一致，且既有按钮退出焦点归还测试与真实 Esc 测试全过。若 merge 评审认为键盘 Esc 关模态属基本桌面可访问性必需，则必须走方案 A。
+  - 修复完成后重跑 `test_explorer_layout.py` 全 8 例（如新增用例则逐例 ≤10s）并重走 AC-04 复审。
+
+### 非阻断观察项（不要求单独阻断，建议修复轮顺手处理或 merge 核对）
+
+- **N-1（`ClearSelFilter` 模态分支可达性）**：即 F-01 的代码层表现；无论选方案 A 或 B，都不应把只能由 `send:ClearSelFilter` 脚本触发的分支当作真实键盘行为写入 SPEC。
+- **N-2（`more_open` 快捷键守卫覆盖措辞）**：SPEC §3 写「`more_open` 纳入导航/打开/重命名/预览等全局快捷键守卫」，但历史导航 `GoBack`/`GoForward`/`GoUp`（对应 `Alt+Left`/`Alt+Right`/`Backspace`，`app.at:3638-3670`）以及 `DeleteSel`/`PasteInto` 未加 `more_open` 守卫（扩展条打开时按 Backspace 仍会 `NavTo` 上一级且 `more_open` 保持打开）。设计 §6 对 Backspace/Alt+方向写的是「保留原守卫」相对诚实。建议在 `GoUp/GoBack/GoForward` 补 `more_open` 守卫（一行条件，低风险）或将 SPEC §3 措辞收窄为「列表方向键导航」。
+- **N-3（模型焦点微边界，不影响画面主流程）**：
+  - `PasteFinish`（`app.at:3127-3147`）未显式置 `focus_owner = "main-list"`，若触发粘贴前 `focus_owner` 为其他按钮名则保持原值；与设计 §5 粘贴冲突行写的固定 `main-list` 略有出入。
+  - `ExecuteDelete` 路径中 `SelectItem(-1)` 会把 `focus_owner` 置为 `main-list`（结果符合预期），但 `focus_row_path` 未清空；`RetryLoad`/`ErrorBack` 在路径与 `home` 全空的极端退化下清 `load_error` 后未立即 `SyncListPhase()`（下一拍 `Tick` 恢复）。
+- **N-4（极窄 534×400 逻辑宽超出规格下限）**：work 的 `eq150_534x400_more.png`（534×400 逻辑像素，低于本计划 800×600 最小档）中，顶栏「更多」按钮被挤压成细条、文字不绘，更多扩展条中「显示 / 隐藏侧栏」与「收起」被裁出右缘；面包屑末段紧贴铅笔钮。正式三档（1440/1024/800）及 683×480 逻辑宽均无此问题，故不违反 AC-02 三档要求。另外说明：DPI 逻辑像素本身已按系统缩放归一化字号，800 逻辑宽在 150% 与 200% DPI 下的布局比例基本一致，设计 §3 把「物理 800px @150% = 533 逻辑宽」作为 150% 缩放等效属于更严苛的窗口缩小压力测试而非真实 800 逻辑窗的 DPI 缩放；无需为此改代码，但文档表述可在后续顺手校准。
+
+## 7. 冻结文档增量与 pending closeout gates
+
+- 文档增量核对：`supersedes_spec_components: []`、`new_spec_components: []`、`touched_goals: []` 保持不变，仓库不使用 `specs.json`（未新增），符合 frontmatter 约定。SD-01 已核验一致；SD-02 需随 F-01 修复同步收敛。merge 负责规范发布，不在 review 阶段发布。
+- Pending closeout gates（留归各自具名负责人，本次 `needs_fix` 不进入 merge）：
+  1. **work（紧接 F-01 修复）**：按方案 A 或 B 修复 F-01，建议顺手处理 N-2；同步 SPEC §3 与 `docs/design/explorer-layout.md` §5 相关文字；新增或调整真实键盘覆盖（若改代码/测试）并重跑 `test_explorer_layout.py` 保持 8/8（或新增数）全过且新增例 ≤10s。
+  2. **T-04 / 独立复审（final 复核）**：在新冻结候选 commit 上针对 F-01 复跑 F-01 replay 脚本与布局套件，确认 SPEC/设计/实测一致后再给 `pass`；`reviewed_commit` 届时绑定新候选。
+  3. **T-05 / merge（AC-05）**：归档计划到 `docs/plans/archive/` 并修正设计稿/计划互链；`docs/ROADMAP.md` B 项补齐实装/复审证据链接；核对远端提交、AutoOS 组合指针并在 AutoOS 台账如实登记：AutoOS 宿主运行时 `SetTheme` 瞬间选择保持联验、`EXPLORER-010-VUE` Vue 生成阻断、Linux A2R 本计划未实测、以及基线同现 `test_selection_over_window` `script_settled` 抖动（不得把候选正式套件写为 3/3 全过，除非后续运行真实全过）。
+
+## 8. 结论
+
+本次终审在精确 `c5408bb4a15d4479a22d6e1e0b16b51e39b2f7f8` 上独立完成了代码审读、缓存/无隐式构建追踪、机器占用检查、布局套件全量重跑（8/8，逐例 2.832–6.504s 均 ≤10s）、`test_quick_filters` 双跑及基线抖动亲证、`gen-vue` 隔离阻断核实、work 矩阵与状态截图目视核对，以及 6 组独立 AC-04 实窗与真实键盘 Esc 抽查。布局三档双主题、窄窗收纳、长路径坍缩、四态状态机、下载入口与按钮/非模态 Esc 焦点归还均表现良好；但 F-01 证明物理 Esc 对全部 `alert-dialog` 模态被框架层捕获且不关闭弹层，与本计划写入 `SPEC.md` §3（SD-02）及设计 §5 的 Esc 分层退出/焦点归还契约直接冲突。因此本次 final review 判 **needs_fix**，按本仓库既有惯例将 Review 文档提交于独立文档 commit（`reviewed_commit` 不变），共享计划账本在主检出以 `git commit --only` 单文件更新为 `status: executing`，待有界修复后进行针对性复审。
