@@ -81,7 +81,7 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 
 - 2026-12-22 · stage: new · PLAN-011 r1 · outcome: pass · next: 待启动 work，先做 T-01。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-011 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
-- 2026-12-22 · stage: work · PLAN-011 r2 · outcome: execution_done（T-01–T-03 / AC-01–03，失败与未测边界见报告） · 在 `D:/autostack/auto-explorer` main 交付 `tests/measure_browse.py`、`docs/reports/plan-011.md`、`plan-011-raw.json`、`plan-011-missing.json`、SPEC §1/§6、DESIGN §13.9、ROADMAP A 报告链接。实测绑定基线快照 `cf8fc0d`（产品源同 `fb6e71a`；PLAN-012 随后已合入 main，新布局未假作此基线）；500 项 20 次真窗采样（导航/换列/隐藏 20/20 有效，过滤 19/20 有效 + 1 次 120s 超时），状态核对通过；0 状态成功但冷启动稳定帧未取得，5000/8000/8001/10000 在 ACE `InstrSteps 1,000,000` 被拒绝，可达 0，缺失清单在 `plan-011-missing.json`。Vue 生成复现 `source.module-missing`（20.5s），A2R 无 Linux 工具/就绪包未运行。用户指示：5000 以上不再重复测、不要继续打开窗口。next: 独立复审 T-04。
+- 2026-12-22 · stage: work · PLAN-011 r2 · outcome: execution_done（T-01–T-03 / AC-01–03，失败与未测边界见报告） · 实施提交 `a98d855`（`D:/autostack/auto-explorer` main）。交付 `tests/measure_browse.py`、`docs/reports/plan-011.md`、`plan-011-raw.json`、`plan-011-missing.json`、SPEC §1/§6、DESIGN §13.9、ROADMAP A 报告链接。实测绑定基线快照 `cf8fc0d`（产品源同 `fb6e71a`；PLAN-012 随后已合入 main，新布局未假作此基线）；500 项 20 次真窗采样（导航/换列/隐藏 20/20 有效，过滤 19/20 有效 + 1 次 120s 超时），状态核对通过；0 状态成功但冷启动稳定帧未取得，5000/8000/8001/10000 在 ACE `InstrSteps 1,000,000` 被拒绝，可达 0，缺失清单在 `plan-011-missing.json`。Vue 生成复现 `source.module-missing`（20.5s），A2R 无 Linux 工具/就绪包未运行。用户指示：5000 以上不再重复测、不要继续打开窗口。next: 独立复审 T-04。
 
 ## 10. 待澄清事项
 
