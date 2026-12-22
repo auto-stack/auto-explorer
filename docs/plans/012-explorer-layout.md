@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-012
-status: executing
+status: execution_done
 feature_name: "文件浏览器布局与视觉层次"
 author: [Codex]
 created_at: 2026-12-22
