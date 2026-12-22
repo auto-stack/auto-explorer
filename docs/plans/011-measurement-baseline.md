@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 3
+current_step: 1
 total_steps: 5
 ---
 
@@ -71,8 +71,8 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [x] T-01 · work · 无前置。核对 `tests/mkbig.py`、`tests/perf_check.py` 及 NavTo，定义输入和帧事件并生成样本（AC-01）。
-- [x] T-02 · work · T-01 后新增 `tests/measure_browse.py` 与采样说明，跑正负对照，保存原始数据（AC-01、02）。
+- [ ] T-01 · work · 无前置。核对 `tests/mkbig.py`、`tests/perf_check.py` 及 NavTo，定义输入和帧事件并生成样本（AC-01）。**复审重开：补逐次原始时刻/身份证据（F-01）。**
+- [ ] T-02 · work · T-01 后新增 `tests/measure_browse.py` 与采样说明，跑正负对照，保存原始数据（AC-01、02）。**复审重开：补真实行清单/占位负控检查与 selftest（F-02）。**
 - [x] T-03 · work · T-02 后核实 `src/back/api.at` 与 `src/front/app.at` 的宿主能力，在新报告中记录限制并同步 §5 测量规范（AC-02、03）。
 - [ ] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
 - [ ] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
@@ -82,6 +82,7 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 - 2026-12-22 · stage: new · PLAN-011 r1 · outcome: pass · next: 待启动 work，先做 T-01。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-011 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 - 2026-12-22 · stage: work · PLAN-011 r2 · outcome: execution_done（T-01–T-03 / AC-01–03，失败与未测边界见报告） · 实施提交 `a98d855`（`D:/autostack/auto-explorer` main）。交付 `tests/measure_browse.py`、`docs/reports/plan-011.md`、`plan-011-raw.json`、`plan-011-missing.json`、SPEC §1/§6、DESIGN §13.9、ROADMAP A 报告链接。实测绑定基线快照 `cf8fc0d`（产品源同 `fb6e71a`；PLAN-012 随后已合入 main，新布局未假作此基线）；500 项 20 次真窗采样（导航/换列/隐藏 20/20 有效，过滤 19/20 有效 + 1 次 120s 超时），状态核对通过；0 状态成功但冷启动稳定帧未取得，5000/8000/8001/10000 在 ACE `InstrSteps 1,000,000` 被拒绝，可达 0，缺失清单在 `plan-011-missing.json`。Vue 生成复现 `source.module-missing`（20.5s），A2R 无 Linux 工具/就绪包未运行。用户指示：5000 以上不再重复测、不要继续打开窗口。next: 独立复审 T-04。
+- 2026-12-22 · stage: review · PLAN-011 r2 · review_scope: final · outcome: needs_fix · 独立评审 `review011` 复核 `2d8cb4b`，AC-02 pass、AC-03 披露边界可接受；AC-01 的 F-01（raw 缺逐次 t_input/时间点/面板/请求/目标身份，报告误称含完整时戳）与 F-02（真行/占位只靠亮像素计数，缺清单校验和负向 selftest）阻断。正文见 [复审](../reviews/plan-011.md)。next: 回 work 修复 F-01/F-02，再复核。
 
 ## 10. 待澄清事项
 
