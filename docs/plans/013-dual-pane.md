@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-013
-status: execution_done
+status: executing
 feature_name: "双文件面板与跨面板操作"
 author: [Codex]
 created_at: 2026-12-22
@@ -103,6 +103,8 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
   - 逐例墙钟（含 setUp/会话启动/断言/清理，门 ≤10.000s）：22 个执行例范围 1.295312s–6.435499s，全部 `lazy_compiles=0`；跳过例 0.002129s（未起子进程），全部 23 例 `lazy_compiles=0`、零测试体内外部编译。精确逐例 JSON 在 `D:/autostack/plan-artifacts/plan-013/test_dual_pane_timings.json`，完整日志 `formal-run-final.log`，运行前机器负载均值快照 `formal_run_final_machine.txt`。
   - 实测发现并修复的真实产品缺陷：跨栏快捷键/按钮在部分模态下未拦截（已统一补齐 `input_focused`/`addr_editing`/模态/菜单/`ctx_id` 守卫）；搜索框 `onfocus` 未置 `input_focused`（改绑 `PaneSearchFocus(side)`）；下载定位未按触发侧 `locate_side` 路由（`LocateDownloadedFile` 先切工作上下文到 `locate_side` 再定位聚焦）；`StartJob` 非 VM 一次性拼接大 JSON 与单批 500 项超后端 100 万指令步预算（改为 ≤80 项分块 + `json.stringify` 原生序列化并聚合逐项结果，`500` 项实测全落盘）。
   - 宿主与范围边界（如实披露，详见 SPEC/README/DESIGN/spark-file-operations §6）：拖放与分隔条采用点击抓取→移动预览→落点确认/Esc 取消等价手势（`mouse-area` 无 `onmouseup`/`on_release`）；滚动像素偏移无包面绑定，模型保留 `scroll_anchor_path`/`anchor_id`；A2R 跳过/保留两者/覆盖由 `plan013_pure_probe.at` 直接验证生产纯函数 `conflict_decision`/`keepboth_candidate` 覆盖，Linux ARM64 A2R 真窗三选落盘未在本项标通过（本机无 Linux A2R 工具/就绪包），Vue 受既有 `fpack` 阻断未冒称通过；全套 Explorer 回归按 ROADMAP 移交七项全部归档后统一一次执行。
+
+- 2026-12-22 · stage: review · PLAN-013 r2 · outcome: needs_fix · reviewed_commit `9b76bcf4758ac8494de93038854a63d6b3f675d0`（代码 C1 `03a42ad`；work 基线 `f01a2310`、起点 `c99c246`）· baseline 复核一致 · affected: AC-01 / SD-01（阻断 F-01：`w-[N%]` 比例宽在 ACE 包面双栏未改变渲染宽度，30/50/65 收敛帧均 1015px，AC-01「比例可调」未兑现；`tests/test_dual_pane.py:789-793` 仅测初值与布尔开关）；非阻断记录 N-1（锁屏跳过物理例 `@rect`/`root_w` 隐患）、N-2（ABA/乱序弱断言）、N-3（ACE 同步 `StartJob` 提交后干扰窗口窄）、N-4（500/501 标量注入与批量探针直接/间接边界、VM `keepboth` 99 冲突漏计边缘）、N-5（93/92 计数、`CopyToOther` 别名、`DeleteSel` 守卫措辞、docstring 与 README Esc 措辞）· AC-06 已独立复核并分清 ACE 实测 / A2R 纯函数与真窗缺口（物理 SendInput 因 LockApp 锁屏 skipped=1 未计入通过；22 pass 执行例 2.359–7.831s 均 ≤10s、全部 lazy=0；A2R 真窗三选未测列入平台缺口，Vue fpack 既有阻断与七项后全套回归按合同保留）· next: work 在 `main` 有界修复 F-01（改用实测有效的比例宽度机制、体外预热 `SplitMove`、补比例与渲染宽变化断言并顺手处理 N-1/N-5 文档精度项）后冻结新候选，交独立复审做 F-01 收敛几何复验与正式套件重验，通过后再置 `reviewed` 进入 merge · 详见 [plan-013 终审](../reviews/plan-013.md)。
 
 ## 10. 待澄清事项
 
