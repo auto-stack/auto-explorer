@@ -2,22 +2,22 @@
 
 - Plan / revision：`PLAN-013` / r2（`docs/plans/013-dual-pane.md`，`plan_revision: 2`）
 - review_scope: final
-- outcome: **needs_fix（Round 2）**（F-01 在 1200×800 测试窗已闭环；本轮发现新的有界阻断项 F-02：`win_w_logical` 未按 SPEC 从 `AUTO_VM_WINDOW` 初始化导致非默认初始窗比例失真、窄窗右栏被挤压至约 136 逻辑像素，以及 `chrome_assign` 单点函数名与代码不符。Round 1 的 `needs_fix` 记录完整保留于第 1–7 节）
-- reviewer: 独立终审子代理（两轮均未参与本计划设计与实现；评审全程未修改任何实现、测试、fixture、SPEC、README、DESIGN 或 Plan 文件，未执行任何 `git commit`/`push`/`reset`/`checkout`；仓库内唯一写入文件为本文档；Round 2 仓库外证据写入 `D:/autostack/plan-artifacts/plan-013/review-evidence/round2/`）
-- reviewed_commit: `9370a8bc4ac62b398d999fad4d4eb995b25a762d`（Round 2 被审候选；修复实现提交 C3 `34338617997ce0410c2431370193e406418e77c5`。Round 1 被审提交 `9b76bcf4758ac8494de93038854a63d6b3f675d0`，其终审为 `needs_fix`）
+- outcome: **pass（Round 3）**（第 2 轮阻断项 F-02 与非默认窗宽/窄窗收纳已闭环；正式套件 23 pass + 1 默认 opt-in 关闭跳过、全部执行例 ≤10s、全部 `lazy_compiles=0`。第 1、2 轮 `needs_fix` 记录分别完整保留于第 1–7 节与 §8）
+- reviewer: 独立终审子代理（三轮均未参与本计划设计与实现；评审全程未修改任何实现、测试、fixture、SPEC、README、DESIGN 或 Plan 文件，未执行任何改变工作树的 git 命令，未触碰外部进程；仓库内唯一写入文件为本文档；Round 3 仓库外证据写入 `D:/autostack/plan-artifacts/plan-013/review-evidence/round3/`）
+- reviewed_commit: `7df0f69929df8c46096d8f7f296ff5310ff7d038`（Round 3 绑定被审候选，post-rebase；F-02 修复实现提交 C5 `a4eef469f185bfff6128a5a87c5e125fef4d7366`。历史 `reviewed_commit`：Round 2 `9370a8bc4ac62b398d999fad4d4eb995b25a762d`（pre-rebase，终审 `needs_fix`）、Round 1 `9b76bcf4758ac8494de93038854a63d6b3f675d0`（pre-rebase，终审 `needs_fix`）；post-rebase 等价候选分别为 `0be00ba` 与 `96b5c43`，详见 §9 rebase 核对）
 - plan_revision: r2（主检出 `D:/autostack/auto-explorer/docs/plans/013-dual-pane.md`）
-- plan 起点 / work 基线：项目起点 `c99c24677e06e34b899113e3564ba85c832dabf6`；work 启动基线 `f01a2310`；Round 2 经核 `3433861..9370a8b` 仅改 `docs/plans/013-dual-pane.md`（ lineage ：`9b76bcf` → Round-1 Review 提交 `f459b2b` → C3 `3433861` → `9370a8b`）
-- worktree / branch：`D:/autostack/auto-explorer`，分支 `main`；Round 2 复验开始与测试/探针结束后均实测 `git status --short` 为空（写入本文档更新前）、`HEAD=9370a8bc4ac62b398d999fad4d4eb995b25a762d`
+- base / rebase 基线：rebase 前项目起点 `c99c24677e06e34b899113e3564ba85c832dabf6`、work 初始基线 `f01a2310`；21:47 外部 `git pull --rebase --autostash` 后当前上游基点 `33bdf18296315be3d0d2a1b2cd06fae21ba5a5a9`（本地 `origin/main` 同为该提交，PLAN-018 计划文档），`33bdf18..HEAD` 8 个提交全部为 PLAN-013；Round 3 经核 `a4eef46..7df0f69` 仅改 `docs/plans/013-dual-pane.md`
+- worktree / branch：`D:/autostack/auto-explorer`，分支 `main`；Round 3 进入、测试前后与收尾均实测 HEAD=`7df0f69929df8c46096d8f7f296ff5310ff7d038`、`git status --short` 干净（写入本文档前为空，写入后仅本文档 modified）
 - [计划文件](../plans/013-dual-pane.md)（合并归档后由 merge 负责将归档内链接与路线链接同步至 `archive/` 路径）
 
-> 阅读指引：第 1–7 节为第 1 轮（候选 `9b76bcf4758ac8494de93038854a63d6b3f675d0`，outcome `needs_fix`，首轮实现提交 C1 `03a42ad`）的原始独立终审记录，正文原样保留供追溯；当前有效结论与 Round 2 closure/新发现证据见文末 **§8 第 2 轮修复后聚焦复验（Round 2）**。下表为 Round 2 最新实测指纹；Round 1 四个源文件 SHA-256 分别为：`app.at` `28dde8269523c8de2e74d93a9c9191476968ecab4379daf6176bd9b3171f1a61`、`api.at` `d985c400daabbc20c4c20874e411cb9d95adadde47887f917aa2dd8247de164d`、`fs_util.at` `a07e004e592aed2b498641e5e6cd7891a61fc24217a67b5c42c329b84027a0c7`、`test_dual_pane.py` `33d4e08841faf622665488c893e7be738e00704d8f240df94b8b9acec5a2efb0`（Round 1 工具哈希与下表相同）。
+> 阅读指引：第 1–7 节为第 1 轮（pre-rebase 候选 `9b76bcf4758ac8494de93038854a63d6b3f675d0`，outcome `needs_fix`）的原始独立终审记录；§8 为第 2 轮（pre-rebase 候选 `9370a8bc4ac62b398d999fad4d4eb995b25a762d`，outcome `needs_fix`）的原始独立复验记录；两者正文均原样保留供追溯。当前有效结论与 Round 3 closure 证据见文末 **§9 第 3 轮修复后聚焦复验（Round 3）**。下表为 Round 3（rebase 后）最新实测指纹；Round 1/2 各文件哈希见对应轮次顶部记录与 git 历史。
 
-| 文件 / 工具（Round 2 实测） | SHA-256 |
+| 文件 / 工具（Round 3 实测） | SHA-256 |
 |---|---|
-| `src/front/app.at` | `ae4c5ac49b23f9611397a512575e40f00a5cb991b6db19c89abf3daceba3dacd` |
+| `src/front/app.at` | `309f12ae7e423b5ad3b63930884fcf0f7bf9be8ce15f99b0dde43ddeef7abef2` |
 | `src/back/api.at` | `d985c400daabbc20c4c20874e411cb9d95adadde47887f917aa2dd8247de164d` |
 | `src/front/components/fs_util.at` | `a07e004e592aed2b498641e5e6cd7891a61fc24217a67b5c42c329b84027a0c7` |
-| `tests/test_dual_pane.py` | `cc4b47d1779bfeccd18868c499a596c6825e5629d9625e21b47af4048e3384f4` |
+| `tests/test_dual_pane.py` | `18f74a8d68a89a26b1746eee4b6db36f0fafc923dd5fcf2e921b9a6a590ba6f7` |
 | 工具 `D:\autostack\auto-ui\target\debug\auto-ui-tool.exe`（debug profile） | `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b` |
 
 ## 1. 环境、机器占用与缓存/准备核验
@@ -386,3 +386,157 @@
 - **Round 2 verdict：`outcome: needs_fix`**，`reviewed_commit = 9370a8bc4ac62b398d999fad4d4eb995b25a762d`（绑定 C3 `3433861` 与计划文档 `9370a8b`）。Round 1 的 F-01 在 1200 测试窗已闭环、正式套件 23 pass + 1 skip 全绿且 23 个执行例均 `1.365–7.559s` ≤10s、全部 `lazy_compiles=0`；但 C3 的 `win_w_logical` Init 解析未实现且 SPEC 明文声称已实现、非默认初始窗 `left_pct=65` 实测仅约 49% 左占比、800 窄窗右栏挤压至约 136 逻辑像素（F-02），须再有界修复一轮后再做一次聚焦复验。
 - **建议父代理应用的 Plan 变更（评审员不改 Plan）**：frontmatter `status: executing`，保持 `plan_revision: 2`、`current_step: 5`、`total_steps: 5`，T-06/T-07 保持未勾（T-01–T-05 勾选不变）；§9 追加短回执（ready-to-paste 文本见本次交接回复或下方，与第 7 节格式一致）。
 - **Merge-owned pending gates（本轮修复与复审通过后才进入；本次不执行）**：同首轮所列 merge 项（归档到 `archive/` 并修正 `explorer-layout.md:3` 等互链、路线链接、远端提交与 AutoOS 组合指针核对），以及台账如实登记：锁屏物理 `SendInput` 产品用例未执行（及解锁前验证 `phys_click_logical` 固定坐标命中）、锁屏前 `pane_probe.at` 仅为宿主能力探针、Linux A2R 真窗三选未测、`rapid_nav` 覆盖范围不含并发乱序注入、500/501 直接/间接证据边界、Vue `fpack` 阻断与七项后全套回归。
+
+## 9. 第 3 轮修复后聚焦复验（Round 3）
+
+- **复验角色与边界**：同一独立终审子代理（三轮均未参与设计或实现，Round 2 的 F-02 finding 由本人独立提出；本轮只按该 finding 与既有合同复验，不复述 work 自述）。全程未改实现/测试/规范/Plan 文件，未运行改变工作树的 git 命令，未触碰外部进程，仓库内只写本文档。额外证据全部位于 `D:/autostack/plan-artifacts/plan-013/review-evidence/round3/`。
+
+### 9.1 冻结基线、rebase 历史核对与源码/工具哈希
+
+- **绑定冻结提交**：`HEAD=7df0f69929df8c46096d8f7f296ff5310ff7d038`（`7df0f69`），分支 `main`，worktree `D:/autostack/auto-explorer`。进入时、正式套件运行前（`22:08:10` 写入 `run-pre-summary.json`）、套件后（`22:10:07` 写入 `run-post-summary.json`）以及探针后均实测 `HEAD` 不变、`git status --short` 为空（本文档写入前；本文档更新后仅本文档 `M`）。
+- **rebase 历史核对（如实入账）**：21:47 外部执行 `git pull --rebase --autostash`，把此前本地 PLAN-013 提交重定基到较新的 `origin/main` = `33bdf18296315be3d0d2a1b2cd06fae21ba5a5a9`（提交信息 `docs(plan-018): plan Spark Explorer open and RQ file operations`；本次经本地 `git rev-parse origin/main` 核实本地远端跟踪引用同为 `33bdf18`，本人未运行 fetch/pull）。`git log --oneline 33bdf18..HEAD` 共 **8** 个提交，全部属于 PLAN-013 且顺序为：
+  1. `e0a4c2b` `feat(explorer): dual-pane browsing and safe cross-pane transfers (PLAN-013)`（pre-rebase C1 `03a42ad` 的重写等价提交）；
+  2. `96b5c43` `docs(plan-013): record work completion and candidate verification`（pre-rebase `9b76bcf` 等价）；
+  3. `8eb19d2` `docs(review): record PLAN-013 round-1 final review needs_fix`（第 1 轮 Review 文档提交）；
+  4. `01a2cae` `fix(explorer): render split ratio via pixel widths and harden guards (PLAN-013)`（pre-rebase C3 `3433861` 等价）；
+  5. `0be00ba` `docs(plan-013): record F-01 bounded repair and re-review candidate`（pre-rebase Round-2 候选 `9370a8b` 等价）；
+  6. `64b17dc` `docs(review): record PLAN-013 round-2 needs_fix and root-cause diagnosis`（第 2 轮 Review 文档提交）；
+  7. `a4eef469f185bfff6128a5a87c5e125fef4d7366`（**C5**：本轮 F-02 修复实现提交，自身只改 `README.md`、`SPEC.md`、`docs/DESIGN.md`、`src/front/app.at`、`tests/test_dual_pane.py` 5 个文件）；
+  8. `7df0f69929df8c46096d8f7f296ff5310ff7d038`（**Round 3 绑定被审候选**，C5 之上的计划文档提交；`a4eef46..7df0f69` 实测仅改 `docs/plans/013-dual-pane.md`）。
+  - 历史提交可达性与内容等价验证：pre-rebase `9b76bcf`、`9370a8b`、`03a42ad`、`3433861` 经 `git cat-file -t` 均为 `commit`（对象仍在，refs 未动）；`git diff --stat 9370a8b 0be00ba` 仅差上游 PLAN-018 的 3 个文件（`docs/plans/.next-id`、`docs/plans/018-m35-spark-window-file-operations.md`、`docs/plans/archive/009-m3-explorer-a2r-file-flows.md`），`git diff --stat 3433861 01a2cae -- src tests SPEC.md README.md docs/DESIGN.md` 为空——即 rebase 未改写 PLAN-013 实现/测试/规范内容，前两轮 `needs_fix` 的历史语义有效，但最终绑定结论统一记到 post-rebase `7df0f69929df8c46096d8f7f296ff5310ff7d038`。
+- **Round 3 源码与工具 SHA-256**（进入与测试/探针后复测一致）：
+
+| 文件 / 工具 | SHA-256 |
+|---|---|
+| `src/front/app.at` | `309f12ae7e423b5ad3b63930884fcf0f7bf9be8ce15f99b0dde43ddeef7abef2` |
+| `src/back/api.at` | `d985c400daabbc20c4c20874e411cb9d95adadde47887f917aa2dd8247de164d`（与 Round 1/2 未变） |
+| `src/front/components/fs_util.at` | `a07e004e592aed2b498641e5e6cd7891a61fc24217a67b5c42c329b84027a0c7`（未变） |
+| `tests/test_dual_pane.py` | `18f74a8d68a89a26b1746eee4b6db36f0fafc923dd5fcf2e921b9a6a590ba6f7` |
+| 工具 `D:\autostack\auto-ui\target\debug\auto-ui-tool.exe`（debug） | `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`（未变） |
+
+- **Plan 当前状态（评审员未触碰）**：`status: execution_done`（work 交接态）、`plan_revision: 2`、`current_step: 5`、`total_steps: 5`，T-01–T-05 勾选、T-06/T-07 未勾。
+
+### 9.2 机器占用、桌面会话/DPI 与缓存核验
+
+- **桌面会话事实（与第 1、2 轮锁屏期不同）**：本轮用户已在桌面活动。进入快照 `machine-occupancy-entry.txt`（`2026-12-22 22:07:32`）记录前台进程为 **`Antigravity`（PID 46148）**；探针后复核前台为 **`Kimi Code`（PID 4652）**。会话处于解锁且用户活跃状态——依据 `docs/ROADMAP.md:31`（前台抢占/输入注入用例只在不影响用户的空闲时段运行），本次**严格不设置** `PLAN013_RUN_PHYSICAL_SENDINPUT`（实测进程环境变量不存在），物理 `SendInput` 用例在第一个环境门控检查即干净跳过，未起子进程、未抢用户前台、未注入任何键鼠。
+- **物理车道默认 opt-in 与此前解锁/DPI 背景说明**：C5 把物理用例改为双重门控（`tests/test_dual_pane.py:1773-1775`：先查 `os.environ.get("PLAN013_RUN_PHYSICAL_SENDINPUT") != "1"` → `skipTest` 并注明不计通过，再查 `lock_screen_active()` 锁屏跳过）。此前 work 窗口期会话从锁屏短暂解锁过渡时伴随显示器 DPI 从 200% 变为 125% 及一次物理车道抖动；改为默认 opt-in 门控可避免日常 `-v` 在用户活跃桌面抢焦点或触发系统输入。本次正式运行的跳过原因原文为默认关闭原因（因环境门控在锁屏检查之前）：`'physical Win32 SendInput opt-in lane disabled by default (set PLAN013_RUN_PHYSICAL_SENDINPUT=1 in an unlocked idle session); not counted as pass'`，JSON `skipped=True`，**本文不计入通过**。
+- **DPI 变化与实测依据**：本轮不再假设固定 2x DPI，一律从截图 PNG 实际尺寸计算比例：`1400x900` 逻辑窗对应 PNG **1750×1125**、`1600x900` 对应 **2000×1125**、`1200x800` 对应 **1500×1000**、`800x700` 对应 **1000×875**——当前显示器均为 **1.25x（125%）DPI**。像素物理宽与模型逻辑像素宽的换算均按此实际比例核对（例如正式新用例 `RATIO_GEOM` 左栏内容列 434/724/940 物理 px 除以 1.25 = 347.2/579.2/752 逻辑 px，与模型 `w-[347px]`/`w-[579px]`/`w-[752px]` 精确吻合）。物理跳过用例内部点击坐标用 `GetDpiForWindow(hwnd)/96.0` 计算缩放（`tests/test_dual_pane.py:1802`），逻辑上对 125%/200% DPI 均自适应，但物理实测本身未在本轮运行。
+- **机器占用快照**：`machine-occupancy-entry.txt` 与 `machine-occupancy-run.txt`（含跑前/跑后 CIM 进程列表）显示全程 **cargo/rustc/nextest/link 编译进程为 0**。存在的外部进程：PID `25964`（`m5_document_safety.py`，属其他仓库任务）和 `edit-034` worktree 的 `auto-ui-tool --internal-vm-exec` 实例（进入时 PID `7228`/`17276`，跑后由其属主自行更换为 `43584`/`49664`——非本评审动作）。本套件用独立缓存、独立临时目录和动态 loopback 端口，单进程串行执行，不干扰用户前台。
+- **缓存与体外预热（本次未跑 `--prepare`）**：评审员自测 `cache_ready(APP_ENTRY, CACHE_DIR)`、`cache_ready(PURE_ENTRY, PURE_CACHE_DIR)`、`cache_ready(BATCH_ENTRY, BATCH_CACHE_DIR)` 在跑前（内部合计 0.1073s）与跑后（0.1086s）均全部 **`True`**。work rebase 后重跑的 `prepare_receipt.json`（已备份 `round3/prepare_receipt.from-work-r3.json`）记录 `prepare_wall_s=938.308`、三缓存 ready、三探针 lazy zero 全 true、`warmed_unique_messages=93`、工具 SHA 一致；跑前已把当前 `test_dual_pane_timings.json` 备份到 `round3/timings-from-work-before-r3.json`。测试纪律静态核查保持有效：`setUp` 把 `_sessions=[]`/`_self_skipped=None` 提前到注册 cleanup 与 `cache_ready` 断言之前（缓存缺失报错时清理也不会因未初始化属性出错），LIFO 下 `_budget_gate` 仍最后运行并读取 `close()` 缓存的真实非空日志。
+
+### 9.3 正式套件自跑结果、模块表与全部 24 例逐例计时
+
+正式命令：`python -B tests/test_dual_pane.py -v`（cwd=`D:\autostack\auto-explorer`，`HEAD=7df0f699...`，默认环境未设 `PLAN013_RUN_PHYSICAL_SENDINPUT`）。
+- 退出码 `rc=0`：`Ran 24 tests in 127.838s`，`OK (skipped=1)`；外层 `time.perf_counter()` 墙钟 **127.972s**。完整日志 `review-evidence/round3/review-suite-run.log`；逐例计时副本 `timings-review-run.json`。
+- 结果：**23 通过 + 1 跳过（默认物理 opt-in 门控未开，未计通过）+ 0 失败**；无筛选排除（排除了物理注入，但那是套件内用例自身显式 skip 而非命令行过滤）。
+- 23 个执行例墙钟 **1.372598s–7.203977s**（含 setUp、子进程/会话、断言与清理到预算门），全部 `<=10.000s`；全部 **24 例 `lazy_compiles=0`**。新比例用例 `test_ac01_split_ratio_rendered_width_oracle`（`1400x900` 非默认窗宽）本次实测 **7.203977s** 通过，`win_w_logical==1400` 断言通过。`Ran` 总时长较 Round 2（116.8s）增加约 11s，反映用户活跃桌面与外部后台负载，但单例最高仅 7.204s，10s 余量充足。
+
+| 测试模块 / 实际范围 | 结果与执行/排除计数 | 准备/构建(s) | 发现(s) | 测试(s) | 清理(s) | 总墙钟(s) |
+|---|---|---|---|---|---|---|
+| `tests/test_dual_pane.py` 全量 24 例：`python -B tests/test_dual_pane.py -v`（cwd=`D:\autostack\auto-explorer`，`7df0f69`，debug 工具 `3b63eeac…`） | 23 通过 / 1 跳过（物理 SendInput 默认 opt-in 关闭，未计通过）/ 0 失败；命令行未过滤排除 | 复用体外预热（本次未跑 `--prepare`）；三缓存 `cache_ready` 内部 0.1073s | 未单独拆时（启动/导入/发现/teardown/退出合计残余 0.134s） | 127.838（unittest `Ran 24 tests in 127.838s`） | 未单独拆时（会话关闭与临时目录清理含于各例 `wall_s`；模块 `tearDownModule` 写 JSON 在残余内） | 127.972（外层实测；与 unittest 差 0.134s） |
+
+全部 24 例逐例表（数值直接取自 `round3/timings-review-run.json`，按日志执行顺序）：
+
+| 用例方法名 | 测试的行为与判定器摘要 | 实测墙钟(s) | lazy_compiles | 结果 / ≤10s 门 |
+|---|---|---|---|---|
+| `test_ac01_rapid_nav_and_cross_pane_no_stale_writes` | 逐次落定快速跨侧导航无串写（命名已收窄） | 5.967917 | 0 | Pass（≤10s） |
+| `test_ac05_drag_cancel_no_write_and_move_drop_direction_protected` | 拖放方向/意图、取消零写盘、移动落盘保护 | 6.106047 | 0 | Pass（≤10s） |
+| `test_ac05_swap_preserves_identity_and_single_sync_not_linked` | 交换保持身份/选择随槽、单次同步不联动 | 6.039735 | 0 | Pass（≤10s） |
+| `test_pure_path_guard_and_conflict_routing_functions` | 纯路径/冲突决策/保留两者/比例纯函数 | 1.372598 | 0 | Pass（≤10s） |
+| `test_ac01_ac02_real_tab_click_sendinput_physical` | 物理 Win32 SendInput（默认 opt-in 关闭，未执行） | 0.003270 | 0 | **跳过（不计通过）**，`skipped=True` 与 opt-in 原因已记录 |
+| `test_ac01_ac02_real_window_keyboard_click_input_and_modal_lane` | 宿主 `autoui_keyboard` Tab、VNode `press`、模态 Tab | 6.116283 | 0 | Pass（≤10s） |
+| `test_ac01_collapse_reopen_scene_identity_and_scroll_anchor` | 收起保留活动身份、再展开恢复两侧现场/锚点 | 5.715382 | 0 | Pass（≤10s） |
+| `test_ac01_independent_nav_sort_filter_view_selection_history` | 独立导航/排序/筛选/视图/选择 + 尾部 `<1024` 窄窗样式断言 | 6.850876 | 0 | Pass（≤10s） |
+| `test_ac01_split_ratio_rendered_width_oracle` | 1400×900 非默认窗宽：`win_w_logical==1400`、30/50/65 像素宽几何 | 7.203977 | 0 | Pass（≤10s） |
+| `test_ac02_download_locate_targets_trigger_side` | 下载定位落到触发侧 `locate_side` | 5.503392 | 0 | Pass（≤10s） |
+| `test_ac02_preview_and_favorite_follow_active_pane` | 预览来源/路径随活动侧、收藏切换 | 5.776938 | 0 | Pass（≤10s） |
+| `test_ac02_input_modal_and_multimodal_shortcut_guards` | 搜索输入/模态下跨栏与切栏快捷键守卫 | 7.117959 | 0 | Pass（≤10s） |
+| `test_ac03_cross_copy_l_to_r_and_clipboard_isolation` | L→R 复制落盘且剪贴板不变 | 6.231169 | 0 | Pass（≤10s） |
+| `test_ac03_cross_copy_r_to_l_direction` | R→L 反向复制落盘 | 5.396999 | 0 | Pass（≤10s） |
+| `test_ac03_cross_move_l_to_r_lands` | L→R 移动落盘且源移除 | 5.035348 | 0 | Pass（≤10s） |
+| `test_ac03_cross_move_r_to_l_lands` | R→L 反向移动落盘且源移除 | 4.693354 | 0 | Pass（≤10s） |
+| `test_ac03_fixed_target_survives_focus_nav_and_collapse_x_untouched` | 固定目标落 R、焦点/导航/收起后 X 无文件 | 5.960568 | 0 | Pass（≤10s） |
+| `test_ac03_same_dir_refresh_once_and_filters_kept` | 两侧同目录 `dir_load_seq` 各 +1 且筛选排序保留 | 6.626018 | 0 | Pass（≤10s） |
+| `test_ac04_ace_conflict_refuse_partial_item_evidence` | ACE 同名拒绝、逐项 `ok:`/`fail:` 与哈希保源 | 5.205633 | 0 | Pass（≤10s） |
+| `test_ac04_acl_write_denied_preserves_source_and_old_target` | ACL 拒写移动失败保源与旧目标哈希 | 5.422046 | 0 | Pass（≤10s） |
+| `test_ac04_batch_500_real_chunked_transfer_all_land` | 批量探针 80 项分块 500 项全落盘 | 2.832013 | 0 | Pass（≤10s） |
+| `test_ac04_batch_501_refused_and_500_boundary_allowed` | 标量 `sel_count` 501 拒绝/500 放行分支 | 5.020653 | 0 | Pass（≤10s） |
+| `test_ac04_cross_volume_move_refused_keeps_source` | C:→D: 跨卷移动拒绝保源 | 5.254646 | 0 | Pass（≤10s） |
+| `test_ac04_same_path_and_inside_source_before_conflict` | 同路径/自嵌先于同名冲突拦截且源不变 | 6.380945 | 0 | Pass（≤10s） |
+
+### 9.4 F-02 静态实现与文档一致性核实
+
+1. **`win_w_logical` 的 `Init` 解析已真实落地并在启动时执行**：
+   - `src/front/app.at:2775-2788`（`.Init ->` 体内首段）：读取 `Env.get("AUTO_VM_WINDOW")`，含 `"x"` 时 `try` 内 `split("x")` 后取 `parts_ws[0].to_int()`，在 `400..8000` 有效区间内执行 `.win_w_logical = wv`；`catch` 臂执行 `.win_w_logical = 1200`（若值超范围且无异常则保留声明默认值 1200）。全文 `.win_w_logical =` 赋值仅这 2 处（另有声明行 `var win_w_logical int = 1200`）。
+   - 不是死代码：生成顺序在 `on_blocks` 渲染前写进了 `Init` 的 handler body。本次 3 个独立真窗会话实测启动后 `autoui_state` 的 `win_w_logical` 分别精确等于传入的 `1600`、`1200`、`800`（等于各自 `AUTO_VM_WINDOW` 宽），直接证明启动解析生效。
+2. **内联样式块计数与一致性（自行核实）**：以精确 16 空格缩进的 `if .win_w_logical < 1024 {` 到同级 `}` 提取完整块，共 **N = 49 个块，每块 30 行，`distinct = 1`**（与 work 报告的 49 一致；包含 `.Init` 块——已程序确认 `.Init` handler 切片内同时含 `.win_w_logical < 1024 {` 与 `left_px` 计算段）。
+   - 窄窗分支（`win_w_logical < 1024`）：`active_side == "L"` 时 L 为 `w-full ... flex ...`（无 `hidden` 无像素宽）、R 为 `w-full ... hidden ...`；`active_side == "R"` 时镜像翻转。无任何像素宽度类与 `hidden` 冲突。
+   - 宽屏分支（`>=1024`）：`sb_w` 默认 176，`win_w_logical >= 1280` 取 224；`side_w = sb_w + 2`（`sidebar_open` 为假时 0）；`avail_w = win_w_logical - side_w - 16`（`<400` 夹为 400）；`left_px = (avail_w * left_pct) / 100`；L `w-[<left_px>px] ... flex ...`、R `w-full ... flex ...`（两侧均无 `hidden`）。
+   - 全部 `l_frame_style =`/`r_frame_style =` 赋值行扫描：无 `%]` 残留，宽屏无 `hidden` 覆盖像素宽（`md:flex` 残留为 0）。窄窗 `w-full ... hidden` 的 inactive 侧虽带 `w-full` 但 `hidden` 生效（下节实窗像素与截图验证非活动侧确实完全隐藏）。
+3. **文档一致性（无残留虚假声明）**：`chrome_assign` 在 `SPEC.md`、`README.md`、`docs/DESIGN.md`、`tests/test_dual_pane.py` 和 `src/front/app.at` 中均为 **0** 处；文档改为如实描述「各 handler 尾部与 `Init` 的同构内联样式块（生成器模板统一展开为纯赋值，`.at` 内无同名函数符号）」。`SPEC.md:162-174`、`:190-192`、`README.md:53`、`docs/DESIGN.md:370-375` 对 `Init` 解析（含 400..8000 有效范围与异常回退 1200）、宽屏 `>=1024` 像素宽公式（`sb_w` 176/224）、窄窗 `<1024` 活动侧 `w-full` 单显/非活动侧 `hidden`、以及「窗口后续手动缩放按初始 `win_w_logical` 分档与计算像素宽」的描述均与代码逐句一致（手动跨 1024 缩放不自动重分档属已明示披露的边界）。物理 `SendInput` 默认 opt-in 门控及 `PLAN013_RUN_PHYSICAL_SENDINPUT=1` 开启条件在测试 docstring、README:63、SPEC §6 三处措辞一致。
+4. **正式测试覆盖与纪律**：
+   - `test_ac01_split_ratio_rendered_width_oracle`（`tests/test_dual_pane.py:817-891`）改为在 `1400x900` 会话运行并首先断言 `win_w_logical == 1400`（直接防住 Round-2 的恒 1200 未初始化回归），随后用 `left_pct` fixture + 真实 `FocusPaneLeft` handler 尾部内联块重算样式并做像素几何断言（单调、`w65-w30>300`、比例偏差 `delta=0.06`）。本次实测 7.204s（余量约 2.8s）、零懒编译。
+   - 窄窗样式断言放入 `test_ac01_independent_nav_sort_filter_view_selection_history` 尾部（`:795-808`），两次 `fixture_state({"win_w_logical": 800}, ...)` 只花少量消息时间，验证左右切换时活动侧 `w-full` 无 `hidden`、非活动侧含 `hidden`；该例总耗时 6.851s，未破 10s。
+   - 非阻断小观察（不阻断）：正式比例用例截图前仍用固定 `sleep(0.35)` 单张截图而非连续 SHA 收敛；本次正式与本人收敛探针结果完全一致（见下节），且 `l_frame_style` 字符串精确含像素宽，建议后续若再触碰该用例可顺手收敛为相邻两帧哈希相等或补精确 `w-[{left_px}px]` 断言。
+
+### 9.5 F-02 收敛几何 closure（评审员独立实测，DPI=1.25x，零懒编译）
+
+复跑脚本：`python -B D:/autostack/plan-artifacts/plan-013/review-evidence/round3/replay_ratio_r3.py`（结果 JSON `round3/r3-converged-results.json` 与全部逐帧 PNG 均在 `round3/`）。脚本内嵌硬断言：`Init` 解析出的 `win_w_logical` 等于目标逻辑宽、每档 `l_frame_style` 精确包含公式计算出的 `w-[<left_px>px]`（任一不符脚本即失败退出，实际运行成功退出）。脚本三个会话（1600、1200、800）全程 MCP 驱动与内部渲染截图，不做 `SetForegroundWindow`/`SendInput`，会话 `lazy_compiles` 均为 **0**。
+
+像素测量公式（与正式用例口径一致并同时给出纯内容列口径）：
+- `lw = r_left - l_left`，其中 `l_left = runs[0][0] + runs[0][1] + 2`（侧栏色段右端 +2 得左栏左缘）、`r_left = runs[-1][0]`（最右侧色段即右栏起点，中间 16px 左右的分隔条色段宽度小于 40px 已被滤除）；`rw = W - r_left`；表列 `share = lw/(lw+rw)`（含左段内分隔条的保守口径），另列纯面板内容列宽与 `content_share`（不含分隔条）供对照。逻辑像素宽 = 物理像素宽 ÷ 1.25。
+
+**(a) 非默认宽屏 `AUTO_VM_WINDOW=1600x900`（PNG 2000×1125，`win_w_logical=1600`）**：
+
+| `left_pct` | 模型 `win_w_logical` / `l_frame_style` 宽度类 | 公式期望 `left_px`（avail_w=1600−226−16=1358） | 收敛截图 `lw` / `rw`（物理 px） | `lw/(lw+rw)`（目标 ±0.06） | 纯内容列 `content_l/content_r`（`content_share`） | 收敛帧 SHA-256 |
+|---|---|---|---|---|---|---|
+| 30 | 1600 / `w-[407px]` | 407（精确命中） | 546 / 1200 | **0.3127**（目标 0.30，偏差 +0.0127，合格） | 509 / 1200（0.2978） | `d345b87b55785e2e26a1f43bf97d08778ec781a3a4c743b4901b5e7c4bc2173a` |
+| 50 | 1600 / `w-[679px]` | 679（精确命中） | 886 / 860 | **0.5074**（目标 0.50，偏差 +0.0074，合格） | 849 / 860（0.4968） | `cf381b705e535dfab5deecb675bbf39b6016eb8c35c08b8d457e02e81066731b` |
+| 65 | 1600 / `w-[882px]` | 882（精确命中） | 1140 / 606 | **0.6529**（目标 0.65，偏差 +0.0029，合格） | 1103 / 606（0.6454） | `954b81a6ec8e98810761fef4ce32d2c6401b56949959489a0f188678fe3885da` |
+
+- 三档均为第 2 张截图即相邻两帧 SHA-256 相等收敛（`converged_at_index=1`），三个 SHA-256 **互不相同**，左栏物理宽严格单调 `546 < 886 < 1140`；单栏 `w-full` 正控帧 SHA-256 亦不同（`0efd7339dc50dd79740176cb6900eae2deff27bc306e19a5e215269ea810f8f2`）。对比 Round-2 同尺寸 1600 下 65% 仅得 0.4891 的失真，**F-02 的非默认初始窗解析与比例失真部分完全闭合**。
+- 复核 Round-2 像素类精确性：逻辑 `left_px=407/679/882` 乘以 1.25 后对应 509/849/1103 物理内容列宽（407×1.25=508.75≈509，679×1.25=848.75≈849，882×1.25=1102.5≈1103），像素类精确生效。
+
+**(b) 宽屏回归 `AUTO_VM_WINDOW=1200x800`（PNG 1500×1000，`win_w_logical=1200`）**：
+
+| `left_pct` | `l_frame_style` 宽度类（期望公式精确一致） | 收敛 `lw/rw`（物理 px） | `lw/(lw+rw)` | 纯内容列宽与 `content_share` | 收敛 SHA-256 前 16 位（完整值见 JSON） |
+|---|---|---|---|---|---|
+| 30 | `w-[301px]` | 386 / 892 | 0.3020 | 377 / 892（0.2971） | `3e543ec1c51c8bf3` |
+| 50 | `w-[503px]` | 638 / 640 | 0.4992 | 629 / 640（0.4957） | `0e0c49484ef59ed8` |
+| 65 | `w-[653px]` | 826 / 452 | 0.6463 | 817 / 452（0.6438） | `b225ff86b56138da` |
+
+1200 回归亦三档 SHA 互异且比例在 ±0.06 内（含分隔条口径偏差 ≤0.004），无回归。
+
+**(c) 窄窗 `AUTO_VM_WINDOW=800x700`（PNG 1000×875，`win_w_logical=800` 由 `Init` 真实解析）**：
+
+- 模型样式：`active_side=L` 时 `l_frame_style` 为 `w-full min-w-0 bg-background flex ...`（无 `hidden`、无像素宽），`r_frame_style` 含 `w-full ... hidden`；经真实 `FocusPaneRight` 切到 `active_side=R` 后 L 含 `hidden`、R 为 `w-full ... flex`（无 `hidden`）。
+- 干净背景行 `y=0.8H`（`y=700` 物理像素）像素跨度：
+  - 活动 L：侧栏色段 `x=0..199`（宽 200 物理 = 160 逻辑 px），**活动面板连续色段 `x=201..989`、宽 789 物理 px（≈631.2 逻辑 px）**，直达窗口右缘（PNG 宽 1000），无右栏窄条。
+  - 活动 R：侧栏色段 `x=0..199`（宽 200），**活动面板连续色段 `x=211..999`、宽 789 物理 px（≈631.2 逻辑 px）**，直达窗口右缘，无左栏窄条。
+  - 两张收敛 PNG SHA-256 分别为 `0c9e341eb4863d8b73bd65b9b93d42409c21bdae03e00d1862c25884a84df133` 与 `cd722ee2e1b722d1c398ee40d265b711d17239b6a9aa57e8bd8a1408f8d3055d`（互不相同；文件分别为 `r3_narrow800_activeL_frame_1.png` 与 `r3_narrow800_activeR_frame_1.png`）。会话 `lazy_compiles=0`。
+- **目视核查（本人用图像工具查看两张原图）**：两张图中活动面板均占满侧栏右侧全部可用宽度，面板徽标（`当前面板 P-L` / `当前面板 P-R`）、地址栏、搜索框、`方向：左 → 右（目标：ratio-work）` / `方向：右 → 左（目标：ratio-work）` 提示条以及「拖放」「复制到右侧/左侧」「移动到右侧/左侧」按钮全部完整清晰、无逐字折行或裁切；非活动面板完全不可见（不再出现 Round-2 约 136 逻辑像素宽的挤压窄条）。切换活动侧后单显内容随之翻转，槽位状态独立。窄窗挤压与收纳缺陷 **Closed**。
+
+### 9.6 N 项与已披露边界最终确认、merge 移交事项
+
+- **N-1..N-5 最终处置汇总**：N-1 代码坐标缺陷已消除（物理坐标注入本身仍未在活跃桌面执行）；N-2 按 `rapid_nav` 收窄命名与逐次落定断言闭环；N-3 为 ACE 同步 `StartJob` 的已声明执行模型边界；N-4 标量 `sel_count` 注入与后端批量探针分工披露一致，VM `keepboth` 全占用计数漏项已补；N-5 首轮与 Round-2 的全部文档不一致项均已闭合（含本轮 `chrome_assign` 与 `win_w_logical` Init 解析声明均与代码/实测一致，`SPEC`/`README`/`DESIGN`/docstring 物理 opt-in 措辞一致；`explorer-layout.md:3` 互链留 merge 归档时处理）。
+- **物理 `SendInput` 待测裁定（非阻断、未计通过）**：本轮物理车道默认 opt-in 关闭且用户正在活跃桌面，符合 ROADMAP「真实前台/系统注入用例仅在不影响用户的空闲时段运行」的要求。本次跳过不计通过，产品物理键鼠端到端验证仍是一项明确的**后续空闲窗口待测项**：由操作员在解锁且空闲会话显式设 `PLAN013_RUN_PHYSICAL_SENDINPUT=1` 运行该用例（锁屏时即使设 1 也会跳过），运行后确认 `phys_click_logical` 固定坐标在当期 DPI/布局下命中目标行与搜索框。宿主非物理车道（`autoui_keyboard` Tab + `autoui_action` VNode press）与产品 handler 守卫测试在本次已全过；锁屏前 `pane_probe.at` 的 `real_ev.json`/`real4_ev.json` 仅作宿主物理能力探针证据，不当产品 `app.at` 实测引用。
+- **其余已声明边界维持第 1、2 轮裁定（不冒称通过、不额外阻断）**：
+  - Linux ARM64 A2R 真窗三选落盘未执行：已由生产纯函数 `conflict_decision`/`keepboth_candidate` 探针直接验证 + `PasteLoop`/`PasteOne` 静态核对覆盖路由与保护逻辑；真窗内联 `fs.copy_recursive`/`fs.rename` 三选落盘与跳过保源哈希仍属环境受限平台缺口，merge 必须在台账如实登记并在具备 Linux A2R 环境处补测，不得写成 A2R 真窗通过。
+  - 500/501 直接 vs 间接精度（标量 `sel_count` 分支测试 + 后端 `fs_transfer_batch` 批量探针 500 全落盘；非 UI 500 条 `sel_paths` 经产品 `StartJob` 全队列端到端）与 N-3 ACE 同步 `StartJob` 提交后干扰窗口窄，均已在 SPEC/README/评审记录中如实披露。
+  - Plan §6 正文仍留有「模拟…A→B→A 乱序回包」旧表述，而实际用例已收窄并改名为 `test_ac01_rapid_nav_and_cross_pane_no_stale_writes`（Plan §6 为冻结文本未改）——merge/报告引用验证范围时按实际 `rapid_nav` 口径写，不宣称并发乱序注入已测。
+  - 窗口手动缩放后按初始 `win_w_logical` 分档和计算 `left_px`（跨 1024 不自动切窄窗档）已在 SPEC 明示，属披露行为。
+  - Vue `fpack` 既有生成阻断（`EXPLORER-010-VUE`）未冒称 Vue 实测通过；拖放/分隔条显式手势适配已披露；PLAN-011..017 七项全部归档后统一一次 Explorer 全功能回归按 ROADMAP 合同未到触发时点。
+- **merge-owned closeout gates（留归 T-07 / merge 负责人，review 不提前完成）**：
+  1. 归档 `docs/plans/013-dual-pane.md` 到 `docs/plans/archive/`，修正归档后 Plan/Review 互链（归档后 Review 链接改为 `../../reviews/plan-013.md` 等正确相对层级），处理 `docs/design/explorer-layout.md:3` 中 `../plans/012-explorer-layout.md` 等旧链接并更新 `docs/ROADMAP.md` C 项链接（AC-07）。
+  2. 核对远端提交与 AutoOS 组合指针（含 rebase 后新提交 SHA，不能引用 pre-rebase 旧 SHA 作交付指针）。
+  3. 在 AutoOS 台账如实登记上述未闭环/边界项：产品物理 `SendInput` 默认 opt-in 待空闲会话补测（当前未测）、锁屏前探针为 `pane_probe.at` 宿主能力证据、Linux ARM64 A2R 真窗三选未测、`rapid_nav` 非并发乱序注入、500/501 直接/间接分工与 N-3 同步执行边界、窗口手动跨 1024 缩放按初始 `win_w_logical` 分档、Vue `fpack` 阻断，以及七项后全套 Explorer 回归。
+
+### 9.7 Round 3 最终结论与建议的 Plan 迁移
+
+- **最终 verdict：`outcome: pass`（review_scope: final）**，绑定 `reviewed_commit = 7df0f69929df8c46096d8f7f296ff5310ff7d038`（修复实现 C5 `a4eef469f185bfff6128a5a87c5e125fef4d7366`）。理由：第 2 轮唯一阻断项 F-02 的三个子问题（`Init` `AUTO_VM_WINDOW` 解析未实现与非默认窗比例失真、窄窗右栏挤压、`chrome_assign` 文档命名失实）均经代码静态与多尺寸真窗收敛帧/目视证据闭合；正式套件在本次评审员自跑下 23 pass + 1 默认 opt-in 跳过（未计通过）、23 个执行例墙钟 `1.372598–7.203977s` 全部 ≤10.000s、全部 24 例 `lazy_compiles=0`、三缓存 `cache_ready` 源绑定有效；AC-01–AC-05 与 SD-01/SD-02 在已如实披露的宿主/平台边界内满足验收合同。T-06（review）可判完成，Plan 可进入 `reviewed`，T-07（merge）仍待 merge 负责人执行。
+- **建议 Plan frontmatter 迁移（由父代理/共享账本负责人应用，评审员未改 Plan）**：
+  - `status: reviewed`
+  - `plan_revision: 2` 不变
+  - `current_step: 6`，`total_steps: 7`：PLAN-013 §8 实际列有 T-01–T-07 共 7 个唯一任务；同仓 `014`/`016`/`012` 均以 §8 唯一 T-任务数作 `total_steps`，PLAN-012 review 通过回执亦写 `status: reviewed · current_step: 4/5`（T-04 review 勾选后计数 +1）。当前文件的 `total_steps: 5` 是 work 只数了 T-01–T-05 work 任务的少计；按 verification-contract「All unique tasks count toward total_steps; current_step counts actually completed tasks」在 T-06 通过后应为已完成 6 / 总数 7（若 merge 账本工具另有保持 `total_steps` 的固定约定，由该工具统一规范化，但绝不应把 `current_step` 停在 5 假装 review 未完成）。
+  - §8 任务清单把 `- [ ] T-06` 改为 `- [x] T-06`，T-07 保持 `- [ ]`。
+  - §9 追加 `stage: review` 的 `outcome: pass` 回执（链接在归档前为 `../reviews/plan-013.md`），Review 文档本身作为独立文档提交落在 `7df0f69` 之后，`reviewed_commit` 固定为 `7df0f69929df8c46096d8f7f296ff5310ff7d038` 不变（与 PLAN-012 做法一致）。

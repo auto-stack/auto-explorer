@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-013
-status: execution_done
+status: reviewed
 feature_name: "双文件面板与跨面板操作"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,8 +10,8 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 5
-total_steps: 5
+current_step: 6
+total_steps: 7
 ---
 
 # PLAN-013 · 双文件面板与跨面板操作
@@ -88,7 +88,7 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 - [x] T-03 · work · T-02 后从 CopySel、CutSel、PasteInto 抽出显式源和目标，在 `src/back/api.at` 核对 impl_copy、impl_move 失败保护（AC-03、04）。
 - [x] T-04 · work · T-03 后接入交换、路径定位与拖放，验证目标不变及取消无写入（AC-05）。
 - [x] T-05 · work · T-04 后新增 `tests/test_dual_pane.py`，执行 §6、记录宿主差异，更新 §5 规范并交付 D、E、F 所需接口（AC-01 至 AC-05）。
-- [ ] T-06 · review · T-05 后冻结候选，独立核对 §6、AC-01 至 AC-05，结论写入 §9（AC-06）。
+- [x] T-06 · review · T-05 后冻结候选，独立核对 §6、AC-01 至 AC-05，结论写入 §9（AC-06）。
 - [ ] T-07 · merge · T-06 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-07）。
 
 ## 9. 复审记录
@@ -127,6 +127,8 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
   - 热缓存定向冒烟（work 实测，`f02-smoke.log`，`lazy=0` 两会话均 0 懒编译）：`1600x900` `win_w_logical=1600`，`left_pct` 30/65 实测左占比 `0.3131`/`0.6530`（左内容栏 `w-[407px]`/`w-[882px]` 精确像素宽）；`800x700` `win_w_logical=800`，活动侧 `l_frame_style=w-full...flex`、非活动侧 `r_frame_style=...hidden`。
   - 正式 `-v` 实测（work 本轮）：`Ran 24 tests in 127.279s` → `OK (skipped=1)`（23 通过 + 1 显式 opt-in 跳过，外层墙钟 128.782s），全部 24 例 `lazy_compiles=0`，23 个执行例含清理墙钟 1.324605s–7.228147s（全部 ≤10.000s，比例几何用例 7.118s）。`--prepare` 最终回执 `prepare_wall_s=938.308`（含跨行尾变更全量重编），`cache_ready`/pure/batch 全 true、收敛零懒编译、`warmed_unique_messages=93`，工具 SHA-256 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`。完整日志 `formal-run-f02e.log`，逐例计时 `test_dual_pane_timings.json`。
   - 移交 Round-3 独立终审：冻结新候选 HEAD（`reviewed_commit` 取最终候选提交 SHA），复验 F-02（非默认窗比例与 `win_w_logical`、窄窗收纳几何与最小宽、内联块一致性/文档符号准确）与全量套件；既有平台/环境/范围边界裁定沿用前两轮复审结论。
+
+- 2026-12-22 · stage: review · PLAN-013 r2 · review_scope: final · outcome: pass（Round 3，第 2 轮 needs_fix 后聚焦复验通过）· status: reviewed · current_step: 6/7 · reviewed_commit `7df0f69929df8c46096d8f7f296ff5310ff7d038`（post-rebase 绑定候选；F-02 修复实现 C5 `a4eef469f185bfff6128a5a87c5e125fef4d7366`；上游基点 `33bdf18`/`origin/main`）· rebase 说明：21:47 外部 `git pull --rebase --autostash` 将此前本地提交重写至 `33bdf18` 之上，`33bdf18..7df0f69` 8 个提交均为 PLAN-013；历史 `reviewed_commit` `9b76bcf`（Round 1 `needs_fix`）与 `9370a8b`（Round 2 `needs_fix`）及旧 C1/C3 为 pre-rebase 历史提交（对象仍在，且重写前后 PLAN-013 代码/测试/规范树内容核对一致），正式绑定统一取 post-rebase `7df0f69` · baseline/哈希：进入、测试前后 HEAD 均为 `7df0f69`、工作树干净；`app.at` SHA-256 `309f12ae7e423b5ad3b63930884fcf0f7bf9be8ce15f99b0dde43ddeef7abef2`，`test_dual_pane.py` `18f74a8d68a89a26b1746eee4b6db36f0fafc923dd5fcf2e921b9a6a590ba6f7`，debug 工具 `3b63eeac…7df4b` 未变；三缓存 `cache_ready` 评审员自测跑前跑后均 true（未重跑 `--prepare`）· 本次评审员亲跑正式套件 `python -B tests/test_dual_pane.py -v`：`Ran 24 tests in 127.838s`、`OK (skipped=1)`（23 pass + 1 默认物理 opt-in 关闭跳过，未计通过），外层墙钟 127.972s；23 个执行例含清理墙钟 1.372598–7.203977s 全部 ≤10.000s，全部 24 例 `lazy_compiles=0` · F-02 closure（收敛帧 SHA 相等后测量，当前 DPI 1.25x 按 PNG 实尺寸换算，三会话 lazy=0）：`Init` 实解析 `AUTO_VM_WINDOW`（`win_w_logical` 启动实测等于 1600/1200/800），49 个内联样式块全文本一致（distinct=1，含 Init）；1600×900 下 30/50/65 样式精确为 `w-[407px]`/`w-[679px]`/`w-[882px]`，收敛 `lw/(lw+rw)`=0.3127/0.5074/0.6529（纯内容列占比 0.2978/0.4968/0.6454）且 SHA 互异；1200×800 回归占比 0.3020/0.4992/0.6463；窄窗 800×700 活动侧连续面板段宽 789 物理 px（约 631 逻辑 px）直达右缘、非活动侧完全隐藏，经目视核查按钮/提示条完整且切活动侧单显翻转；`chrome_assign` 文档残留清零、窄窗与 opt-in 文档与代码一致 · 边界如实保留：物理 `SendInput` 默认 opt-in 关闭且本轮用户桌面活跃（DPI 125%），按 ROADMAP 空闲规则留待操作员在解锁空闲会话设 `PLAN013_RUN_PHYSICAL_SENDINPUT=1` 补测（本轮跳过未计通过）；锁屏前探针仅为 `pane_probe.at` 宿主能力证据；Linux ARM64 A2R 真窗三选未测只计纯函数与静态代码核对；Plan §6 旧 ABA 措辞按实际 `rapid_nav` 口径理解；500/501 直接/间接精度、N-3 同步执行边界、窗口跨 1024 手动缩放按初始 `win_w_logical` 分档、Vue `fpack` 阻断、手势适配与七项后全套 Explorer 回归均如实披露 · next: merge（T-07 / AC-07），归档并修正链接、核对远端与 AutoOS 组合指针（用 post-rebase SHA）并在 AutoOS 台账登记上述未测/边界项 · 正式 Review：[plan-013.md](../reviews/plan-013.md)（评审员本文档作为独立文档提交于 `7df0f69` 之后，`reviewed_commit` 不变）。
 
 ## 10. 待澄清事项
 
