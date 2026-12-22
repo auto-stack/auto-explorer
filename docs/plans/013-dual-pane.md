@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-013
-status: execution_done
+status: executing
 feature_name: "双文件面板与跨面板操作"
 author: [Codex]
 created_at: 2026-12-22
@@ -112,6 +112,14 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
   - 顺手闭环 N-1（物理 SendInput 备用例坐标改为 Win32 `GetDpiForWindow`/`ClientToScreen` 逻辑坐标，不再依赖包面为空的 `@rect`；锁屏下仍显式跳过）、N-2（改名 `test_ac01_rapid_nav_and_cross_pane_no_stale_writes` 并逐次等导航落定；宿主 fixture `InFlight` 在途合并边界如实记录，不再宣称模拟并发乱序回包）、N-4 附带边缘（VM `keepboth` 2..100 全占用分支补计 `paste_failed` 与 `fail:` 项，VM-only）、N-5 全部文档精度项（`CopyToOtherPane` 名称、分块标题、`DeleteSel` 守卫措辞、测试 docstring 注入披露、README Esc 模态措辞；`93` handler 计数与新回执一致；`explorer-layout.md` 互链按复审安排留 merge 处理）。
   - 复测证据（work 本轮实测）：`--prepare` 最终收敛回执 `prepare_wall_s=612.435`，`cache_ready`/pure/batch 全 true，三探针零懒编译，`warmed_unique_messages=93`，工具 SHA-256 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`。正式 `python -B tests/test_dual_pane.py -v` 结果 `Ran 24 tests in 115.345s` → `OK (skipped=1)`（外层墙钟 116.875s）：23 例通过、1 例锁屏物理 SendInput 显式跳过（未计通过），全部 24 例 `lazy_compiles=0`，23 个执行例总墙钟范围 1.430738s–7.801342s（含 setup/子进程/断言/清理，均 ≤10.000s）。日志 `D:/autostack/plan-artifacts/plan-013/formal-run-r1fix4.log`，逐例计时 `test_dual_pane_timings.json`。
   - 移交 Round-2 独立复审：冻结新候选 HEAD，核对 F-01 收敛像素宽关闭判据、N-1..N-5 处理结果与全量 `-v` 套件；已声明边界（锁屏物理 SendInput 待测、Linux A2R 三选真窗未测 vs 生产纯函数覆盖、Vue `fpack` 阻断、手势适配、七项后全套回归）维持 §9 原记录。
+
+- 2026-12-22 · stage: review · PLAN-013 r2 · outcome: needs_fix（Round 2，第 1 轮 needs_fix 后聚焦复验）· reviewed_commit `9370a8bc4ac62b398d999fad4d4eb995b25a762d`（修复实现 C3 `34338617997ce0410c2431370193e406418e77c5`；基线 `f01a2310`、起点 `c99c246`；`3433861..9370a8b` 仅改 Plan 文档，工作树复核干净）· 实测正式套件 `python -B tests/test_dual_pane.py -v`：`Ran 24 tests in 116.806s`、`OK (skipped=1)`（23 pass + 1 锁屏物理 `SendInput` 跳过未计通过），外层墙钟 116.997s，23 个执行例含清理墙钟 1.365126–7.558729s 全部 ≤10s，全部 24 例 `lazy_compiles=0`；三缓存 `cache_ready` 本次复测全 true，`SplitMove` 体外预热 `CACHE-HIT` 证据核实 · affected: AC-01 / SD-01（首轮 F-01 在 1200×800 测试窗已闭环：30/50/65 收敛帧 `lw/rw`=618/1428、1022/1024、1322/724，SHA 互异，单栏正控 2046px；新阻断 F-02：`win_w_logical` 声明恒 1200、全文 0 赋值、`AUTO_VM_WINDOW` 0 引用，未实现 SPEC:163 所述 `Init` 解析——1600×900 下 65% 收敛占比仅 0.4891、30% 仅 0.2372；窄窗 800×700 去掉 `hidden md:flex` 后右栏被挤压至约 136 逻辑像素；`chrome_assign` 符号在 `app.at` 0 处而实际为 48 份同构内联块）· N-1 代码坐标缺陷已闭（物理坐标命中仍待解锁实测）、N-2 收窄为 `rapid_nav` 闭环（Plan §6 旧 ABA 措辞 merge 核对）、N-3 同步执行边界保留、N-4 `keepboth` 全占用计数已补且披露一致、N-5 首轮文档项已闭而 C3 新文档失实并入 F-02 · ACE 其余 AC 与已披露边界裁定维持：物理 SendInput 按 ROADMAP 锁屏待测、锁屏前 `pane_probe.at` 仅作宿主能力探针、A2R 真窗三选未测只计纯函数覆盖并留 merge 台账、500/501 直接/间接精度、Vue `fpack` 阻断与七项后全套回归均不冒称通过 · next: work 在预算内做第 2 次有界修复 F-02（落实 `win_w_logical` 初始化、修复窄窗收纳/最小宽对齐 SPEC、校准 `chrome_assign` 命名/抽象并在不破 10s 门前提下补非默认窗宽断言）后冻结新候选，交独立复审复跑收敛几何与全量套件 · 详见 [plan-013 终审](../reviews/plan-013.md)。
+
+- 2026-12-22 · stage: work · PLAN-013 r2 · outcome: root_cause_diagnosis（连续两次 final review `needs_fix` 后、第 2 次修复前的强制原因诊断）
+  - 为什么 F-01 首轮修复会漏掉 `Init` 初始化：生成器 `gen_v3.py` 在 `on_blocks` 字符串列表渲染（约第 1411–1424 行）之后才写 `bodies["Init"]`（约第 1547 行），而后续 `app` 组装只拼接先前生成的 `on_blocks` 列表——因此写进 `bodies["Init"]` 的 `win_w_parse` 成为从未进入 `app.at` 的死赋值；work 提交前只 grep 了模型声明与部分样式字符串，未断言 `app.at` 中 `AUTO_VM_WINDOW` 与 `.win_w_logical =` 赋值真实存在，独立复审静态计数（`AUTO_VM_WINDOW` 0 次、赋值 0 次）才暴露。修复动作：把 `Init` 补丁移到 `on_blocks` 循环之前并删除渲染后死块，提交前在 `app.at` 上断言 `AUTO_VM_WINDOW` 计数 ≥1、`.win_w_logical =` 赋值数 ≥2 且全部内联样式块文本一致（distinct=1）。
+  - 为什么出现窄窗挤压：首轮为规避 `hidden` 覆盖 `w-[Npx]` 宽度类，一刀切去掉所有 `hidden md:flex`，把「宽屏双栏比例像素宽」错误地套用到窄窗，未按窗宽分档。实测隔离探针证明：窄窗下活动侧 `w-full` + 非活动侧 `hidden`（不带像素宽冲突）可让活动侧稳定占满除分隔条外全部宽度，且左右互换均成立。修复动作：按 `win_w_logical < 1024`（对齐 Tailwind `lg` 断点与侧栏 `lg:w-44` 起点）分档——窄窗单活动侧（活动侧 `w-full flex`、非活动侧 `hidden`），宽屏才走 `w-[left_px px]` + `w-full` 并列；`sb_w` 只在宽屏分支使用且按 `lg`/`xl` 精确取 176/224。
+  - 为什么文档出现符号/行为失实：把生成器 Python 模板函数名 `chrome_assign` 当成 `.at` 内具名函数写进 SPEC/DESIGN，又在未落盘 `Init` 代码前先行写入文档承诺。修复纪律：本轮文档一律对照已生成 `app.at` 的实际内容核对后定稿（描述为「各 handler 尾部与 `Init` 的同构内联样式块（生成器模板统一展开）」，不写不存在的 `.at` 函数符号；宽屏/窄屏行为按实测几何写准）。
+  - 测试 10s 门保护：比例几何用例不追加第二个会话，改为直接用非默认窗宽 `1400x900` 单会话同时验证 `win_w_logical == 1400` 标量解析与三档收敛/稳定截图比例几何；窄屏收纳用两次标量 `win_w_logical` fixture + 样式断言低成本覆盖（约 +0.4s），并预留 >2s 预算余量。
 
 ## 10. 待澄清事项
 
