@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 1
+current_step: 3
 total_steps: 5
 ---
 
@@ -72,15 +72,27 @@ AutoUI 语义主题、现有图标和 AutoLang 视图。浅色与深色均沿用
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
 - [x] T-01 · work · 无前置。梳理 `src/front/app.at` 顶栏、侧栏和底栏，在新建设计文档中交付布局与状态稿（AC-01）。
-- [ ] T-02 · work · T-01 后用现有主题调整单面板和公用控件，保留 `ToggleDownloads`、`ToggleSidebar` 和预览入口（AC-02）。
-- [ ] T-03 · work · T-02 后验证实窗、空态、焦点与主题，记录尺寸矩阵，按 §5 更新规范（AC-01 至 AC-03）。
+- [x] T-02 · work · T-01 后用现有主题调整单面板和公用控件，保留 `ToggleDownloads`、`ToggleSidebar` 和预览入口（AC-02）。
+- [x] T-03 · work · T-02 后验证实窗、空态、焦点与主题，记录尺寸矩阵，按 §5 更新规范（AC-01 至 AC-03）。
 - [ ] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
 - [ ] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
 
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-012 r1 · outcome: pass · next: 待启动 work，先做布局稿。仅完成计划编写，尚无实施或验收结论。
-- 2026-12-22 · stage: work · PLAN-012 r1 · status: executing · current_step: 1/5 · 基线 `cf8fc0d`。因 PLAN-011 正在同一主检出 `D:/autostack/auto-explorer` 并行测量未改动的 `src/front/app.at` 基线（§4 允许 A/B 并行，组合规约要求单写入者），经等价局部调整在独立 clone `D:/autostack/auto-explorer-p012`（分支 `plan-012-dev`，base `cf8fc0d`）实施代码与文档，计划状态通过主检出 `git commit --only` 单文件同步，落地阶段合并回 `main`。scratch 为独立目录 `D:/autostack/plan-artifacts/explorer-plan-012`（避开 `plan-012/` 下既有 Reader 材料）。T-01 完成：设计稿 `docs/design/explorer-layout.md`（commit `aa9e293`），含三种布局尺寸图、双主题语义 token 状态表、窄窗收纳表、PLAN-013 焦点/方向合同与键位冲突裁定。T-02 进行中。
+- 2026-12-22 · stage: work · PLAN-012 r1 · status: executing · current_step: 1/5 · 基线 `cf8fc0d`。因 PLAN-011 正在同一主检出 `D:/autostack/auto-explorer` 并行测量未改动的 `src/front/app.at` 基线（§4 允许 A/B 并行，组合规约要求单写入者），经等价局部调整在独立 clone `D:/autostack/auto-explorer-p012`（分支 `plan-012-dev`，base `cf8fc0d`）实施代码与文档，计划状态通过主检出 `git commit --only` 单文件同步，落地阶段合并回 `main`。scratch 为独立目录 `D:/autostack/plan-artifacts/explorer-plan-012`（避开 `plan-012/` 下既有 Reader 材料，已登记 `policy.json` 条目 `explorer-plan-012`）。T-01 完成：设计稿 `docs/design/explorer-layout.md`（commit `aa9e293`），含三种布局尺寸图、双主题语义 token 状态表、窄窗收纳表、PLAN-013 焦点/方向合同与键位冲突裁定。
+- 2026-12-22 · stage: work · PLAN-012 r1 · outcome: pass · status: execution_done · current_step: 3/5 · worktree: 独立 clone `D:/autostack/auto-explorer-p012`，branch `plan-012-dev`，base `cf8fc0d`，work 候选 HEAD `c5408bb`（T-02 实现 `6d7526e`、T-03 测试与规范 `c5408bb`，前序设计 `aa9e293`）。`src/front/app.at` SHA-256 `4db1efd2e92cfb337d8545b137efc9f3524aa5c4c8aba093505fec64f865ef30`；debug `auto-ui-tool.exe` SHA-256 `13E77F3A210671B408CA428909FBA1F975E190958431BD04FD726EAAF7BDACC6`（auto-ui `9263a5d`、auto-lang `6766cd8`、Windows x64 Python 3.14）。T-01..T-03 完成，对应 AC-01..AC-03 与 SD-01（SPEC §1.5、§2）/SD-02（SPEC §3）；`ToggleDownloads`、`ToggleSidebar`、预览入口消息均保留。next: review（AC-04、AC-05 留 T-04/T-05）。
+  - 测试实际运行表（Windows x64，debug 工具，私有 `AUTO_AV_CACHE_DIR`；全部在测试体外显式 `--prepare`，用例体内零 Cargo/编译；机器占用已查，运行前 CPU 约 25–29%、无 cargo/rustc/link 构建）：
+    | 范围 | 结果与计数 | 准备(s) | 发现 | 测试(s) | 清理 | 总墙钟(s) |
+    |---|---|---|---|---|---|---|
+    | `test_explorer_layout.py`（新增 8 例） | 8/8 通过，0 跳过，均 ≤10s | 80.092（内层 79.866，一次零补漏） | 含于测试内未拆 | 35.216（unittest 报） | 含于用例内 | 35.458 |
+    | `test_quick_filters.py` 第 1 跑（新缓存 `cache-qf2`） | 2/3（1 失败保留） | 62.233（`--prepare` rc=0） | 未拆 | 16.511 | 未拆 | 16.729 |
+    | `test_quick_filters.py` 第 2 跑（同源码同条件复跑） | 3/3 通过 | 复用第 1 跑准备 | 未拆 | 16.807 | 未拆 | 17.011 |
+    | 实窗矩阵 `matrix_v3`（14 个尺寸/主题/缩放等效/状态场景，最终源码） | 14/14 断言通过，rc=0、errors=[] | 复用已预热缓存 | — | — | — | 50.356（单场景 2.39–6.41s） |
+  - 新增用例逐例计时（含 setup、子进程与清理；门 ≤10.000s）：`test_controls_execute_core_flows` 4.703s（PASS，搜索/Aa/预览/行选中/清筛选/更多收藏/隐藏开关/下载开合真实按钮输入）、`test_empty_nomatch_loading_and_reset_button` 4.104s（PASS，loading Tick 日志+空目录+无匹配+清除筛选钮）、`test_error_retry_and_back_buttons` 3.802s（PASS，失败保留 current_path、Retry/ErrorBack 真钮点击恢复）、`test_light_theme_real_window_selection` 2.845s（PASS，浅色像素 >230、选中与文本预览不变）、`test_more_strip_visible_and_closes_back_to_button` 5.256s（PASS，扩展条可见与收起钮归还焦点）、`test_narrow_800_controls_present_and_working` 3.029s（PASS，800×600 侧栏+预览同开暗色像素与入口齐全）、`test_overlay_close_restores_focus_model` 5.212s（PASS，新建模态取消/地址取消/扩展条/右键复制焦点归属）、`test_real_keyboard_esc_closes_overlays` 6.265s（PASS，Win32 `SendInput` 两次真实 Esc 各关闭一层并归还焦点，`dispatch_log` 恰好 2 条 `ClearSelFilter`）。早期探索脚本不计入正式用例；修复过程中曾出现超时失败均已在暂存区与后续迭代覆盖，上述为最终源码正式结果。
+  - `test_quick_filters` 失败说明与基线对照（不改正式测试条件/断言）：失败均为 `test_selection_over_window` 在固定 `hold_ms=8100` 报 `script_settled=false`，`errors=[]`、5 个目标 handler 全部 `Ok` 执行。未改动基线 `app.at` 在同工具/同条件下正式套件 4 跑 1 过 3 败（同样 3 败均为该用例 `script_settled=false`），单步 A/B 对照两边 `InvertSel` 均在 ~5.1–5.6s 结算但最终 `script_settled` 间歇不收敛。诊断回放（显式放宽 `hold_ms=16000`，非正式通过声明）逐项通过原测试全部 5 组断言（`view_total/render_cap=123/120`、`sel=123/246`、`0`、`1`、`122/244`）。判定为基线同现的宿主测试 `script_settled` 收敛抖动，首败与 3/3 复跑证据均保留在 `D:/autostack/plan-artifacts/explorer-plan-012/final-test-logs/` 供复审独立核查。
+  - 设计与视觉修正记录：T-03 实窗截图发现并修正两处纯模型断言漏掉的视觉缺陷——(1) 顶栏「更多」原用 `popover` 时逻辑 `more_open=True` 但实窗内容不可见、触发钮文字不绘，改为流式「更多」工具扩展条（5 个文字项+「收起」，不悬浮遮挡，实窗截图目视核对 1024/800 全可见）；(2) 面包屑 `whitespace-nowrap` 在 683 逻辑宽横向溢出胶囊，改为 `max-w-[6rem] md:max-w-[7rem] xl:max-w-[10rem] truncate` 后 683/534 深路径截图无溢出。另修 `RefreshView` 尾部漏调 `SyncListPhase` 导致 `list_phase` 滞后一拍的问题。
+  - 主题、Vue 与平台边界（如实单列，未标通过项绝不声称通过）：①浅色/深色均沿用宿主语义 token（未改 vendor），真窗以 `AUTO_UI_THEME=light/dark` 启动轨核验双主题完整界面与选择/筛选/预览正常；独立 `--internal-vm-exec-ace` 车道无运行时宿主 `SetTheme` 推送脚本入口，应用内 handler 翻转 `dark_mode` 不重染原生 token，故未交付自换肤按钮；早期探针实测 `dark_mode` 模型翻转时 `selected_name`/`sel_count`/`preview_f_name` 保持不变，宿主运行时 `SetTheme` 瞬间的选择保持需在带 `NativeThemeCarrier` 的 AutoOS 宿主联验（详见设计稿 §7.2）。②Vue `auto-ui-tool gen-vue .` 候选 `rc=1`（18.79s）与基线 `rc=1`（13.90s）同报已知 `source.module-missing: module fpack::fp_download_list: unknown module back.api`（DEBTS `EXPLORER-010-VUE`），Vue 生成与运行态单列阻断。③Linux A2R 实窗未执行（`spark-arm64-dev` ARM64 交叉包显式构建车道，本计划 AC 未列 A2R 硬门，参照 PLAN-010 边界如实记录）；`tests/ace_acceptance.py` 未作为本计划通过门运行。④真实键盘 `SendInput` Esc 已覆盖菜单关闭与路径编辑取消；字号放大以逻辑等效窄宽（960/683/534）加固定行高/防溢出约束核验，未改系统全局 DPI。
 
 ## 10. 待澄清事项
 
