@@ -18,8 +18,9 @@ Every case asserts:
     proving all transitions were prepared on the source-bound cache beforehand.
 Two real-window cases are separated: host input lane (`autoui_keyboard` real
 key_bindings Tab + `autoui_action` VNode press) and physical Win32 SendInput lane;
-the physical SendInput case explicitly skips (recorded as skipped, not passed)
-when the Windows session is locked by LockApp/LogonUI.
+the physical SendInput case is opt-in via PLAN013_RUN_PHYSICAL_SENDINPUT=1 for an
+unlocked idle user session (per ROADMAP idle-window rule) and otherwise skips
+explicitly (recorded as skipped, not passed).
 """
 
 from __future__ import annotations
@@ -578,13 +579,13 @@ def prepare_caches():
         lazy, logt = run_pass(f"warm-main-{attempt}")
         print(f"pass {attempt} lazy_compiles={lazy}", flush=True)
         (ART_DIR / f"warm-pass-{attempt}-log.txt").write_text(logt, encoding="utf-8")
-        if lazy == 0:
+        if lazy == 0 and "cache save warning" not in logt:
             converged = True
             break
     if not cache_ready(APP_ENTRY, CACHE_DIR):
         raise RuntimeError("main cache manifest not source-bound after warm passes")
     if not converged:
-        raise RuntimeError("lazy compiles still occurring after 8 warm passes (cache persistence incomplete)")
+        raise RuntimeError("lazy compiles still occurring or cache save warnings after 8 warm passes (check namespace budget)")
 
     # Pure probe warm + verify zero lazy compiles via MCP state
     proot = ART_DIR / "formal-probe-root"
@@ -655,14 +656,14 @@ def prepare_caches():
 class DualPaneBase(unittest.TestCase):
     def setUp(self):
         self._t0 = time.perf_counter()
+        self._sessions = []
+        self._self_skipped = None
         self.addCleanup(self._budget_gate)
         self.assertTrue(cache_ready(APP_ENTRY, CACHE_DIR),
                         "ACE cache not source-bound; run python -B tests/test_dual_pane.py --prepare first")
         WORK_BASE.mkdir(parents=True, exist_ok=True)
         self.tmp = Path(tempfile.mkdtemp(prefix="dp-", dir=str(WORK_BASE)))
         self.addCleanup(self._cleanup_tmp)
-        self._sessions = []
-        self._self_skipped = None
         self.addCleanup(self._close_all_sessions)
 
     def skipTest(self, reason):
@@ -792,6 +793,20 @@ class StateFocusTests(DualPaneBase):
         hc = mc.state(["l_can_back", "r_can_back"])
         self.assertTrue(hc["r_can_back"])
 
+        # Cheap narrow (<1024) single-active-side inline style assertions (no extra session):
+        mc.fixture_state({"win_w_logical": 800}, event="FocusPaneLeft")
+        mc.wait_state({"active_side": "L", "win_w_logical": 800}, timeout=2)
+        sn_l = mc.state(["l_frame_style", "r_frame_style"])
+        self.assertIn("w-full", sn_l["l_frame_style"])
+        self.assertNotIn("hidden", sn_l["l_frame_style"])
+        self.assertIn("hidden", sn_l["r_frame_style"])
+        mc.fixture_state({"win_w_logical": 800}, event="FocusPaneRight")
+        mc.wait_state({"active_side": "R"}, timeout=2)
+        sn_r = mc.state(["l_frame_style", "r_frame_style"])
+        self.assertIn("hidden", sn_r["l_frame_style"])
+        self.assertIn("w-full", sn_r["r_frame_style"])
+        self.assertNotIn("hidden", sn_r["r_frame_style"])
+
         self.assertEqual(mc.state(["left_pct"])["left_pct"], 50)
         mc.msg("SplitToggle")
         mc.wait_state({"split_dragging": True}, timeout=2)
@@ -805,10 +820,10 @@ class StateFocusTests(DualPaneBase):
         L, R = self.tmp / "RatioL", self.tmp / "RatioR"
         L.mkdir(); R.mkdir()
 
-        # Protocol: set left_pct via fixture then run real FocusPaneLeft handler whose tail chrome_assign
-        # computes l_frame_style pixel width from left_pct (w-[Npx]) and r_frame_style w-full; verify converged
-        # screenshot outer panel geometry. SplitMove(float,float) uses pure split_ratio_pct (pure probe) + mousemove.
-        mc = self.make_session(L, window="1200x800")
+        # Non-default window width 1400 verifies real Init AUTO_VM_WINDOW parsing of win_w_logical (not hardcoded 1200).
+        # Protocol: fixture left_pct then real FocusPaneLeft handler tail inline style block computes w-[left_px px].
+        mc = self.make_session(L, window="1400x900")
+        self.assertEqual(mc.state(["win_w_logical"])["win_w_logical"], 1400)
         mc.msg("ToggleDualPane")
         mc.wait_state({"dual_on": True}, timeout=3)
         mc.msg("FocusPaneLeft")
@@ -872,6 +887,7 @@ class StateFocusTests(DualPaneBase):
         for pct, (lw, rw) in widths.items():
             approx = lw / max(1, lw + rw)
             self.assertAlmostEqual(approx, pct / 100.0, delta=0.06)
+
         self.assert_body_lt_10s()
 
     def test_ac01_collapse_reopen_scene_identity_and_scroll_anchor(self):
@@ -1754,6 +1770,8 @@ class RealWindowInputTests(DualPaneBase):
     def test_ac01_ac02_real_tab_click_sendinput_physical(self):
         if os.name != "nt":
             self.skipTest("Win32 SendInput lane only on Windows")
+        if os.environ.get("PLAN013_RUN_PHYSICAL_SENDINPUT") != "1":
+            self.skipTest("physical Win32 SendInput opt-in lane disabled by default (set PLAN013_RUN_PHYSICAL_SENDINPUT=1 in an unlocked idle session); not counted as pass")
         if lock_screen_active():
             self.skipTest("Windows session locked (LockApp/LogonUI owns foreground); physical Win32 SendInput lane not executed")
         L, R = self.tmp / "RealL", self.tmp / "RealR"

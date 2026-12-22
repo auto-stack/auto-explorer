@@ -2773,6 +2773,20 @@ widget App {
 
     on {
         .Init -> {
+            let ws_cfg str = Env.get("AUTO_VM_WINDOW")
+            if ws_cfg.contains("x") {
+                try {
+                    let parts_ws = ws_cfg.split("x")
+                    if parts_ws.len() >= 2 {
+                        let wv int = parts_ws[0].to_int()
+                        if wv >= 400 && wv <= 8000 {
+                            .win_w_logical = wv
+                        }
+                    }
+                } catch {
+                    .win_w_logical = 1200
+                }
+            }
             // ---- 轨别识别（PLAN-680 Q1：VM 轨 "vm" / vue 轨 "vue"）----
             .is_vm = Env.track()
 
@@ -2844,6 +2858,89 @@ widget App {
             }
             .RefreshFavView()
         
+            if .active_side == "L" {
+                .active_pane_id = .l_panel_id
+                .active_show_hidden = .l_show_hidden
+                .active_current_path = .l_current_path
+                .active_filter_rows = .l_filter_rows
+                .active_filter_kind = .l_filter_kind
+                .active_item_count_str = .l_item_count_str
+                .active_render_label = .l_render_label
+                .active_total_size_str = .l_total_size_str
+                .active_sel_label = .l_sel_label
+                .active_selected_info = .l_selected_info
+                .active_has_items = .l_has_items
+                .l_badge_text = "当前面板"
+                .r_badge_text = "面板 R"
+            } else {
+                .active_pane_id = .r_panel_id
+                .active_show_hidden = .r_show_hidden
+                .active_current_path = .r_current_path
+                .active_filter_rows = .r_filter_rows
+                .active_filter_kind = .r_filter_kind
+                .active_item_count_str = .r_item_count_str
+                .active_render_label = .r_render_label
+                .active_total_size_str = .r_total_size_str
+                .active_sel_label = .r_sel_label
+                .active_selected_info = .r_selected_info
+                .active_has_items = .r_has_items
+                .l_badge_text = "面板 L"
+                .r_badge_text = "当前面板"
+            }
+            .l_copy_label = "复制到右侧（" + dir_disp_name(.r_current_path) + "）"
+            .l_move_label = "移动到右侧（" + dir_disp_name(.r_current_path) + "）"
+            .r_copy_label = "复制到左侧（" + dir_disp_name(.l_current_path) + "）"
+            .r_move_label = "移动到左侧（" + dir_disp_name(.l_current_path) + "）"
+            .l_xfer_hint = "方向：左 → 右（目标：" + dir_disp_name(.r_current_path) + "）"
+            .r_xfer_hint = "方向：右 → 左（目标：" + dir_disp_name(.l_current_path) + "）"
+            .l_status_line = .l_item_count_str + " · 选 " + .l_sel_count.str() + " 项"
+            .r_status_line = .r_item_count_str + " · 选 " + .r_sel_count.str() + " 项"
+            var r_pct int = 100 - .left_pct
+            var l_bdr str = "border-t border-border"
+            var r_bdr str = "border-t border-border"
+            if .active_side == "L" { l_bdr = "border-t-2 border-primary" } else { r_bdr = "border-t-2 border-primary" }
+            var l_vis str = "flex"
+            var r_vis str = "flex"
+            if .dual_on {
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
+                    } else {
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
+                    }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
+                }
+            } else {
+                .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                .r_frame_style = .l_frame_style
+            }
+            var dw str = "复制"
+            if .drag_op == "move" { dw = "移动" }
+            .drag_op_label = dw
+            .l_drop_label = "点击此处" + dw + "到左侧面板（目标：" + dir_disp_name(.l_current_path) + "）"
+            .r_drop_label = "点击此处" + dw + "到右侧面板（目标：" + dir_disp_name(.r_current_path) + "）"
         }
 
         .Tick -> {
@@ -3551,28 +3648,36 @@ widget App {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -4045,28 +4150,36 @@ widget App {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -4641,28 +4754,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -5054,28 +5175,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -9287,28 +9416,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -9732,28 +9869,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -10037,28 +10182,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -10339,28 +10492,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -10644,28 +10805,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -10949,28 +11118,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -11257,28 +11434,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -11559,28 +11744,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -11866,28 +12059,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -12168,28 +12369,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -12616,28 +12825,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -13514,28 +13731,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -13614,28 +13839,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -13719,28 +13952,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -13799,28 +14040,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -13883,28 +14132,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -14316,28 +14573,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -14696,28 +14961,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -15076,28 +15349,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -15456,28 +15737,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -15836,28 +16125,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -16216,28 +16513,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -16596,28 +16901,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -16976,28 +17289,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -17356,28 +17677,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -17736,28 +18065,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -18116,28 +18453,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -18496,28 +18841,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -18876,28 +19229,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -19256,28 +19617,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -19636,28 +20005,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -20016,28 +20393,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -20396,28 +20781,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -20776,28 +21169,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -21156,28 +21557,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -21536,28 +21945,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -21916,28 +22333,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -22296,28 +22721,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -22681,28 +23114,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -23112,28 +23553,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -23543,28 +23992,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -23645,28 +24102,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -24024,28 +24489,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style
@@ -24100,28 +24573,36 @@ if !res.ok {
             var l_vis str = "flex"
             var r_vis str = "flex"
             if .dual_on {
-                var sb_w int = 144
-                if .win_w_logical >= 1280 {
-                    sb_w = 224
-                } else {
-                    if .win_w_logical >= 1024 {
-                        sb_w = 176
+                if .win_w_logical < 1024 {
+                    if .active_side == "L" {
+                        .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + r_bdr
                     } else {
-                        if .win_w_logical >= 768 {
-                            sb_w = 160
-                        }
+                        .l_frame_style = "w-full min-w-0 bg-background hidden flex-col min-h-0 overflow-y-auto " + l_bdr
+                        .r_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + r_bdr
                     }
+                } else {
+                    var sb_w int = 176
+                    var side_w int = 0
+                    var avail_w int = 0
+                    var left_px int = 0
+                    if .win_w_logical >= 1280 {
+                        sb_w = 224
+                    }
+                    if .sidebar_open {
+                        side_w = sb_w + 2
+                    }
+                    avail_w = .win_w_logical - side_w - 16
+                    if avail_w < 400 {
+                        avail_w = 400
+                    }
+                    left_px = (avail_w * .left_pct) / 100
+                    if left_px < 120 {
+                        left_px = 120
+                    }
+                    .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
+                    .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
                 }
-                var side_w int = 0
-                if .sidebar_open {
-                    side_w = sb_w + 2
-                }
-                var avail_w int = .win_w_logical - side_w - 16
-                if avail_w < 400 { avail_w = 400 }
-                var left_px int = (avail_w * .left_pct) / 100
-                if left_px < 120 { left_px = 120 }
-                .l_frame_style = "w-[" + left_px.str() + "px] min-w-0 bg-background " + l_vis + " flex-col min-h-0 overflow-y-auto " + l_bdr
-                .r_frame_style = "w-full min-w-0 bg-background " + r_vis + " flex-col min-h-0 overflow-y-auto " + r_bdr
             } else {
                 .l_frame_style = "w-full min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto " + l_bdr
                 .r_frame_style = .l_frame_style

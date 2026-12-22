@@ -159,12 +159,18 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 - **分隔条比例宽度机制**：比例事实源 `left_pct`（30–70 整数）经纯函数
   `fs_util.split_ratio_pct(x)` 由 `SplitMove(x float, y float)` 映射。包面实测 `w-[N%]`
   与 `flex-[N]` 在本双栏 `mouse-area`/`row` 容器中不改变左右渲染宽，而像素类 `w-[Npx]`
-  精确生效；因此 `chrome_assign` 在双栏开启时统一计算
-  `avail_w = win_w_logical - sidebar_w - 16`（`win_w_logical` 在 `Init` 从 `AUTO_VM_WINDOW`
-  解析初始窗口逻辑宽，缺省回退 1200；`sidebar_w` 按响应式档扣减，`sidebar_open` 为假时扣 0），
-  左栏 `l_frame_style` 用 `w-[<left_px>px] ...`（`left_px = avail_w * left_pct / 100`），
-  右栏 `r_frame_style` 用 `w-full ...`（Fill 剩余宽度），单栏收起仍为左栏 `w-full`。
-  窗口后续手动缩放时右栏自适应填充剩余空间，比例测试针对 `AUTO_VM_WINDOW` 固定窗口尺寸验证。
+  精确生效；各 handler 尾部与 `Init` 的同构内联样式块（生成器模板统一展开为纯赋值，
+  `.at` 内无同名函数符号）在双栏开启时按初始逻辑窗宽 `win_w_logical` 分档：
+  - `win_w_logical` 在 `Init`（于 `on_blocks` 渲染前写入 handler 体）从 `Env.get("AUTO_VM_WINDOW")`
+    截取 `x` 前整数 `to_int()` 解析（`400..8000` 有效，异常回退 1200），窄屏模式阈值 `1024`。
+  - 宽屏并列（`win_w_logical >= 1024`）：两槽均纯 `flex`（避免 `hidden` 类覆盖像素宽），
+    `sb_w` 按 `lg`/`xl` 断点取 176/224（`sidebar_open` 为假扣 0），`side_w = sb_w + 2`，
+    `avail_w = max(400, win_w_logical - side_w - 16)`，`left_px = avail_w * left_pct / 100`，
+    左栏 `l_frame_style` 用 `w-[<left_px>px] ...`、右栏 `r_frame_style` 用 `w-full ...`（Fill 剩余宽度）。
+  - 窄窗收纳（`win_w_logical < 1024`）：只显示当前活动侧——活动侧 `w-full ... flex`，非活动侧
+    `... hidden`（实测非活动侧 `hidden` 收起、活动侧 `w-full` 独占除分隔条外全部宽度，切换活动侧即翻转单显侧）。
+  单栏收起仍为左栏 `w-full`。窗口后续手动缩放时按初始 `win_w_logical` 分档与计算像素宽，
+  宽屏下右栏以 `w-full` 自适应填充剩余空间；比例测试针对 `AUTO_VM_WINDOW` 固定窗口尺寸验证。
 - **滚动锚点宿主边界**：每侧文件区使用各自独立的溢出滚动容器（不同树位置，原生
   滚动偏移在挂载期间随槽位视图独立保持）；ACE checked 包面 `scroll` 不绑定
   `controller` 与 `onscroll`（探针：`onscroll` 未入 `package_actions`，`scroll_to`
@@ -181,9 +187,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   按钮 `ReloadCurrent`（不绑 F5）。上述五个面板快捷键 handler 统一带
   `input_focused`、`addr_editing` 与模态/更多菜单/右键菜单守卫；`input` 搜索框
   `onfocus` 绑 `PaneSearchFocus(side)` 先切到该侧再置 `input_focused=true`，
-  `onblur` 绑 `InputBlur` 复位。双栏开启时两侧槽位容器均用纯 `flex` 并列（避免
-  `hidden` 类覆盖像素宽度类），槽位状态各自独立保留；窄屏下右栏以 `w-full` 自适应
-  吸收剩余宽度。
+  `onblur` 绑 `InputBlur` 复位。双栏槽位状态各自独立保留；宽屏（`win_w_logical >= 1024`）
+  两侧以纯 `flex` 并列按 `left_pct` 调比例，窄窗（`win_w_logical < 1024`）收纳为当前活动侧
+  `w-full` 单显、非活动侧 `hidden`，由 Tab/`Ctrl+J`/切换按钮翻转单显侧。
 
 ## 1.7 键盘面与多选（PLAN-002/004）
 
@@ -478,10 +484,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `fs_transfer_batch`（80 项分块）验证并核对 `done=500 failed=0` 与磁盘文件，前端
   `CopyToOtherPane` 的 501 拒绝/500 放行边界用 `sel_count` 标量 fixture 注入触发真实
   handler 分支验证；比例宽度用 `left_pct` 标量 fixture 注入后由真实 `FocusPaneLeft`
-  handler 尾部 `chrome_assign` 重算像素宽类并做截图几何对账（`SplitMove(float,float)`
+  handler 尾部同构内联样式块重算像素宽类并做截图几何对账（`SplitMove(float,float)`
   已体外预热缓存，其比例换算由 `split_ratio_pct` 纯探针直接覆盖）；ACE 同名/同路径/自嵌/ACL 拒写/跨卷拒绝均用真实磁盘与哈希对账。
   真窗包含两条分离用例：宿主输入通道（`autoui_keyboard` Tab 走真实 `key_bindings` 查表 +
   `ActionTarget::Event`、`autoui_action` press 走 VNode 控件 `on_click` 派发，以及模态打开
-  时 Tab 归属验证）和 Win32 `SendInput` 物理键鼠车道；物理车道在会话锁屏
-  （`LockApp`/`LogonUI` 持有前台）时显式 `skipTest` 记为未执行项，不冒称通过。A2R/VM
+  时 Tab 归属验证）和 Win32 `SendInput` 物理键鼠车道；物理车道默认由显式开关 `PLAN013_RUN_PHYSICAL_SENDINPUT=1` 门控（仅在解锁且不影响用户的空闲会话由操作员显式开启运行；默认套件或锁屏时显式 `skipTest` 记为未执行项，不抢用户前台、不冒称通过）。A2R/VM
   语义分支的纯决策覆盖与 Linux A2R 真窗缺口分列记录。

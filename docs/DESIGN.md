@@ -367,9 +367,11 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
     目标落盘按钮或行确认（走同一 `StartJob` 保护）→ Esc 或取消按钮零写盘取消」；
     分隔条为「点击抓取（`SplitToggle`）→ `mouse-area onmousemove` 实时按比例调整
     （30–70% 夹取，`SplitMove` 调纯函数 `split_ratio_pct`）→ 再点分隔条/Esc/移出区域结束」。
-    栏宽样式统一由 `chrome_assign` 生成：因包面 `w-[N%]` 在本双栏行容器不产生比例变化，
-    采用左栏像素宽 `w-[left_px px]`（按 `left_pct` 与 `win_w_logical` 可用宽计算）+ 右栏
-    `w-full` 剩余填充；`SplitMove` 已纳入体外预热缓存（包外 fixture 不支持浮点实参，
+    栏宽样式统一由 handler 尾部/`Init` 的同构内联样式块（生成器模板展开）生成：
+    `Init` 从 `AUTO_VM_WINDOW` 解析 `win_w_logical`（异常回退 1200）；因包面 `w-[N%]` 在
+    本双栏行容器不产生比例变化，宽屏（`win_w_logical >= 1024`）采用左栏像素宽
+    `w-[left_px px]` + 右栏 `w-full` 剩余填充（两侧纯 `flex`），窄窗（`< 1024`）采用
+    活动侧 `w-full` 单显 + 非活动侧 `hidden` 收纳（避免窄屏右栏挤压）；`SplitMove` 已纳入体外预热缓存（包外 fixture 不支持浮点实参，
     正式测试以纯函数值 + `left_pct` 驱动的 handler 样式重算 + 收敛截图像素宽差验证）。该手势差异与受阻
     原生按住释放链在 SPEC、README 与交付报告中如实披露，不静默删掉拖放语义。
 
