@@ -8,7 +8,7 @@
 - plan_revision: r2（主检出 `D:/autostack/auto-explorer/docs/plans/013-dual-pane.md`）
 - base / rebase 基线：rebase 前项目起点 `c99c24677e06e34b899113e3564ba85c832dabf6`、work 初始基线 `f01a2310`；21:47 外部 `git pull --rebase --autostash` 后当前上游基点 `33bdf18296315be3d0d2a1b2cd06fae21ba5a5a9`（本地 `origin/main` 同为该提交，PLAN-018 计划文档），`33bdf18..HEAD` 8 个提交全部为 PLAN-013；Round 3 经核 `a4eef46..7df0f69` 仅改 `docs/plans/013-dual-pane.md`
 - worktree / branch：`D:/autostack/auto-explorer`，分支 `main`；Round 3 进入、测试前后与收尾均实测 HEAD=`7df0f69929df8c46096d8f7f296ff5310ff7d038`、`git status --short` 干净（写入本文档前为空，写入后仅本文档 modified）
-- [计划文件](../plans/013-dual-pane.md)（合并归档后由 merge 负责将归档内链接与路线链接同步至 `archive/` 路径）
+- [计划文件](../plans/archive/013-dual-pane.md)（合并归档后由 merge 负责将归档内链接与路线链接同步至 `archive/` 路径）
 
 > 阅读指引：第 1–7 节为第 1 轮（pre-rebase 候选 `9b76bcf4758ac8494de93038854a63d6b3f675d0`，outcome `needs_fix`）的原始独立终审记录；§8 为第 2 轮（pre-rebase 候选 `9370a8bc4ac62b398d999fad4d4eb995b25a762d`，outcome `needs_fix`）的原始独立复验记录；两者正文均原样保留供追溯。当前有效结论与 Round 3 closure 证据见文末 **§9 第 3 轮修复后聚焦复验（Round 3）**。下表为 Round 3（rebase 后）最新实测指纹；Round 1/2 各文件哈希见对应轮次顶部记录与 git 历史。
 

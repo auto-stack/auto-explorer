@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | A | [PLAN-011 · 性能基线与双面板架构验证](plans/archive/011-measurement-baseline.md) | 本版 P0 | 建立首屏、完整枚举与交互延迟基线，确认各宿主能力；[基线报告](reports/plan-011.md) | 可先行 |
 | B | [PLAN-012 · 文件浏览器布局与视觉层次](plans/archive/012-explorer-layout.md) | 本版 P0 | 三种布局设计（[设计稿](design/explorer-layout.md)、[复审](reviews/plan-012.md)、[报告](reports/plan-012.md)）和单面板实装，覆盖主题、窄窗和状态反馈 | 可与 A 并行 |
-| C | [PLAN-013 · 双文件面板与跨面板操作](plans/013-dual-pane.md) | 本版 P0 | 左右独立导航与选择，活动面板、共享预览、跨侧复制移动 | A 能力表、B 布局稿 |
+| C | [PLAN-013 · 双文件面板与跨面板操作](plans/archive/013-dual-pane.md) | 本版 P0 | 左右独立导航与选择，活动面板、共享预览、跨侧复制移动（本项专项与边界验收；万项性能联验归 D、后台任务进度/取消归 F；[复审](reviews/plan-013.md)、[报告](reports/plan-013.md)） | A 能力表、B 布局稿 |
 | D | [PLAN-014 · 大目录加载与交互性能](plans/014-large-directories.md) | 本版 P0 | 分批列举、可见行优先、万项可达，双侧交错操作 | A 测量口径、C 面板接口 |
 | E | [PLAN-015 · 导航现场恢复与快速预览](plans/015-navigation-preview.md) | 本版 P1 | 按目录恢复位置，快速查看与按需统计 | C 焦点路由、D 窗口定位 |
 | F | [PLAN-016 · 递归搜索与后台文件任务](plans/016-search-transfers.md) | 本版 P1 | 流式搜索、后台传输、进度、取消及失败恢复 | C 任务参数、D 增量读取，与 E 联验 |

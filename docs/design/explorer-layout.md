@@ -1,6 +1,6 @@
 # 文件浏览器布局与视觉层次（PLAN-012 · 交付 PLAN-013 的布局合同）
 
-版本：r1 实装回填版（2026-12-22）· 关联计划：[PLAN-012](../plans/012-explorer-layout.md)、[PLAN-013](../plans/013-dual-pane.md)、[PLAN-014](../plans/014-large-directories.md)、[PLAN-015](../plans/015-navigation-preview.md) · 规范源：`SPEC.md` §1.5、§2、§3
+版本：r1 实装回填版（2026-12-22）· 关联计划：[PLAN-012](../plans/archive/012-explorer-layout.md)、[PLAN-013](../plans/archive/013-dual-pane.md)、[PLAN-014](../plans/014-large-directories.md)、[PLAN-015](../plans/015-navigation-preview.md) · 规范源：`SPEC.md` §1.5、§2、§3
 
 本稿规定单面板（L1，PLAN-012 已实装）、双面板（L2，PLAN-013 实装）与双面板加预览（L3，PLAN-013/015 衔接）共用的一套布局、语义 token 视觉状态、窄窗收纳顺序、内容状态机与键位裁定。PLAN-013 接入真实双面板时复用本套面板头与列宽常量，不另起一套顶栏或状态样式；**双面板设计稿本身不构成 PLAN-013 的交互验收**。
 

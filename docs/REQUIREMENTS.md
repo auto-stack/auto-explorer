@@ -1,6 +1,6 @@
 # 027-file-manager 需求文档 —— v0.7「最强·最快」竞争力重构
 
-> 本文保留 v0.7 的范围与验收记录。2026-12-22 [浏览器优化路线](ROADMAP.md)已将 F1、§5 中原列为展望的双文件面板纳入本版 P0，详见 [PLAN-013](plans/013-dual-pane.md)。已交付行为仍以 [SPEC](../SPEC.md) 为准。
+> 本文保留 v0.7 的范围与验收记录。2026-12-22 [浏览器优化路线](ROADMAP.md)已将 F1、§5 中原列为展望的双文件面板纳入本版 P0，详见 [PLAN-013](plans/archive/013-dual-pane.md)。已交付行为仍以 [SPEC](../SPEC.md) 为准。
 
 状态：draft（2026-10-04，随 PLAN-001..005 计划族落地；review 门随首个计划）
 配套：[设计文档](DESIGN.md) · [技术 SPEC](../SPEC.md) · 计划文件归仓
