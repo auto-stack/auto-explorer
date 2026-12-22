@@ -389,6 +389,39 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
   直喂双向断言（大目录门控保持 / 小目录正常复位）；RowHover 与
   RowLeave 门控为同构首行，代码审计补 RowHover 面。
 
+### 13.9 PLAN-011 测量边界与基线（2026-12-22）
+
+- **绑定快照**：真实窗口基线采自 `cf8fc0d`（产品文件同授权的
+  `fb6e71a`），Windows ACE checked package lane、debug 预编译
+  `auto-ui-tool`（SHA-256 `13e77f3a…`）。PLAN-012 的布局在基线后合入
+  `main`，所以这里的数值只属于该快照，不等同于新布局；环境、样本和
+  逐次值见 [PLAN-011 报告](reports/plan-011.md) 与
+  [原始记录](reports/plan-011-raw.json)。
+- **输入和帧**：`tests/measure_browse.py` 用真实 Win32 `SendInput` 输入，
+  用 `PrintWindow(PW_RENDERFULLCONTENT)` 抓真实窗口画面，亮墨文字掩模
+  区分结果变化与行悬停。`t_input` 为鼠标释放或过滤键按下之前；首行
+  可见、首屏元数据齐备、首屏可操作、枚举完成分列。抓帧返回时间是外部
+  观察上界，不是 DWM 呈现时间戳；共享桌面的抓帧中位约 80 ms，测到的
+  高方差原值均保留，不用于静默机的阈值判断。
+- **分位数**：每组至少 20 次真实输入尝试；有效样本升序第
+  `ceil(0.50×n)`/`ceil(0.95×n)` 项为 p50/p95；超时和失败单列、不删除；
+  n=0 时不分位数。应用内 `last_snapshot_ms/last_derive_ms` 只解释构成
+  （历史口径见 §13.5–13.8），不替代用户等待。p50/p95 必须能从原始 JSON
+  重算，`tests/measure_browse.py analyze <raw>` 为复算入口。
+- **首屏与枚举**：500 项基线 `d_real_total=d_total=500`、未开隐藏时
+  `view_total=483`（17 个 dot-hidden 是规则过滤，不是缺失）；首行和
+  元数据在同一个画面上出现。ACE 到 5000 项及以上在 `Tick` 就被
+  `InstrSteps: execution exceeded 1000000 instruction steps` 拒绝，
+  `booted=false`、可达 0，没有有效时延样本；8001/10000 缺失清单单列。
+  0 项目录能加载但本轮测量器没有取到可确认的冷启动稳定帧，不记有效时长。
+- **宿主边界**：ACE checked 的读盘是整包同步，无异步列举/底层取消/
+  双面板并行；`render_cap` 只是固定窗口，滚动偏移与可见范围没有宿主
+  信号。应用可先做分批元数据、固定窗口和协作取消；异步目录句柄、
+  可抢占 I/O、请求代际和可见范围需要框架支持。Vue 生成在
+  `source.module-missing: module fpack::fp_download_list: unknown module back.api`
+  阻断（无帧信号）；Linux A2R 本轮既无 Linux 工具/就绪包也未运行，
+  不得记通过。能力矩阵与复测依赖见报告 §6。
+
 ## 14. 风险与验证点登记
 
 | # | 风险 | 缓解 |

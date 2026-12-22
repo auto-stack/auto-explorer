@@ -43,9 +43,19 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 - 隐藏项：dot-prefix（`hidden_name`）；Windows 隐藏属性 stdlib 不可达。
 - 错误态：canonical/is_dir 门控 + toast；read_dir 失败中止 handler
   （状态变更置于列目录后，失败保留原视图）。
-- **性能口径**：验收一律应用内计时（`last_snapshot_ms/last_derive_ms`，
-  handler 内 `time.now_ms` 差值）——MCP fixture 墙钟在大状态为仪器噪声
-  （~3s 级）；实测 2000-6000 项快照+派生均 0ms（perf_check ALL PASS）。
+- **性能口径（历史）**：`last_snapshot_ms/last_derive_ms` 是 handler 内
+  `time.now_ms` 差值，只解释读盘/派生构成，保留历史数据及其适用范围；
+  MCP fixture 墙钟在大状态为仪器噪声（~3s 级）。实测 2000-6000 项
+  快照+派生均 0ms（perf_check ALL PASS），该内部计时不证明首帧可交互。
+- **PLAN-011 用户等待口径（SD-01）**：导航以真实输入事件为起点，并关联
+  面板标识、请求序号、目标目录。分别记录 `t_input`、首行可见、首屏可
+  操作、首屏元数据齐备、枚举完成四个时间点；首屏须有真实文件/目录且
+  可响应选中，加载态、占位、空目录骨架不算成功。首屏与完整枚举分开，
+  超过快照上限只报实际数、可达数与缺失清单。输入到新结果可操作分别
+  覆盖换列排序、隐藏切换和过滤击键。每组至少采 20 次；保留逐次原始值
+  和超时，n 为有效样本数，p50/p95 取升序第 ceil(0.50×n)/ceil(0.95×n)
+  项，无有效样本（n=0）不计算分位数。应用内耗时只补解释，不替代真实
+  窗口结果；基线测量不修改产品阈值。见 [PLAN-011 报告](docs/reports/plan-011.md)。
 - **启动引导 3-tick（PLAN-006 / SD-0063）**：Tick 延迟引导阈值
   `tick_count > 3`（≈750ms；原 8-tick/2s 为 PLAN-016 iced boot 竞态的
   保守实证值，其余路径稳定后收缩）。回归门 = 套件 ≥3 轮全绿，任何一轮
@@ -305,3 +315,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   auto-os docs/plans/evidence/016/t07-open-with-e2e.png。
 - 已知残留：MCP 服务器线程偶发静默失联（框架级，mock 时代同机制）；
   Tick 延迟引导避开 iced boot 临界区竞态（原 Init 内同步 fs 调用偶发挂起）。
+- `tests/measure_browse.py`（PLAN-011）：测量运动而非日常单测。`--help`
+  列出实际入口、默认样本与输出；`selftest` 只校验最近秩分位数与
+  零有效样本规则，保持 ≤10s。真实窗口命令需先准备样本与调试态
+  `auto-ui-tool`，以真实键鼠输入和帧观察记录原始 JSON；不得以
+  `autoui_fixture` 或应用内 `last_*_ms` 代替。ACE / A2R / Vue 的实测、
+  未测或阻断边界分列，未知环境不标通过。

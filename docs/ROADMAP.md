@@ -8,7 +8,7 @@
 
 | 专项 | 计划 | 范围 | 主要交付物 | 前置输入 |
 |---|---|---|---|---|
-| A | [PLAN-011 · 性能基线与双面板架构验证](plans/011-measurement-baseline.md) | 本版 P0 | 建立首屏、完整枚举与交互延迟基线，确认各宿主能力 | 可先行 |
+| A | [PLAN-011 · 性能基线与双面板架构验证](plans/011-measurement-baseline.md) | 本版 P0 | 建立首屏、完整枚举与交互延迟基线，确认各宿主能力；[基线报告](reports/plan-011.md) | 可先行 |
 | B | [PLAN-012 · 文件浏览器布局与视觉层次](plans/archive/012-explorer-layout.md) | 本版 P0 | 三种布局设计（[设计稿](design/explorer-layout.md)、[复审](reviews/plan-012.md)、[报告](reports/plan-012.md)）和单面板实装，覆盖主题、窄窗和状态反馈 | 可与 A 并行 |
 | C | [PLAN-013 · 双文件面板与跨面板操作](plans/013-dual-pane.md) | 本版 P0 | 左右独立导航与选择，活动面板、共享预览、跨侧复制移动 | A 能力表、B 布局稿 |
 | D | [PLAN-014 · 大目录加载与交互性能](plans/014-large-directories.md) | 本版 P0 | 分批列举、可见行优先、万项可达，双侧交错操作 | A 测量口径、C 面板接口 |
