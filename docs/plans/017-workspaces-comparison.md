@@ -5,7 +5,7 @@ feature_name: "多标签工作区与目录比较可行性评估"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -55,7 +55,9 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 
 ## 6. 测试设计
 
-以下验证均待执行。文档走查四组任务，加入断开的卷、同名异内容、未结束传输、大小写碰撞和无法读取的目录。用 `git diff --check`、`git diff --name-only <评估基线>..HEAD` 核对格式与改动范围，逐条追溯数据到 A、C、D、E、F 证据。当前没有需执行的产品测试。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+
+仅走查本计划新增的评估报告和四组场景，复算操作步数并核对断盘、同名异内容、未完成传输、大小写碰撞及拒读等负例。用 `git diff --check`、`git diff --name-only <评估基线>..HEAD` 核对改动，引用 A、C、D、E、F 的已有证据。无产品功能变更，不运行产品测试或 UI。即使本计划最后完成，也须在归档后另行开展统一回归。
 
 ## 7. 验收标准
 
@@ -78,6 +80,7 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-017 r1 · outcome: pass · next: 后续版本评估启动时进入 work。仅完成计划编写，尚无实施或验收结论。
+- 2026-12-22 · stage: new · PLAN-017 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 
 ## 10. 待澄清事项
 

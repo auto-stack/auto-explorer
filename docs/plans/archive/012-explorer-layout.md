@@ -57,7 +57,9 @@ AutoUI 语义主题、现有图标和 AutoLang 视图。浅色与深色均沿用
 
 ## 6. 测试设计
 
-以下验证均待执行。新建设计对照页，取 1440×900、1024×720、800×600 三档，覆盖 100% 和 150% 缩放、长中英文文件名、深路径与空结果。用 `python -B tests/test_quick_filters.py --prepare` 后接 `python -B -m unittest discover -s tests -p test_quick_filters.py -v`。实窗逐键检查路径编辑、菜单关闭以及字号放大后可访问性。Vue 用 `auto-ui-tool gen-vue .` 后验证同场景，生成阻断单列。
+> **归档后补充（2026-12-22）**　按[统一验证安排](../../ROADMAP.md#plan-011-至-017-验证安排)，执行、复审和合并前只核验本计划新增的布局、状态与焦点行为。已有证据有效时不重复启动 UI。PLAN-011 至 PLAN-017 全部归档后，独立执行一次 Explorer 全套回归。本计划已归档，无需补跑。以下保留原 r1 测试设计和 §9 实际记录，供追溯。
+
+原测试设计包括以下项目。新建设计对照页，取 1440×900、1024×720、800×600 三档，覆盖 100% 和 150% 缩放、长中英文文件名、深路径与空结果。用 `python -B tests/test_quick_filters.py --prepare` 后接 `python -B -m unittest discover -s tests -p test_quick_filters.py -v`。实窗逐键检查路径编辑、菜单关闭以及字号放大后可访问性。Vue 用 `auto-ui-tool gen-vue .` 后验证同场景，生成阻断单列。
 
 ## 7. 验收标准
 

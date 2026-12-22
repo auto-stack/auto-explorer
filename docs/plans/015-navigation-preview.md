@@ -5,7 +5,7 @@ feature_name: "导航现场恢复与快速预览"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -56,7 +56,9 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 
 ## 6. 测试设计
 
-以下验证均待执行。用 `python -B tests/test_quick_filters.py --prepare` 及 `python -B -m unittest discover -s tests -p test_quick_filters.py -v` 回归，新增 `python -B tests/test_navigation_preview.py -v`。在 5000 项目录中滚至窗口外第 3200 项，进出子目录、删除锚点、变更排序、切侧、重启并注入坏偏好。验证文本边界、空文件、无效编码与慢图片。让左侧目录统计延迟返回，同时在右侧预览文本。对照枚举次数、焦点路径及画面。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+
+仅执行新增 `python -B tests/test_navigation_preview.py -v` 中的历史锚点、目录偏好、按需统计和快速查看用例。在 5000 项目录定位到第 3200 项，进出子目录、删除锚点、变更排序、切换面板、重启并注入损坏偏好。让慢图片与左侧统计延迟返回，核对右侧内容、枚举次数、关闭后的焦点和过期回包。文本与二进制样本仅用于新增预览路径。
 
 ## 7. 验收标准
 
@@ -64,7 +66,7 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 - AC-02 · work · 重启后按目录恢复显示设置，两个正在显示同一路径的面板可保留各自状态，坏偏好不影响启动。
 - AC-03 · work · 预览跟随焦点，迟到内容不得覆盖新目标，快速查看关闭后焦点正确。已支持类型和不支持格式均有明确反馈。
 - AC-04 · work · 仅选中文件夹时新增递归遍历次数为零。显式计算后显示进度，取消或切换目标后无过期更新，不把部分大小当总值。
-- AC-05 · review · 独立复审在同一候选提交上实测跨窗口回退、同目录两侧偏好、预览竞态及无操作时的目录读取次数，记录复核证据与缺口。
+- AC-05 · review · 独立复审在同一候选提交上核对跨窗口回退、同目录两侧偏好、预览竞态及无操作时的目录读取次数，记录复核证据与缺口。
 - AC-06 · merge · 归档记录能追溯到复审提交、交付文件和验证范围。核对远端提交与 AutoOS 组合指针。
 
 ## 8. 执行步骤
@@ -81,6 +83,7 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-015 r1 · outcome: pass · next: 待启动 work，先确认 C、D 的锚点和请求接口。仅完成计划编写，尚无实施或验收结论。
+- 2026-12-22 · stage: new · PLAN-015 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 
 ## 10. 待澄清事项
 

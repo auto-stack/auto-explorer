@@ -5,7 +5,7 @@ feature_name: "双文件面板与跨面板操作"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -65,7 +65,9 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 
 ## 6. 测试设计
 
-以下验证均待执行。准备两个隔离根 L、R 和第三个目标 X，含同名异内容文件、子目录、只读目标和 123 项匹配集。跑 `python -B tests/ace_acceptance.py -v`，新增 `python -B tests/test_dual_pane.py -v`。真窗验证 Tab、焦点、编辑态、拖动分隔及双向传输。用延迟事件模拟任务提交后 R→X、同路径 A→B→A 乱序返回，逐路径核对原件、结果与哈希。Linux A2R 复用 `tests/a2r_window_flow.py` 真窗方法，Vue 生成后跑同表。无跨卷设备时注入移动失败，标明模拟范围。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+
+仅执行新增 `python -B tests/test_dual_pane.py -v` 中的双面板用例。隔离目录 L、R、X 包含同名异内容、子目录和只读目标。验证独立状态、焦点与编辑态、拖动分隔、交换、拖放和双向传输。模拟提交后 R→X、A→B→A 乱序回包、移动失败及批量边界，核对磁盘与源文件哈希。只对新焦点、键鼠与拖放行为做必要的真窗验证，分别注明宿主差异和模拟范围。
 
 ## 7. 验收标准
 
@@ -74,14 +76,14 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 - AC-03 · work · 双向复制与移动均可落盘，专用命令不改剪贴板。任务发往 R 后，切到 X 或关闭双栏，X 不得收到文件。完成时两侧若都显示 R，各刷新一次且各自保留筛选。
 - AC-04 · work · ACE 同名拒绝，A2R 分测跳过、保留两者与明确覆盖。同路径和自嵌在删除前拦截。拒写、跨卷失败、拒绝及跳过均保留源和旧目标。500/501 项分界与部分失败有逐项证据。
 - AC-05 · work · P1 换边不混淆身份，单次路径同步不联动后续导航，拖放可取消、方向明确且沿用同一组保护。
-- AC-06 · review · 独立复审在同一候选提交上实操一次焦点切换后反向传输、一次目标变更和一次失败保源，分清 ACE 与 A2R 结果，记录复核证据与缺口。
+- AC-06 · review · 独立复审在同一候选提交上核对焦点切换后反向传输、目标变更和失败保源的定向证据，分清 ACE 与 A2R 结果，记录复核证据与缺口。
 - AC-07 · merge · 归档记录能追溯到复审提交、交付文件和验证范围。核对远端提交与 AutoOS 组合指针。
 
 ## 8. 执行步骤
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [ ] T-01 · work · A 的能力结果和 B 的布局稿齐备后，在 `src/front/app.at` 分离 NavTo、Tick、RefreshView 与选择状态，先验单面板回归（AC-01）。
+- [ ] T-01 · work · A 的能力结果和 B 的布局稿齐备后，在 `src/front/app.at` 分离 NavTo、Tick、RefreshView 与选择状态，验证双面板切换时的状态隔离（AC-01）。
 - [ ] T-02 · work · T-01 后接入双面板开关、拖动、焦点、独立历史及 PreviewRun、LocateDownloadedFile 的路由，验证输入隔离（AC-01、02）。
 - [ ] T-03 · work · T-02 后从 CopySel、CutSel、PasteInto 抽出显式源和目标，在 `src/back/api.at` 核对 impl_copy、impl_move 失败保护（AC-03、04）。
 - [ ] T-04 · work · T-03 后接入交换、路径定位与拖放，验证目标不变及取消无写入（AC-05）。
@@ -92,6 +94,7 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-013 r1 · outcome: pass · next: 待启动 work，先核对 PLAN-011、012 输入。仅完成计划编写，尚无实施或验收结论。
+- 2026-12-22 · stage: new · PLAN-013 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 
 ## 10. 待澄清事项
 

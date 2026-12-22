@@ -5,7 +5,7 @@ feature_name: "递归搜索与后台文件任务"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -36,7 +36,7 @@ AutoLang / AutoUI、目录遍历与文件操作后端、现有 Tick 和冲突对
 
 以 `auto-explorer@fb6e71a` 和 2026-12-22 用户确认的 A–G 范围为立项依据。[需求 F5、F7、P-7](../REQUIREMENTS.md)、[设计 §10–12、13.8](../DESIGN.md)、[SPEC §1.9、4、5.5](../../SPEC.md) 和 [文件操作 §3–6](../specs/spark-file-operations.md) 记录宿主差异。`src/front/app.at` 的 RunTreeSearch 在 VM 分支先取 fs.walk 全量结果再限量，ACE PasteInto 逐项等待，现有 Tick 分片仅覆盖部分路径。参考 [Arke 复用根目录清单与丢弃过期查询](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/crates/app/src/explorer/search.rs#L151-L181)。
 
-依赖 PLAN-013 的任务参数及 PLAN-014 的增量读取和失效机制。搜索结果预览与 PLAN-015 联验。下载服务及其队列不并入文件复制任务。 本次授权仅立项。PLAN-007 继续负责下载集成，不改其交付边界。
+依赖 PLAN-013 的任务参数及 PLAN-014 的增量读取和失效机制。本计划只验证新搜索结果的预览路由，跨计划流程留到统一回归。下载服务及其队列不并入文件复制任务。 本次授权仅立项。PLAN-007 继续负责下载集成，不改其交付边界。
 
 ## 5. 详细设计
 
@@ -63,7 +63,9 @@ AutoLang / AutoUI、目录遍历与文件操作后端、现有 Tick 和冲突对
 
 ## 6. 测试设计
 
-以下验证均待执行。新增 `python -B tests/test_search_transfers.py -v`，复跑 `python -B tests/ace_acceptance.py -v` 和 `python -B tests/test_dual_pane.py -v`。使用有同名文件、拒读子目录和属性边界的多层树，受控生成 60001 条路径及 2001 命中。慢遍历中连续改词三次再切目录。复制 199、200、201 项并在第一个完成后挂起下一项触发取消。检查失败重试、同名、目标拒写、源消失、重启后的逐项路径和哈希。分别核对 ACE、A2R 真窗和 Vue。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+
+仅执行新增 `python -B tests/test_search_transfers.py -v` 中的流式搜索和后台任务用例。使用同名异路径、拒读、属性边界、60001 条路径和 2001 命中语料，慢遍历中连续改词三次再换根。以 199、200、201 项任务验证在途取消，检查冲突、拒写、源消失、失败重试和重启后的逐项结果。只验证新任务与目标面板、预览及下载状态的交界，按宿主记录差异。
 
 ## 7. 验收标准
 
@@ -71,7 +73,7 @@ AutoLang / AutoUI、目录遍历与文件操作后端、现有 Tick 和冲突对
 - AC-02 · work · 改词、换根、取消后旧结果回写为零。一个调度周期内停止派发旧工作，分别记录在途调用返回和资源释放。搜索不阻塞另一侧浏览。
 - AC-03 · work · 任务可见、可取消，导航后目标不变。成功、失败和未执行数之和等于提交总数，磁盘结果与逐项状态相符。
 - AC-04 · work · 移动失败保源，旧目标未获明确覆盖决定时不变。重试不重复已成功项，任务不影响 AutoGet 下载状态及另一侧无关选择。
-- AC-05 · review · 独立复审在同一候选提交上重放迟到查询、取消在途移动和失败重试，核对磁盘、任务统计及宿主能力声明，记录复核证据与缺口。
+- AC-05 · review · 独立复审在同一候选提交上检查迟到查询、取消在途移动和失败重试的记录，核对磁盘、任务统计及宿主能力声明，记录复核证据与缺口。
 - AC-06 · merge · 归档记录能追溯到复审提交、交付文件和验证范围。核对远端提交与 AutoOS 组合指针。
 
 ## 8. 执行步骤
@@ -88,6 +90,7 @@ AutoLang / AutoUI、目录遍历与文件操作后端、现有 Tick 和冲突对
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-016 r1 · outcome: pass · next: 待启动 work，先核对 C、D 的输出。仅完成计划编写，尚无实施或验收结论。
+- 2026-12-22 · stage: new · PLAN-016 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 
 ## 10. 待澄清事项
 

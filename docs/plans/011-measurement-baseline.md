@@ -5,7 +5,7 @@ feature_name: "性能基线与双面板架构验证"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-22
-plan_revision: 1
+plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
@@ -55,7 +55,9 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 
 ## 6. 测试设计
 
-以下验证均待执行。在新的隔离临时目录运行 `python -B tests/mkbig.py 10000 <临时目录>`，其余规模换入对应 N。新增 `tests/measure_browse.py`，约定 `python -B tests/measure_browse.py --help` 可查实际入口、样本与输出路径。对照 `python -B tests/ace_acceptance.py -v` 的冷启动结果，真实窗口记录点击到选中反馈。以故意延迟返回、超时和空目录验证计时器不会把占位行当成功。执行 `auto-ui-tool gen-vue .` 复核 EXPLORER-010-VUE，生成失败记录诊断及影响。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+
+只验证本计划新增的测量方法与宿主能力探针。先检查 `python -B tests/measure_browse.py --help` 与分位数、空样本、超时和占位行的判定。按 §5 在隔离目录生成指定规模的样本，采集首屏、枚举完成与输入反馈的原始事件，按宿主记录证据和缺口。需要对照时读取已有冷启动记录。复审从原始样本重算，不重复整轮采样。
 
 ## 7. 验收标准
 
@@ -78,6 +80,7 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-011 r1 · outcome: pass · next: 待启动 work，先做 T-01。仅完成计划编写，尚无实施或验收结论。
+- 2026-12-22 · stage: new · PLAN-011 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 
 ## 10. 待澄清事项
 
