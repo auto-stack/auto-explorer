@@ -6,6 +6,7 @@
 - **独立复审**：[docs/reviews/plan-011.md](../reviews/plan-011.md)（首审 `needs_fix`；修复后聚焦复核 `pass`，审查候选 `c091324`，基线 `cf8fc0d`）
 - **测量源码快照**：`cf8fc0d7441b9f3f07dc49c48eef5294c24ad45`。此提交在 PLAN-012 合入前捕获，产品文件与计划依据 `fb6e71a` 一致。
 - **读数边界**：PLAN-012 的布局随后合入 `main`（`71766ab`）；本报告的数字只属于上面那个基线快照，不外推到新布局或新实现。
+- **落地记录**：复审候选 `c091324`；远端 `auto-explorer` `main` 已落地为 `c99c246`（`git ls-remote` 一致），AutoOS 父仓 `8d9b170` 的 `apps/auto-explorer` 固定同一交付提交。归档计划：[PLAN-011 r2](../plans/archive/011-measurement-baseline.md)。
 - **机器可读记录**：[原始逐次记录](plan-011-raw.json)（80 次尝试及全部失败/边界案例）、[8001/10000 缺失清单](plan-011-missing.json)。
 - **复算入口**：`python -B tests/measure_browse.py analyze docs/reports/plan-011-raw.json`。
 
@@ -148,7 +149,7 @@ filter         1213.6549 1329.3771 1294.7518 timeout 44199.0091 242.8587 128.958
 - **测量器自身限制**：本轮用 `PrintWindow` 像素抓取而不是 DWM 帧时间戳；60 个有记录的抓帧样本中位 `grab_ms` 为 80.7445 ms、前台受其他代理争用，所以时间值是保守的观察上界；保留离群值。0 项样本的稳定性标准未捕捉到完成（状态证据显示加载成功），因此不为空目录计算（也无行可测）时延分位数。`measure_browse.py` 的 `--help` 已给出默认路径；`analyze` 可从本报告的 raw 附件重算。
 - **独立复审后的修复与未重跑边界**：F-01 的原有 80 条记录不能补造绝对时刻；修复版代码已能在未来记录 `t_input_ns`/`t_frame_ns` 及身份（见 §2），但受“不重开窗口”约束没有产生新实测 raw，无法声称旧数据已满足新的审计级时刻保存。F-02 已加行带结构、证据标签/manifest 核对和负向 selftest，并对旧 500 证据的最终帧通过（120 个名称、类型/大小/日期齐备）；但旧运行中每一次早期帧没有新守卫的逐帧内容留证。是否接受这些限制由复审在修复提交上判断。
 - **对后续计划的输入**：先解除 ACE 1M 指令边界与同步整包读取，再讨论 PLAN-014 的毫秒目标；不要让 PLAN-013 让两个面板共享同一个 `RefreshView` 状态。Vue 生成缺陷与 A2R 无就绪包是环境/框架阻断，不计作性能收益。
-- **原始证据留存**：`D:/autostack/plan-artifacts/plan-011/measurements-500/` 保留 raw JSON、ACE evidence 与工具日志；`measurements-edges-a/`、`measurements-edges-b/` 留失败证据；`vue-generation.log` 与 `a2r-prerequisites.log` 留宿主探针。
+- **原始证据折叠与清理**：完整日志/证据在清理前已折叠进 [plan-011-raw.json](plan-011-raw.json) 与 [plan-011-missing.json](plan-011-missing.json)，并保留文件哈希与失败计数。`clean-corpus` 先恢复拒读夹具 ACL，随后按合并清理规则移除 `D:/autostack/plan-artifacts/plan-011/` 的剩余 3089 个文件、49,418,769 B；`D:/autostack/.wt/plan-011` 的基线工作树与依赖副本也在 `wt-guard.ps1` 返回 clean 后删除。本报告不再引用已删除的临时路径作为可访问证据。
 
 ## 8. 本次会话实际运行的检查与耗时
 
