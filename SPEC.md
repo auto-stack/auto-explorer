@@ -54,18 +54,36 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   RowHover/RowLeave 首行直接 return（mousemove 驱动的 hover 翻转引发
   全量行重渲染；小目录高亮不变）。
 
-## 1.5 地址栏与面包屑（PLAN-023）
+## 1.5 共享工具栏与面板内导航路径（PLAN-023；PLAN-012 SD-01）
 
-- 胶囊占满：面包屑容器 `flex-1 min-w-0`，平时占满导航钮簇与右侧操作区
-  （搜索框起）之间全部可用宽；`overflow-hidden` 兜底裁。**顶栏禁用
-  `justify-between`**——iced Row SpaceBetween 会把 Fill 子件降级为内容宽
-  （实证胶囊恒 ~495px），伸缩一律由 `flex-1` + 对侧 `shrink-0` 承担。
+- **结构分层（PLAN-012）**：窗口共享工具栏（`h-12`）承载侧栏开关、新建
+  （`NewFolderOpen`/`NewFileOpen`）、常用复制/剪切/粘贴、双面板入口（当前仅
+  说明提示，双栏交互归 PLAN-013）、预览开关、隐藏项开关、内联星标收藏
+  （`xl:flex` 以下收入更多扩展条）与「下载」入口（`ToggleDownloads` 消息
+  不变，工具栏 `text` 显示「下载」，`title` 为「下载任务」）以及「更多」。
+  文件面板自带两行面板头：第一行历史导航（`GoBack/GoForward/GoUp`）+ 可编辑
+  路径胶囊 + 「编辑路径」按钮（`AddrEdit`）；第二行名称筛选（含 `Aa` 与
+  VM 搜索范围钮）+ 列表/网格切换 + 刷新（`ReloadCurrent`）。窗口共享收藏与
+  设备侧栏、一份预览与底栏（项目数/选择数/大小/传输/剪贴板/焦点说明）。
+- 胶囊伸缩：路径区 `flex-1 min-w-0` 与对侧 `shrink-0` 承担伸缩，禁在带
+  `flex-1` 胶囊的行上用 `justify-between`（iced SpaceBetween 会把 Fill 子件
+  降级为内容宽）；两行面板头保证 800×600 同时展开侧栏与预览时路径胶囊仍保留
+  充足宽度，不被压缩丢失。路径编辑除点击面包屑空白区外，另有键盘可达的
+  `pencil`「编辑路径」按钮；编辑态有「跳转」「取消」钮与回车跳转。
 - 深路径坍缩：全链段数 > 5 且未展开 → 首 1 段 + `...` + 末 2 段（视图三面
-  crumbs_head / crumb_gap / crumbs_tail——规避循环内条件节点纵向堆叠债，
-  R4-2 实证形态）；`...` 点击 = `CrumbsExpand` 就地展开全链（不导航），
-  任何导航（NavTo 入口）重置回坍缩态。全链恒存 `crumbs`。
-- 段名截断：crumb 按钮 `max-w-[10rem] truncate`——vue 轨真省略号；VM 轨
-  裁切无 "…" 字形（renderer truncate = 单行 + clip，框架既有口径）。
+  crumbs_head / crumb_gap / crumbs_tail）；`...` 点击 = `CrumbsExpand` 就地
+  展开全链（不导航），任何导航（NavTo 入口）重置回坍缩态。全链恒存 `crumbs`。
+- 段名截断：crumb 按钮 `max-w-[6rem] md:max-w-[7rem] xl:max-w-[10rem] truncate`
+  ——vue 轨真省略号；VM/ACE 为裁切无 "…" 字形。不加 `whitespace-nowrap`（实测
+  nowrap 在超窄逻辑宽下会使段文字横向溢出胶囊）。
+- 窄窗收纳顺序与断点（实时窗口逻辑宽 `theme::window_width()` 解析门控）：
+  先收纳低频动作（星标收藏 `xl:flex` 内联，`<1280` 进更多扩展条文字项）→
+  次要列（类型列 `hidden lg:flex`，日期列 `hidden xl:flex`；`list_col_*` 样式
+  常量统一表头与行宽）→ 侧栏宽度分档 `w-36 md:w-40 lg:w-44 xl:w-56`（用户可用
+  `ToggleSidebar` 折叠，侧栏内类型计数始终显示）→ 预览宽度 `w-52 lg:w-60 xl:w-64`
+  内联保留。搜索框宽 `w-36 md:w-44 lg:w-52 xl:w-64`。三档尺寸与三种布局尺寸图、
+  PLAN-013 面板最小可用宽（≥380px）与预览覆盖层阈值（L3 `<xl`）详见
+  `docs/design/explorer-layout.md`。
 
 ## 1.7 键盘面与多选（PLAN-002/004）
 
@@ -128,8 +146,21 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 
 - 全视图语义 token（bg-background/bg-card/border-border/text-foreground/
   text-muted-foreground/bg-accent/bg-primary/bg-destructive 族）。
-- `var dark_mode bool`：宿主 SetTheme 执行臂对声明该变量的 app 回写
-  （renderer execute_set_theme），vue 轨生成器据此绑根 dark class。
+- `var dark_mode bool`：宿主 SetTheme 回写 `dark_mode`（宿主策略/主题载体
+  推送），`design.mode` 派生 `light`/`dark`，vue 轨按 `dark_mode` 绑根
+  class。应用内不自改 `dark_mode` 作换肤按钮——PLAN-012 实测独立
+  `--internal-vm-exec-ace` 车道应用内翻转 `dark_mode` 不触发原生语义 token
+  重着色（且无宿主 `SetTheme` 推送脚本入口）；实窗双主题以宿主 `AUTO_UI_THEME`
+  =`dark`/`light` 启动轨分别核验。不编辑 `vendor/themes` 或 `vendor/stylekit`。
+- 视觉状态冗余（PLAN-012 SD-01）：默认（`border-border`/`bg-background`）、
+  悬停（`bg-accent/30`）、键盘焦点/焦点归还（按钮 `border-primary bg-accent`
+  焦点环，模型 `focus_owner` 驱动）、选中（`bg-accent` + `border-l-2
+  border-primary` + 勾选态）、非活动侧保留选中（L2/L3 设计 `bg-accent/25` +
+  `border-primary/40` + 勾选态，归 PLAN-013 实装）、禁用（`opacity-40` +
+  动态原因 `title`，后退/前进/上一级 handler 二次守卫）与拖动目标（L2 P1 设计）。
+  行 `border-l-2` 在未选中/hover 态以 `border-transparent` 占位使选中切换
+  不位移；大小列恒 `w-20 xl:w-24 ... justify-end pr-3` 右对齐；日期列固定
+  `xl:w-36 px-2 font-mono text-xs text-muted-foreground` 不随选中改变字重颜色。
 - 图标：`icon (name:)` 元素 + FileIcon 组件（components/file_icon.at，按
   扩展名字面量分支——vue 轨 icon 动态名 Circle 占位规避，TreeIcon 范式）。
 
@@ -168,6 +199,36 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   不变）。行计数断言面从「打开」钮计数迁 **checkbox 口径**（每行恒一
   checkbox + 常驻 2：表头全选 1 + 关闭态粘贴冲突模态 1——closed 态内容
   仍在树，与旧 popover 泄漏同类）。
+- 「更多」工具扩展条（PLAN-012 SD-02）：顶栏「更多」为普通常驻按钮
+  （`MoreToggle`，不再套 `popover-trigger`/`popover`——实测独立 ACE 窗口
+  该 popover 展开态内容不可见且触发钮文字不绘）。展开为顶栏下方流式行
+  （`if .more_open` 的 `row`，min-h-10），内含带可见文字与提示的按钮：
+  「显示隐藏项（已开/已关）」「收藏当前目录」「刷新当前目录」「下载任务」
+  「显示 / 隐藏侧栏」与右侧「收起」（`MoreClose`）。退出方式：「收起」钮、
+  再点「更多」、Esc 或点击任一项执行后关闭，均将 `focus_owner` 归还
+  `"btn-more"`（顶栏「更多」按钮显示焦点环）；流式行占位下推不悬浮遮挡文件区。
+- 内容状态机（PLAN-012 SD-02）：预计算 `list_phase`
+  （`loading | ready | empty | nomatch | error`）在 `RefreshView` 尾部、
+  `Tick` 与加载落地处经 `SyncListPhase` 同步（模板零函数调用）。加载中
+  （`!booted || pending_refresh`）、空目录（含 `d_total>0 && !show_hidden`
+  的「此目录只有隐藏项」子态）、无匹配（显示「没有匹配的项目」+ 居中
+  「清除筛选」文字钮 + 顶部摘要条「清除筛选」钮，`ResetFilters` 同时清名称
+  与类型）彼此可区分。失败态 `load_error != ""` 以错误面板替换文件区：
+  「无法读取此位置」+ 通用原因说明 + `failed_path` + 「重试」（`RetryLoad`
+  重读 `failed_path`）+ 「返回」（`ErrorBack` 清错误并回到最后成功
+  `current_path`），原 `current_path` 与历史栈不被失败导航改写。当前
+  `DirListing` 仅 `ok/path/entries`，原因未知时统一显示通用读取失败文案，
+  权限拒绝/路径失效细分文案规格已列入设计稿待 PLAN-014 原因码联验。
+- 焦点归还模型（PLAN-012 SD-02）：`focus_origin` 记录弹层/菜单来源控件，
+  `focus_origin == "row-menu"` 时另记 `focus_row_path` 并在 `FocusReturn`
+  中按路径找回当前行恢复 `selected_id`（免疫排序 id 漂移），`focus_owner`
+  置 `main-list`；按钮来源则归还 `focus_owner = focus_origin`。覆盖路径：
+  模态取消/完成、地址编辑取消、菜单项执行或关闭。Esc 唯一入口在
+  `ClearSelFilter`，按层优先级一次只关一层：粘贴冲突（不自动提交默认项）
+  → 重命名 → 新建 → 删除确认 → 多选删除确认 → 更多扩展条 → 行右键菜单 →
+  地址编辑 → 无弹层才清筛选或清选择。`more_open` 纳入导航/打开/重命名/
+  预览等全局快捷键守卫。桌面 `ui.focus` 请求槽在框架侧尚无消费者，故焦点
+  以模型 `focus_owner` + 可见焦点环 + 行选择归还三重承载。
 
 ## 4. 文件操作（T-06；D-4 口径）
 
