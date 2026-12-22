@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-013
-status: executing
+status: execution_done
 feature_name: "双文件面板与跨面板操作"
 author: [Codex]
 created_at: 2026-12-22
@@ -120,6 +120,13 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
   - 为什么出现窄窗挤压：首轮为规避 `hidden` 覆盖 `w-[Npx]` 宽度类，一刀切去掉所有 `hidden md:flex`，把「宽屏双栏比例像素宽」错误地套用到窄窗，未按窗宽分档。实测隔离探针证明：窄窗下活动侧 `w-full` + 非活动侧 `hidden`（不带像素宽冲突）可让活动侧稳定占满除分隔条外全部宽度，且左右互换均成立。修复动作：按 `win_w_logical < 1024`（对齐 Tailwind `lg` 断点与侧栏 `lg:w-44` 起点）分档——窄窗单活动侧（活动侧 `w-full flex`、非活动侧 `hidden`），宽屏才走 `w-[left_px px]` + `w-full` 并列；`sb_w` 只在宽屏分支使用且按 `lg`/`xl` 精确取 176/224。
   - 为什么文档出现符号/行为失实：把生成器 Python 模板函数名 `chrome_assign` 当成 `.at` 内具名函数写进 SPEC/DESIGN，又在未落盘 `Init` 代码前先行写入文档承诺。修复纪律：本轮文档一律对照已生成 `app.at` 的实际内容核对后定稿（描述为「各 handler 尾部与 `Init` 的同构内联样式块（生成器模板统一展开）」，不写不存在的 `.at` 函数符号；宽屏/窄屏行为按实测几何写准）。
   - 测试 10s 门保护：比例几何用例不追加第二个会话，改为直接用非默认窗宽 `1400x900` 单会话同时验证 `win_w_logical == 1400` 标量解析与三档收敛/稳定截图比例几何；窄屏收纳用两次标量 `win_w_logical` fixture + 样式断言低成本覆盖（约 +0.4s），并预留 >2s 预算余量。
+
+- 2026-12-22 · stage: work · PLAN-013 r2 · outcome: execution_done（第 2 次有界修复 F-02 完成，修复预算累计 2/3）· 修复实现提交 C5 `a4eef469f185bfff6128a5a87c5e125fef4d7366`（C5 之上本计划文档提交为 Round-3 复审候选 HEAD）· 重要基线沿革记录：21:47 外部在共享 `main` 执行 `git pull --rebase --autostash`，将此前本地 6 个提交重放到新 `origin/main` `33bdf18296315be3d0d2a1b2cd06fae21ba5a5a9`（PLAN-018 立项文档等）上，旧提交 `9370a8b`/`3433861`/`9b76bcf` 变为重写前历史（reflog 可追溯）；rebase 重新签出导致 `plan013_pure_probe.at` 行尾哈希变化已重新 `--prepare` 收敛。此后至本候选冻结未再发生外部改写，分支 `main`（领先 `origin/main` 6+2 个本计划提交）。
+  - F-02 修复与根因闭环：① `win_w_parse`（`Env.get("AUTO_VM_WINDOW")` 解析 `x` 前整数赋 `.win_w_logical`，异常回退 1200）连同尾部内联样式初始化块移到 `gen_v3.py` 的 `on_blocks` 渲染**之前**并删除渲染后死块——已静态验证 `app.at` 中 `AUTO_VM_WINDOW` 计数 1、`.win_w_logical =` 赋值 2 处、全部 49 份内联样式块文本 `distinct=1`；② 按 `win_w_logical` 分档：`< 1024` 窄窗活动侧 `w-full flex` + 非活动侧 `hidden` 单显收纳（隔离探针实测活动侧占满 `1568/1600` 物理 px、仅余 32px 分隔条），`>= 1024` 宽屏纯 `flex` + 左栏像素 `w-[left_px px]` + 右栏 `w-full`；③ SPEC/DESIGN/README 全部改为「handler 尾部/`Init` 同构内联样式块（生成器模板展开）」，不再把 `chrome_assign` 写成 `.at` 具名函数，窄屏与比例机制描述已与代码和实测对齐。
+  - 物理 `SendInput` 用例改为确定性显式开关门控：默认套件始终显式跳过（记为未测项，不记通过），仅操作员在解锁空闲会话设 `PLAN013_RUN_PHYSICAL_SENDINPUT=1` 时运行（ROADMAP 空闲时段规则——本机期间观察到用户解锁并在前台使用 `ZCode`，默认套件不得抢用户前台或产生解锁切换期的不稳定注入结果）。
+  - 热缓存定向冒烟（work 实测，`f02-smoke.log`，`lazy=0` 两会话均 0 懒编译）：`1600x900` `win_w_logical=1600`，`left_pct` 30/65 实测左占比 `0.3131`/`0.6530`（左内容栏 `w-[407px]`/`w-[882px]` 精确像素宽）；`800x700` `win_w_logical=800`，活动侧 `l_frame_style=w-full...flex`、非活动侧 `r_frame_style=...hidden`。
+  - 正式 `-v` 实测（work 本轮）：`Ran 24 tests in 127.279s` → `OK (skipped=1)`（23 通过 + 1 显式 opt-in 跳过，外层墙钟 128.782s），全部 24 例 `lazy_compiles=0`，23 个执行例含清理墙钟 1.324605s–7.228147s（全部 ≤10.000s，比例几何用例 7.118s）。`--prepare` 最终回执 `prepare_wall_s=938.308`（含跨行尾变更全量重编），`cache_ready`/pure/batch 全 true、收敛零懒编译、`warmed_unique_messages=93`，工具 SHA-256 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`。完整日志 `formal-run-f02e.log`，逐例计时 `test_dual_pane_timings.json`。
+  - 移交 Round-3 独立终审：冻结新候选 HEAD（`reviewed_commit` 取最终候选提交 SHA），复验 F-02（非默认窗比例与 `win_w_logical`、窄窗收纳几何与最小宽、内联块一致性/文档符号准确）与全量套件；既有平台/环境/范围边界裁定沿用前两轮复审结论。
 
 ## 10. 待澄清事项
 
