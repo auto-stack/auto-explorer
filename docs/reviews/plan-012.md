@@ -6,7 +6,7 @@
 - reviewed_commit: 41500b7468cd11a6dfc36e446e5ff606f88854a9（Round 2 最终候选；首轮被审候选 `c5408bb4a15d4479a22d6e1e0b16b51e39b2f7f8` 的终审为 `needs_fix`）
 - plan_revision: r1（主检出 `docs/plans/012-explorer-layout.md`）
 - worktree / branch: 独立 clone `D:/autostack/auto-explorer-p012`，分支 `plan-012-dev`，base `cf8fc0d`；T-01 `aa9e293`、T-02 `6d7526e`、T-03 `c5408bb`、首轮 Review 文档 `04a515c`、修复 1 `41500b7`
-- [计划与验收记录](../plans/012-explorer-layout.md)（合并归档前链接 `../plans/` 下本计划）
+- [计划与验收记录](../plans/archive/012-explorer-layout.md)（合并归档前链接 `../plans/` 下本计划）
 - 最终代码冻结核验（Round 2）：复验开始与实现树检查均为 HEAD `41500b7468cd11a6dfc36e446e5ff606f88854a9`、`git status --short` 为空，`src/front/app.at` SHA-256 `c531d4502ca7a7eb115e013596c9bb4e07be0689bdaf1ef5527916aabc62e0aa`；`04a515c..41500b7` diff 仅 4 个文件（`SPEC.md`、`docs/design/explorer-layout.md`、`src/front/app.at`、`tests/test_explorer_layout.py`），未改 Review 文档。最终 Round 2 Review 文档单独作为文档专用提交落在 `41500b7` 之后，`reviewed_commit` 仍固定为 `41500b7`。
 
 > 阅读指引：下文第 1–8 节为首轮（2026-12-22，候选 `c5408bb`，outcome `needs_fix`）的原始独立终审记录，原样保留供追溯；当前有效结论与 closure 证据见文末 **§9 修复后聚焦复验（Round 2）**。
@@ -72,7 +72,7 @@
 | SD-02（`SPEC.md` §3） | **部分不一致（F-01）** | `list_phase` 五态、失败通用原因文案、`RetryLoad`/`ErrorBack` 保留 `current_path` 与历史、`focus_owner`/`FocusReturn` 模型描述与代码及真窗测试相符；但新增「Esc 唯一入口在 `ClearSelFilter`，按层优先级一次只关一层：粘贴冲突 → 重命名 → 新建 → 删除确认 → 多选删除确认 → …」对全部 `alert-dialog` 模态的物理 Esc 不可达（`app.at:2483-2498` 中这 5 个分支仅能被脚本消息直接调用 `ClearSelFilter` 触发，真实键盘 Esc 到达不了）。 |
 | SPEC §3 checkbox 计数不变量 | 保持 | 全文件 `checkbox` 仍恰好 3 处节点：行 checkbox（`app.at:929`，每行 1 个）、表头全选（`app.at:856`）、粘贴冲突模态关闭态仍在树的 checkbox（`app.at:1417`）。新增更多扩展条与状态面板均未引入 checkbox；列表模式条件由 `view_mode == "list"` 改为 `view_mode == "list" && .has_items && .load_error == ""` 只控制列表容器挂载，原代码中表头本就只在 `view_mode == "list"` 列表内，计数口径未变（测试 `test_quick_filters` 选择相关断言亦佐证）。 |
 | `ToggleDownloads` / `ToggleSidebar` 消息保留 | 保持 | 均在 `msg` 声明（`app.at:151`），处理器在（`1698`、`3750`），工具栏按钮 `onclick: .ToggleDownloads`（`title: "下载任务"`、`text "下载"`，行 524-528）与 `onclick: .ToggleSidebar`（行 451-454）真实挂载；`ToggleDownloads` 亦在 `package_actions` 中可分发。 |
-| 设计与路线回写（§5） | 基本到位（一处 merge 收尾） | `docs/design/explorer-layout.md` 已建并含快捷键冲突表；`docs/ROADMAP.md` B 项已链接设计稿 `[布局设计稿](design/explorer-layout.md)`，但尚未链接实装证据（T-05 merge 任务本身含「更新路线链接」，列入 pending closeout gates，要求 merge 时补上实装/复审链接）。 |
+| 设计与路线回写（§5） | 基本到位（一处 merge 收尾） | `docs/design/explorer-layout.md` 已建并含快捷键冲突表；`docs/ROADMAP.md` B 项已链接设计稿 `[布局设计稿](../design/explorer-layout.md)`，但尚未链接实装证据（T-05 merge 任务本身含「更新路线链接」，列入 pending closeout gates，要求 merge 时补上实装/复审链接）。 |
 
 补充代码阅读结论（用户点名核对项）：
 
