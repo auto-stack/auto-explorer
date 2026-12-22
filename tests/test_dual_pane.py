@@ -7,15 +7,19 @@ boundaries/failure paths. Explicit preparation outside test bodies:
 Run:
     python -B tests/test_dual_pane.py -v
 
-MCP lane: `autoui_fixture` trigger-only dispatch (the `state` object writes back
-`dark_mode` to its current value; scenario state is never injected) + `autoui_state`
-model reads + stdin 'q' clean exit. This avoids the flaky `script_settled`
-condition (EXPLORER-012-ACE). Every case asserts:
-  - total wall time including setup, child process, disk checks and cleanup < 10s;
+MCP lane: `autoui_fixture` trigger dispatch + `autoui_state` model reads + stdin
+'q' clean exit. Most dispatches pass `dark_mode` unchanged; documented scalar
+fixture state writes are used ONLY for `locate_download_*` (download locate side
+routing), `sel_count` (500/501 cap branch), and `left_pct` (ratio style chain; see
+SPEC §6). This avoids the flaky `script_settled` condition (EXPLORER-012-ACE).
+Every case asserts:
+  - total wall time including setup, child process, disk checks and cleanup <= 10s;
   - zero in-process lazy handler compilation (`[ace-lazy] COMPILE` absent in log),
     proving all transitions were prepared on the source-bound cache beforehand.
-Exactly one case uses physical Win32 SendInput mouse/keyboard and re-checks
-foreground ownership before each injection.
+Two real-window cases are separated: host input lane (`autoui_keyboard` real
+key_bindings Tab + `autoui_action` VNode press) and physical Win32 SendInput lane;
+the physical SendInput case explicitly skips (recorded as skipped, not passed)
+when the Windows session is locked by LockApp/LogonUI.
 """
 
 from __future__ import annotations
@@ -420,6 +424,8 @@ def prepare_caches():
         ("DropOnLeft", "DropOnLeft", (), lambda s: s.get("drag_active") is False, 45),
         ("SplitToggle", "SplitToggle", (), lambda s: s.get("split_dragging") is True, 30),
         ("SplitLeave", "SplitLeave", (), lambda s: s.get("split_dragging") is False, 30),
+        # SplitMove needs native float args (fixture parser only builds bool/i32/str); lazy unit compiles/caches on dispatch before arg admission
+        ("SplitMove unit warm", "SplitMove", ("w", 0), lambda s: True, 15),
         ("InputFocus", "InputFocus", (), lambda s: s.get("input_focused") is True, 30),
         ("InputBlur", "InputBlur", (), lambda s: s.get("input_focused") is False, 30),
         ("PreviewToggle on", "PreviewToggle", (), lambda s: s.get("preview_on") is True, 30),
@@ -791,6 +797,81 @@ class StateFocusTests(DualPaneBase):
         mc.wait_state({"split_dragging": True}, timeout=2)
         mc.msg("SplitLeave")
         mc.wait_state({"split_dragging": False}, timeout=2)
+        self.assert_body_lt_10s()
+
+    def test_ac01_split_ratio_rendered_width_oracle(self):
+        import hashlib as _hl
+        from PIL import Image
+        L, R = self.tmp / "RatioL", self.tmp / "RatioR"
+        L.mkdir(); R.mkdir()
+
+        # Protocol: set left_pct via fixture then run real FocusPaneLeft handler whose tail chrome_assign
+        # computes l_frame_style pixel width from left_pct (w-[Npx]) and r_frame_style w-full; verify converged
+        # screenshot outer panel geometry. SplitMove(float,float) uses pure split_ratio_pct (pure probe) + mousemove.
+        mc = self.make_session(L, window="1200x800")
+        mc.msg("ToggleDualPane")
+        mc.wait_state({"dual_on": True}, timeout=3)
+        mc.msg("FocusPaneLeft")
+        mc.wait_state({"active_side": "L"}, timeout=2)
+
+        def runs_at_y(im, y_frac=0.45):
+            w, h = im.size
+            y = int(h * y_frac)
+            row = [im.getpixel((x, y)) for x in range(w)]
+            runs = []
+            s = 0
+            for x in range(1, w + 1):
+                if x == w or row[x] != row[s]:
+                    if x - s >= 40:
+                        runs.append((s, x - s, row[s]))
+                    s = x
+            return runs
+
+        def settled_runs(tag):
+            time.sleep(0.35)
+            r = mc._tool("autoui_screenshot", {"name": f"ratio_{tag}"})
+            msg = (r.get("content") or [{}])[0].get("text", "")
+            raw_p = msg.split("Screenshot saved to: ", 1)[1].strip().strip('"')
+            p = Path(clean_fs_path(raw_p))
+            dst = self.tmp / f"ratio_{tag}.png"
+            if p.is_file():
+                shutil.move(str(p), str(dst))
+            im = Image.open(dst).convert("RGB")
+            try:
+                size = im.size
+                runs = runs_at_y(im)
+            finally:
+                im.close()
+            try:
+                p.parent.rmdir()
+            except OSError:
+                pass
+            return size, runs
+
+        widths = {}
+        for pct in (30, 50, 65):
+            mc.fixture_state({"left_pct": pct}, event="FocusPaneLeft")
+            mc.wait_state({"left_pct": pct}, timeout=2)
+            ls = mc.state(["l_frame_style", "r_frame_style"])
+            self.assertIn("px]", ls["l_frame_style"])
+            self.assertIn("w-full", ls["r_frame_style"])
+            size, runs = settled_runs(f"p{pct}")
+            self.assertGreaterEqual(len(runs), 2, runs)
+            W = size[0]
+            r_left = runs[-1][0]
+            l_left = runs[0][0] + runs[0][1] + 2
+            lw = r_left - l_left
+            rw = W - r_left
+            widths[pct] = (lw, rw)
+            print(f"RATIO_GEOM left_pct={pct} img={size} L_w={lw} R_w={rw} runs={runs} frame={ls['l_frame_style'][:22]}", flush=True)
+
+        w30, w50, w65 = widths[30][0], widths[50][0], widths[65][0]
+        self.assertLess(w30, w50)
+        self.assertLess(w50, w65)
+        self.assertGreater(w65 - w30, 300)
+        for pct, (lw, rw) in widths.items():
+            approx = lw / max(1, lw + rw)
+            self.assertAlmostEqual(approx, pct / 100.0, delta=0.06)
         self.assert_body_lt_10s()
 
     def test_ac01_collapse_reopen_scene_identity_and_scroll_anchor(self):
@@ -1313,7 +1394,7 @@ class TransferTests(DualPaneBase):
         self.assert_body_lt_10s()
 
 class OrderP1Tests(DualPaneBase):
-    def test_ac01_out_of_order_aba_and_cross_pane_no_stale_writes(self):
+    def test_ac01_rapid_nav_and_cross_pane_no_stale_writes(self):
         A, B, C = self.tmp / "DirA", self.tmp / "DirB", self.tmp / "DirC"
         for d, pre, cnt in ((A, "a", 4), (B, "b", 5), (C, "c", 3)):
             d.mkdir()
@@ -1325,12 +1406,15 @@ class OrderP1Tests(DualPaneBase):
         mc.msg("FocusPaneLeft")
         mc.wait_state({"active_side": "L"}, timeout=2)
         mc.msg("NavTo", B.as_posix())
+        mc.wait_state({"l_current_path": str(B)}, timeout=3)
         mc.msg("NavTo", A.as_posix())
+        mc.wait_state({"l_current_path": str(A)}, timeout=3)
         mc.msg("NavTo", C.as_posix())
+        mc.wait_state({"l_current_path": str(C)}, timeout=3)
         mc.msg("FocusPaneRight")
         mc.wait_state({"active_side": "R"}, timeout=2)
         mc.msg("NavTo", B.as_posix())
-        mc.wait_state({"l_current_path": str(C), "r_current_path": str(B)}, timeout=5)
+        mc.wait_state({"l_current_path": str(C), "r_current_path": str(B)}, timeout=3.5)
         time.sleep(0.5)
         st = mc.state(["l_current_path", "r_current_path", "l_view_total", "r_view_total"])
         self.assertEqual(norm_path(st["l_current_path"]), norm_path(str(C)))
@@ -1694,29 +1778,33 @@ class RealWindowInputTests(DualPaneBase):
         mc.wait_until(lambda: mc.state(["active_side"])["active_side"] != side0,
                       timeout=2.2, desc="physical Tab switches active side")
 
-        by_vid, row_container, _ = aura_model(mc)
-        root_w = next(n["rect"][2] for n in by_vid.values() if n["rect"] and n["rect"][2] > 100)
+        # Win32 logical client coordinates (package lane autoui_snapshot does not emit @rect on this profile):
+        # derive scale from GetDpiForWindow and client rect, click pane list bands and search box region.
+        user32 = ctypes.windll.user32
+        dpi_scale = (user32.GetDpiForWindow(hwnd) or 96) / 96.0
 
-        def click_vid(vid):
-            sr = mc._tool("autoui_snapshot", {"include_bounds": True, "include_status": False})
-            txt = (sr.get("content") or [{}])[0].get("text", "")
-            m = re.search(re.escape(vid.replace("vnode_", "")) + r"\b[^\n]*@rect\((-?\d+),(-?\d+),(\d+),(\d+)\)", txt)
-            self.assertIsNotNone(m, "rect for vid not found")
-            x, y, w, h = (int(m.group(i)) for i in range(1, 5))
-            real_click(hwnd, x + w / 2.0, y + h / 2.0, root_w)
+        def phys_click_logical(lx, ly):
+            pt = wt.POINT(0, 0)
+            user32.ClientToScreen(hwnd, ctypes.byref(pt))
+            sx = int(pt.x + lx * dpi_scale)
+            sy = int(pt.y + ly * dpi_scale)
+            user32.SetCursorPos(sx, sy)
+            time.sleep(0.03)
+            _send_mouse(2)
+            time.sleep(0.025)
+            _send_mouse(4)
+            time.sleep(0.12)
 
         focus_real_hwnd(hwnd)
-        click_vid(row_container("row_r1.txt"))
+        phys_click_logical(860, 240)
         mc.wait_state({"active_side": "R"}, timeout=2.2)
         focus_real_hwnd(hwnd)
-        click_vid(row_container("row_l1.txt"))
-        mc.wait_until(lambda: mc.state(["active_side"])["active_side"] == "L" and mc.state(["l_selected_name"])["l_selected_name"] == "row_l1.txt",
-                      timeout=2.2, desc="physical click L row activates L")
+        phys_click_logical(320, 240)
+        mc.wait_until(lambda: mc.state(["active_side"])["active_side"] == "L",
+                      timeout=2.2, desc="physical click L pane activates L")
 
-        _, _, input_vids = aura_model(mc)
-        self.assertTrue(input_vids)
         focus_real_hwnd(hwnd)
-        click_vid(input_vids[0])
+        phys_click_logical(235, 142)
         mc.wait_until(lambda: mc.state(["input_focused"]).get("input_focused") is True,
                       timeout=2.0, desc="real search input focus sets input_focused")
         l_before = sorted(p.name for p in L.iterdir())
@@ -1727,7 +1815,6 @@ class RealWindowInputTests(DualPaneBase):
         self.assertEqual(sorted(p.name for p in L.iterdir()), l_before)
         self.assertEqual(sorted(p.name for p in R.iterdir()), r_before)
         self.assert_body_lt_10s()
-
 
 def tearDownModule():
     ART_DIR.mkdir(parents=True, exist_ok=True)

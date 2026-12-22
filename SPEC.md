@@ -112,8 +112,10 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   再从目标槽镜像恢复工作字段并更新 `active_side` 与 `active_pane_id`。视图上的
   `Pane*` 参数化入口（如 `PaneSelectItem(side, id)`、`PaneNavTo(side, path)`）先切到
   目标 `side`（若与当前活动侧不同）再调用对应共享 handler。模态弹层与右键菜单提交
-  作用于发起时已切换为活动侧的工作上下文；`input_focused` 或菜单/弹层打开时快捷键
-  与 `DeleteSel` 守卫直接返回。
+  作用于发起时已切换为活动侧的工作上下文。五个跨栏/切栏快捷键（`PaneTabKey`/
+  `SwitchPaneKey`/`SwapPanesKey`/`CopyOtherKey`/`MoveOtherKey`）统一守卫 `input_focused`、
+  `addr_editing`、模态/更多菜单/右键菜单标志；`DeleteSel` 自身守卫 `input_focused` 与
+  `more_open`，其余模态键盘由框架 popover 捕获。
 - **稳定身份与活动侧**：稳定面板身份存于各槽 `panel_id`（初始左 `"P-L"`、右
   `"P-R"`）与对应槽镜像 `l_panel_id`/`r_panel_id`，窗口持有 `active_side`（`"L"`/`"R"`，
   当前屏幕槽位）与 `active_pane_id`（活动面板身份，`active_side == "L"` 时取
@@ -154,6 +156,15 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   （`l_status_line`/`r_status_line`）；非活动侧选中行 `bg-accent/25 +
   border-l-2 border-primary/40`（勾选框保留勾选），活动侧实色 `bg-accent +
   border-primary`。
+- **分隔条比例宽度机制**：比例事实源 `left_pct`（30–70 整数）经纯函数
+  `fs_util.split_ratio_pct(x)` 由 `SplitMove(x float, y float)` 映射。包面实测 `w-[N%]`
+  与 `flex-[N]` 在本双栏 `mouse-area`/`row` 容器中不改变左右渲染宽，而像素类 `w-[Npx]`
+  精确生效；因此 `chrome_assign` 在双栏开启时统一计算
+  `avail_w = win_w_logical - sidebar_w - 16`（`win_w_logical` 在 `Init` 从 `AUTO_VM_WINDOW`
+  解析初始窗口逻辑宽，缺省回退 1200；`sidebar_w` 按响应式档扣减，`sidebar_open` 为假时扣 0），
+  左栏 `l_frame_style` 用 `w-[<left_px>px] ...`（`left_px = avail_w * left_pct / 100`），
+  右栏 `r_frame_style` 用 `w-full ...`（Fill 剩余宽度），单栏收起仍为左栏 `w-full`。
+  窗口后续手动缩放时右栏自适应填充剩余空间，比例测试针对 `AUTO_VM_WINDOW` 固定窗口尺寸验证。
 - **滚动锚点宿主边界**：每侧文件区使用各自独立的溢出滚动容器（不同树位置，原生
   滚动偏移在挂载期间随槽位视图独立保持）；ACE checked 包面 `scroll` 不绑定
   `controller` 与 `onscroll`（探针：`onscroll` 未入 `package_actions`，`scroll_to`
@@ -170,9 +181,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   按钮 `ReloadCurrent`（不绑 F5）。上述五个面板快捷键 handler 统一带
   `input_focused`、`addr_editing` 与模态/更多菜单/右键菜单守卫；`input` 搜索框
   `onfocus` 绑 `PaneSearchFocus(side)` 先切到该侧再置 `input_focused=true`，
-  `onblur` 绑 `InputBlur` 复位。窄窗 `<md`（宿主断点 768px，布局稿
-  760px 的最近实现档）非活动侧经 `hidden md:flex` 收纳但槽位状态完整保留，可由
-  切换活动侧按钮/`Ctrl+J` 翻转当前单显侧。
+  `onblur` 绑 `InputBlur` 复位。双栏开启时两侧槽位容器均用纯 `flex` 并列（避免
+  `hidden` 类覆盖像素宽度类），槽位状态各自独立保留；窄屏下右栏以 `w-full` 自适应
+  吸收剩余宽度。
 
 ## 1.7 键盘面与多选（PLAN-002/004）
 
@@ -365,8 +376,8 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `{path, name, op}`，`op` 为 `"copy"`/`"cut"`），固定目标存于全局
   `xfer_target_dir`（提交时从目标槽 `current_path` 捕获为局部 `fixed_target`
   跨 `.wait` 持有）。确认提交后切换焦点、活动侧、交换位置、导航或收起双栏均不能
-  改写已提交目标。专用跨面板复制（`CopyToOther`/`CopyToOtherPane`）与移动
-  （`MoveToOther`/`MoveToOtherPane`）设 `job_from_clipboard=false`，不读写剪贴板；
+  改写已提交目标。专用跨面板复制（`CopyToOtherPane`/`PaneCrossCopy`）与移动
+  （`MoveToOtherPane`/`PaneCrossMove`）设 `job_from_clipboard=false`，不读写剪贴板；
   剪贴板粘贴 `PasteInto` 与右键 `CtxPaste` 也从显式源构造 `job_queue`，以活动/发起
   槽目录为固定目标。源列表提交时从源槽 `sel_paths` 快照，无选中时仅取明确焦点行；
   目标校验非空、`!search_mode`（禁止虚拟搜索结果集当目标目录）、`load_error == ""`
@@ -375,10 +386,11 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   或源槽 `sel_count > 500` 时置 `job_last_status = "rejected_over_500"`、toast 明确
   给出当前项数与 500 上限并整批拒绝（零写入、不静默截断前 500 项）。`cross_busy`/
   `x_active` 期间拒绝重入启动。
-- **ACE 单次往返批执行**：ACE/back-proxy（`Env.track() != "vm"`）调用后端端点
+- **ACE 后端批量端点执行（前端按 80 项分块、每块单次往返）**：ACE/back-proxy
+  （`Env.track() != "vm"`）对每 ≤80 项分块调用后端端点
   `POST /api/fs/transfer-batch`（`fs_transfer_batch(dst_dir, items_json) ->
   TransferBatchResult { done, failed, results: []FsOpResult }`），后端
-  `impl_transfer_batch` 在单次 `.wait` 内逐条调用 `impl_copy`/`impl_move`。
+  `impl_transfer_batch` 在每次调用的 `.wait` 内逐条处理该分块。
   后端 `impl_copy`/`impl_move` 与前端 VM 分支 `conflict_decision` 均遵循同一拦截
   顺序：名称合法 → canonical 源与目标目录 → **同路径 `same_path` 与目录自嵌
   `inside_source` 拦截（先于 `File.exists` 冲突判断和任何覆盖/重命名/删除）** →
@@ -465,7 +477,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `fs_util` 验证；500 项全量落盘由 `src/front/plan013_batch_probe.at` 调真实后端
   `fs_transfer_batch`（80 项分块）验证并核对 `done=500 failed=0` 与磁盘文件，前端
   `CopyToOtherPane` 的 501 拒绝/500 放行边界用 `sel_count` 标量 fixture 注入触发真实
-  handler 分支验证；ACE 同名/同路径/自嵌/ACL 拒写/跨卷拒绝均用真实磁盘与哈希对账。
+  handler 分支验证；比例宽度用 `left_pct` 标量 fixture 注入后由真实 `FocusPaneLeft`
+  handler 尾部 `chrome_assign` 重算像素宽类并做截图几何对账（`SplitMove(float,float)`
+  已体外预热缓存，其比例换算由 `split_ratio_pct` 纯探针直接覆盖）；ACE 同名/同路径/自嵌/ACL 拒写/跨卷拒绝均用真实磁盘与哈希对账。
   真窗包含两条分离用例：宿主输入通道（`autoui_keyboard` Tab 走真实 `key_bindings` 查表 +
   `ActionTarget::Event`、`autoui_action` press 走 VNode 控件 `on_click` 派发，以及模态打开
   时 Tab 归属验证）和 Win32 `SendInput` 物理键鼠车道；物理车道在会话锁屏
