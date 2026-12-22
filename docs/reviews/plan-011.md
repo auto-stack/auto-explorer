@@ -49,3 +49,24 @@
 ## 处置
 
 评审在 work 候选提交 `2d8cb4b` 上冻结给出 `needs_fix`；不改写本复审结论。下一步回 work 处理 F-01、F-02，保留 AC-02 与 AC-03 已复核的不受影响结论；修复后以同一 main 线的新候选重新冻结并复审。
+
+---
+
+## 聚焦复核（修复后）：`pass`
+
+- **review_scope**：final（repair focused acceptance） · **outcome**：`pass`
+- **reviewer**：同一独立只读评审 `review011`
+- **reviewed candidate**：`c091324e14b24f1ff1d8a67033a6383593995d1f`（含修复 `698f678`；前审 `2d8cb4b`；测量基线仍 `cf8fc0d`）
+- **limits**：只读检查 diff、harness、报告/raw 与留存 500 evidence，独立核文件哈希和标签算术，复用前次 p50/p95 复算；没有运行 harness/selftest、没有开窗口、构建或回归。报告的 0.1432 s selftest 是记录值，不是本轮重计时。
+
+### F-01：在已披露约束内解除阻断
+
+报告不再声称原始 JSON 含完整时戳；改为逐次 `input`/`valid`/`latency_ms`/`grab_ms`/错误字段。旧 80 条 attempt 原样保留，显式记载缺 legacy timestamp/identity；新增 `manifest_sha256` 和 `repair_harness_sha256` 与文件独立核对一致。修复版 `tests/measure_browse.py` 对未来运行新增 `t_input_ns`/`t_frame_ns`、冷启动纳秒锚点与 panel/request/target 字段。旧数据的时间戳缺口无法诚实回填，但 AC-01 要求的原始时间序列与可重算 p50/p95 已在，报告明确披露而非误标；按用户明确的不再开窗约束，不要求重跑来消除该项。
+
+### F-02：解除阻断
+
+新的接受门槛在冷启动/导航/点击/排序/隐藏/过滤路径都要求三条有内容行带；`validate_frame_labels` 对 ACE `labels` 核 manifest 名单并需要类型/大小/日期标签，拒绝 loading 占位文案，并接入 `state_checks`。selftest 含真实标签正例及占位、空骨架、仅名称无元数据三类负例。独立重算留存 500 evidence 的校验：**120 个 manifest 名称匹配、7 个类型类、22 个大小标签、1 个日期标签、0 个占位标签**，与提交的 raw 结果一致。
+
+### 结论与边界
+
+AC-02、AC-03 不受修复影响，保留前次 bounded pass 结论。**最终 pass**。仍披露：内容验证覆盖留存证据最终帧，不是每个历史计时帧；旧 campaign 未用更强实帧守卫重跑。未来若再允许 campaign，应补 click 超时返回无 `nf` 时保留 `t_input_ns`、冷启动超时保留 cold 锚点，再依赖超时审计数据；本次只有已保留的时长与失败记录，不把未来建议当作既有事实。

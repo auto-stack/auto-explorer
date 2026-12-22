@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-011
-status: executing
+status: reviewed
 feature_name: "性能基线与双面板架构验证"
 author: [Codex]
 created_at: 2026-12-22
@@ -74,7 +74,7 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 - [x] T-01 · work · 无前置。核对 `tests/mkbig.py`、`tests/perf_check.py` 及 NavTo，定义输入和帧事件并生成样本（AC-01）。**复审后补：修复版 harness 预留逐次原始时刻/身份字段；旧 raw 缺绝对时刻已披露且不补造。**
 - [x] T-02 · work · T-01 后新增 `tests/measure_browse.py` 与采样说明，跑正负对照，保存原始数据（AC-01、02）。**复审后补：行带结构、证据标签/manifest 核对、占位/空骨架/仅名称三类负向 selftest；旧证据最终帧复验通过，旧 campaign 受“不重开窗口”约束未重跑。**
 - [x] T-03 · work · T-02 后核实 `src/back/api.at` 与 `src/front/app.at` 的宿主能力，在新报告中记录限制并同步 §5 测量规范（AC-02、03）。
-- [ ] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
+- [x] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
 - [ ] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
 
 ## 9. 复审记录
@@ -84,6 +84,7 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 - 2026-12-22 · stage: work · PLAN-011 r2 · outcome: execution_done（T-01–T-03 / AC-01–03，失败与未测边界见报告） · 实施提交 `a98d855`（`D:/autostack/auto-explorer` main）。交付 `tests/measure_browse.py`、`docs/reports/plan-011.md`、`plan-011-raw.json`、`plan-011-missing.json`、SPEC §1/§6、DESIGN §13.9、ROADMAP A 报告链接。实测绑定基线快照 `cf8fc0d`（产品源同 `fb6e71a`；PLAN-012 随后已合入 main，新布局未假作此基线）；500 项 20 次真窗采样（导航/换列/隐藏 20/20 有效，过滤 19/20 有效 + 1 次 120s 超时），状态核对通过；0 状态成功但冷启动稳定帧未取得，5000/8000/8001/10000 在 ACE `InstrSteps 1,000,000` 被拒绝，可达 0，缺失清单在 `plan-011-missing.json`。Vue 生成复现 `source.module-missing`（20.5s），A2R 无 Linux 工具/就绪包未运行。用户指示：5000 以上不再重复测、不要继续打开窗口。next: 独立复审 T-04。
 - 2026-12-22 · stage: review · PLAN-011 r2 · review_scope: final · outcome: needs_fix · 独立评审 `review011` 复核 `2d8cb4b`，AC-02 pass、AC-03 披露边界可接受；AC-01 的 F-01（raw 缺逐次 t_input/时间点/面板/请求/目标身份，报告误称含完整时戳）与 F-02（真行/占位只靠亮像素计数，缺清单校验和负向 selftest）阻断。正文见 [复审](../reviews/plan-011.md)。next: 回 work 修复 F-01/F-02，再复核。
 - 2026-12-22 · stage: work(repair) · PLAN-011 r2 · outcome: repair submitted for focused re-review · 修复提交 `698f678`：`tests/measure_browse.py` 新增三条真行带与证据 labels manifest 内容核对、占位/空骨架/仅名称负向 selftest；对留存 500 evidence 的最终帧离线复验（120 个可见名称、类型/大小/日期、无占位文案）。未来运行保存 `t_input_ns/t_frame_ns`、冷启动起止点和 panel/request/target 身份；旧 raw 不回填伪造时刻，报告已删除“完整时戳”误述并明确旧 campaign 未用加强守卫重跑。selftest PASS 0.1432 s；复算原 p50/p95 不变。用户仍：不重开桌面窗口、不重复测 5000+。next: 对 `698f678` 做聚焦复核。
+- 2026-12-22 · stage: review · PLAN-011 r2 · review_scope: final（repair focused acceptance） · outcome: pass · 独立 `review011` 复核候选 `c091324`（修复 `698f678`）：F-01 在已披露的旧 raw 缺绝对时刻限制下解除阻断（未来字段已添、原 80 条时延与超时原样保留，不再误称完整时戳）；F-02 解除阻断（三条有内容行带、labels 对 manifest 核验、占位/空骨架/仅名称负例 selftest；留存 500 evidence 独立重算 120 名称匹配、7 类类型、22 大小、1 日期、0 占位）。[复审](../reviews/plan-011.md)。next: merge T-05。
 
 ## 10. 待澄清事项
 
