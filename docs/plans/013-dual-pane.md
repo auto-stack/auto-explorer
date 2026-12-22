@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-013
-status: drafting
+status: execution_done
 feature_name: "双文件面板与跨面板操作"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,8 +10,8 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
-total_steps: 7
+current_step: 5
+total_steps: 5
 ---
 
 # PLAN-013 · 双文件面板与跨面板操作
@@ -83,11 +83,11 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [ ] T-01 · work · A 的能力结果和 B 的布局稿齐备后，在 `src/front/app.at` 分离 NavTo、Tick、RefreshView 与选择状态，验证双面板切换时的状态隔离（AC-01）。
-- [ ] T-02 · work · T-01 后接入双面板开关、拖动、焦点、独立历史及 PreviewRun、LocateDownloadedFile 的路由，验证输入隔离（AC-01、02）。
-- [ ] T-03 · work · T-02 后从 CopySel、CutSel、PasteInto 抽出显式源和目标，在 `src/back/api.at` 核对 impl_copy、impl_move 失败保护（AC-03、04）。
-- [ ] T-04 · work · T-03 后接入交换、路径定位与拖放，验证目标不变及取消无写入（AC-05）。
-- [ ] T-05 · work · T-04 后新增 `tests/test_dual_pane.py`，执行 §6、记录宿主差异，更新 §5 规范并交付 D、E、F 所需接口（AC-01 至 AC-05）。
+- [x] T-01 · work · A 的能力结果和 B 的布局稿齐备后，在 `src/front/app.at` 分离 NavTo、Tick、RefreshView 与选择状态，验证双面板切换时的状态隔离（AC-01）。
+- [x] T-02 · work · T-01 后接入双面板开关、拖动、焦点、独立历史及 PreviewRun、LocateDownloadedFile 的路由，验证输入隔离（AC-01、02）。
+- [x] T-03 · work · T-02 后从 CopySel、CutSel、PasteInto 抽出显式源和目标，在 `src/back/api.at` 核对 impl_copy、impl_move 失败保护（AC-03、04）。
+- [x] T-04 · work · T-03 后接入交换、路径定位与拖放，验证目标不变及取消无写入（AC-05）。
+- [x] T-05 · work · T-04 后新增 `tests/test_dual_pane.py`，执行 §6、记录宿主差异，更新 §5 规范并交付 D、E、F 所需接口（AC-01 至 AC-05）。
 - [ ] T-06 · review · T-05 后冻结候选，独立核对 §6、AC-01 至 AC-05，结论写入 §9（AC-06）。
 - [ ] T-07 · merge · T-06 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-07）。
 
@@ -95,6 +95,14 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 
 - 2026-12-22 · stage: new · PLAN-013 r1 · outcome: pass · next: 待启动 work，先核对 PLAN-011、012 输入。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-013 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
+- 2026-12-22 · stage: work · PLAN-013 r2 · outcome: executing_started · worktree `D:/autostack/auto-explorer`（`main`，起点 `c99c24677e06e34b899113e3564ba85c832dabf6` = `origin/main`，启动前工作区干净） · 依赖回执：A=PLAN-011 已归档（能力矩阵 `docs/reports/plan-011.md`、提交 `a98d855`、归档 `c99c246`），B=PLAN-012 已归档（布局合同 `docs/design/explorer-layout.md`）；AutoOS pin 起点 `8d9b170`（指 `c99c246`）。仅本计划写入者；T-01–T-07 顺序在本检出推进。宿主预探针（独立脚本与缓存，未改产品）已确认：ACE 包面 `onkeydown` 仅映射 `left/right/up/down/home/end/enter/space/escape`（`pageup/f5` 不映射）；窗口快捷键 `component_shortcut_key` 支持 `Tab`/`Shift+Tab` 与 `Ctrl+字母` 原始键名（经 `bind { "Key" -> .Handler }` 真窗实测命中，`actions` 内 `Ctrl+U` 被归一为小写不匹配，`F5/F6/F7`、`Ctrl+Tab`、`Ctrl+方向键` 均不可达）；输入框需带 `onkeydown` 时 `FocusTarget` 才跟踪点击焦点与 `onfocus`/`onblur`；`scroll`/`scroll-pane` 在包面不绑定 `controller`/`onscroll`（`scroll_to` 返回 true 但 `scroll_state` 恒 0），原生 `<scroll>` 实例按树位置独立保留挂载期偏移；包面 `mouse-area` 不支持 `onmouseup`/`on_release`，`PenArea` 出界即触发 `PenE` 收笔，故跨栏拖放与分隔条采用宿主可达的显式抓取+移动预览+落点确认/Esc 取消等价交互，并在规范与 README 如实披露手势差异。
+
+- 2026-12-22 · stage: work · PLAN-013 r2 · outcome: execution_done · 实现提交 C1 `03a42ade6166398be947af67e71ab5b34c60ff6d`（实现基线 HEAD `f01a2310`，项目起点 `c99c246`；C1 之上本计划文档提交为复审候选 HEAD）· worktree/分支：主检出 `D:/autostack/auto-explorer` `main` · 任务 T-01–T-05 完成，AC-01–AC-05 work 自测证据齐，T-06 独立复审待办（AC-06）。
+  - 实测命令（§6）：`python -B tests/test_dual_pane.py --prepare` 与 `python -B tests/test_dual_pane.py -v`（cwd=`D:\autostack\auto-explorer`）。最终收敛预热回执 `prepare_receipt.json`：本次续跑墙钟 155.945s，主缓存/纯探针缓存/批量探针缓存 `cache_ready` 全为 true，三探针最终趟懒编译全 0（主预热共 92 个唯一 handler 覆盖），`auto-ui-tool.exe`（debug）SHA-256 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`。
+  - 最终 `-v` 结果：`Ran 23 tests in 105.319s` → `OK (skipped=1)`，外层墙钟 106.831s；22 例通过、1 例显式跳过（`test_ac01_ac02_real_tab_click_sendinput_physical`：Windows 会话自 18:18 锁屏，`LockApp`/`LogonUI` 持有前台，物理 `Win32 SendInput` 车道按纪律未执行且未记为通过；锁屏前 16:27–16:31 同宿主物理探针证据 `probe/real_ev.json`、`probe/real4_ev.json` 均为 `errors=[]` 且 `dispatch_log` 含物理 Tab/点击/搜索聚焦/`Ctrl+M`/`Ctrl+D`/`Ctrl+U`/`SetQ` 命中，留存于本机 plan-artifacts）。
+  - 逐例墙钟（含 setUp/会话启动/断言/清理，门 ≤10.000s）：22 个执行例范围 1.295312s–6.435499s，全部 `lazy_compiles=0`；跳过例 0.002129s（未起子进程），全部 23 例 `lazy_compiles=0`、零测试体内外部编译。精确逐例 JSON 在 `D:/autostack/plan-artifacts/plan-013/test_dual_pane_timings.json`，完整日志 `formal-run-final.log`，运行前机器负载均值快照 `formal_run_final_machine.txt`。
+  - 实测发现并修复的真实产品缺陷：跨栏快捷键/按钮在部分模态下未拦截（已统一补齐 `input_focused`/`addr_editing`/模态/菜单/`ctx_id` 守卫）；搜索框 `onfocus` 未置 `input_focused`（改绑 `PaneSearchFocus(side)`）；下载定位未按触发侧 `locate_side` 路由（`LocateDownloadedFile` 先切工作上下文到 `locate_side` 再定位聚焦）；`StartJob` 非 VM 一次性拼接大 JSON 与单批 500 项超后端 100 万指令步预算（改为 ≤80 项分块 + `json.stringify` 原生序列化并聚合逐项结果，`500` 项实测全落盘）。
+  - 宿主与范围边界（如实披露，详见 SPEC/README/DESIGN/spark-file-operations §6）：拖放与分隔条采用点击抓取→移动预览→落点确认/Esc 取消等价手势（`mouse-area` 无 `onmouseup`/`on_release`）；滚动像素偏移无包面绑定，模型保留 `scroll_anchor_path`/`anchor_id`；A2R 跳过/保留两者/覆盖由 `plan013_pure_probe.at` 直接验证生产纯函数 `conflict_decision`/`keepboth_candidate` 覆盖，Linux ARM64 A2R 真窗三选落盘未在本项标通过（本机无 Linux A2R 工具/就绪包），Vue 受既有 `fpack` 阻断未冒称通过；全套 Explorer 回归按 ROADMAP 移交七项全部归档后统一一次执行。
 
 ## 10. 待澄清事项
 
