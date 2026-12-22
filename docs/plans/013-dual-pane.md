@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-013
-status: executing
+status: execution_done
 feature_name: "双文件面板与跨面板操作"
 author: [Codex]
 created_at: 2026-12-22
@@ -105,6 +105,13 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
   - 宿主与范围边界（如实披露，详见 SPEC/README/DESIGN/spark-file-operations §6）：拖放与分隔条采用点击抓取→移动预览→落点确认/Esc 取消等价手势（`mouse-area` 无 `onmouseup`/`on_release`）；滚动像素偏移无包面绑定，模型保留 `scroll_anchor_path`/`anchor_id`；A2R 跳过/保留两者/覆盖由 `plan013_pure_probe.at` 直接验证生产纯函数 `conflict_decision`/`keepboth_candidate` 覆盖，Linux ARM64 A2R 真窗三选落盘未在本项标通过（本机无 Linux A2R 工具/就绪包），Vue 受既有 `fpack` 阻断未冒称通过；全套 Explorer 回归按 ROADMAP 移交七项全部归档后统一一次执行。
 
 - 2026-12-22 · stage: review · PLAN-013 r2 · outcome: needs_fix · reviewed_commit `9b76bcf4758ac8494de93038854a63d6b3f675d0`（代码 C1 `03a42ad`；work 基线 `f01a2310`、起点 `c99c246`）· baseline 复核一致 · affected: AC-01 / SD-01（阻断 F-01：`w-[N%]` 比例宽在 ACE 包面双栏未改变渲染宽度，30/50/65 收敛帧均 1015px，AC-01「比例可调」未兑现；`tests/test_dual_pane.py:789-793` 仅测初值与布尔开关）；非阻断记录 N-1（锁屏跳过物理例 `@rect`/`root_w` 隐患）、N-2（ABA/乱序弱断言）、N-3（ACE 同步 `StartJob` 提交后干扰窗口窄）、N-4（500/501 标量注入与批量探针直接/间接边界、VM `keepboth` 99 冲突漏计边缘）、N-5（93/92 计数、`CopyToOther` 别名、`DeleteSel` 守卫措辞、docstring 与 README Esc 措辞）· AC-06 已独立复核并分清 ACE 实测 / A2R 纯函数与真窗缺口（物理 SendInput 因 LockApp 锁屏 skipped=1 未计入通过；22 pass 执行例 2.359–7.831s 均 ≤10s、全部 lazy=0；A2R 真窗三选未测列入平台缺口，Vue fpack 既有阻断与七项后全套回归按合同保留）· next: work 在 `main` 有界修复 F-01（改用实测有效的比例宽度机制、体外预热 `SplitMove`、补比例与渲染宽变化断言并顺手处理 N-1/N-5 文档精度项）后冻结新候选，交独立复审做 F-01 收敛几何复验与正式套件重验，通过后再置 `reviewed` 进入 merge · 详见 [plan-013 终审](../reviews/plan-013.md)。
+
+- 2026-12-22 · stage: work · PLAN-013 r2 · outcome: execution_done（第 1 轮 needs_fix 有界修复完成，修复预算累计 1/3）· 被审旧基线 `9b76bcf`（round-1 review 文档提交 `f459b2b`）· 修复实现提交 C3 `34338617997ce0410c2431370193e406418e77c5`（C3 之上本计划文档提交为新复审候选 HEAD）· 分支/检出：主检出 `main`（`D:/autostack/auto-explorer`），工作区提交后干净，无他人 WIP 混入 · 未改 Plan r2 合同/AC 文本。
+  - F-01 根因与修复：原 `w-[N%]` 与 `flex-[N]` 在本双栏行容器不产生比例宽度（实测两侧恒 1015px），且 `hidden md:flex` 中 `hidden` 类覆盖像素宽；现统一双栏纯 `flex` + 左栏像素宽 `w-[left_px px]`（`chrome_assign` 单点生成，`left_px = avail_w * left_pct / 100`，`avail_w` 由 `Init` 解析的 `win_w_logical` 扣响应式侧栏宽与间隙得到）+ 右栏 `w-full` Fill 剩余宽，单栏保持 `w-full`。正式新增用例 `test_ac01_split_ratio_rendered_width_oracle` 以真实 `FocusPaneLeft` 尾部重算样式并对拍截图做像素几何对账，实测 `left_pct` 30/50/65 对应左栏像素宽单调显著变化、比例误差 <0.005。
+  - `SplitMove` 已纳入体外 `--prepare` 预热清单（宿主 fixture 参数解析仅产 bool/i32/str，预热在 admission 拒绝前完成懒单元编译落盘；真窗 `onmousemove` 原生浮点链路与纯函数 `split_ratio_pct` 保持不变）。
+  - 顺手闭环 N-1（物理 SendInput 备用例坐标改为 Win32 `GetDpiForWindow`/`ClientToScreen` 逻辑坐标，不再依赖包面为空的 `@rect`；锁屏下仍显式跳过）、N-2（改名 `test_ac01_rapid_nav_and_cross_pane_no_stale_writes` 并逐次等导航落定；宿主 fixture `InFlight` 在途合并边界如实记录，不再宣称模拟并发乱序回包）、N-4 附带边缘（VM `keepboth` 2..100 全占用分支补计 `paste_failed` 与 `fail:` 项，VM-only）、N-5 全部文档精度项（`CopyToOtherPane` 名称、分块标题、`DeleteSel` 守卫措辞、测试 docstring 注入披露、README Esc 模态措辞；`93` handler 计数与新回执一致；`explorer-layout.md` 互链按复审安排留 merge 处理）。
+  - 复测证据（work 本轮实测）：`--prepare` 最终收敛回执 `prepare_wall_s=612.435`，`cache_ready`/pure/batch 全 true，三探针零懒编译，`warmed_unique_messages=93`，工具 SHA-256 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`。正式 `python -B tests/test_dual_pane.py -v` 结果 `Ran 24 tests in 115.345s` → `OK (skipped=1)`（外层墙钟 116.875s）：23 例通过、1 例锁屏物理 SendInput 显式跳过（未计通过），全部 24 例 `lazy_compiles=0`，23 个执行例总墙钟范围 1.430738s–7.801342s（含 setup/子进程/断言/清理，均 ≤10.000s）。日志 `D:/autostack/plan-artifacts/plan-013/formal-run-r1fix4.log`，逐例计时 `test_dual_pane_timings.json`。
+  - 移交 Round-2 独立复审：冻结新候选 HEAD，核对 F-01 收敛像素宽关闭判据、N-1..N-5 处理结果与全量 `-v` 套件；已声明边界（锁屏物理 SendInput 待测、Linux A2R 三选真窗未测 vs 生产纯函数覆盖、Vue `fpack` 阻断、手势适配、七项后全套回归）维持 §9 原记录。
 
 ## 10. 待澄清事项
 
