@@ -116,7 +116,8 @@
     "hidden": "20 measured real clicks on eye toolbar toggling show_hidden; setup starts hidden=false; 20 -> false final",
     "filter": "each measured input is a real keydown F in focused search; after each usable result the query is reset by Escape (setup), or real Up/Back if Escape did not restore the body(within timeout); reset outcome stored in filter_reset. Start query empty; valid result requires a new nonempty row+metadata text frame within 120s. timeout kept as failure.",
     "capture_limit": "foreground contended by unrelated auto-ui-tool jobs; huge variation in times (e.g. filter trial12) retained rather than discarded",
-    "no_internal_timing_used": "all latency_ms are external real-input->observed-frame values; last_snapshot_ms/last_derive_ms=-1 in evidence and are not used"
+    "no_internal_timing_used": "all latency_ms are external real-input->observed-frame values; last_snapshot_ms/last_derive_ms=-1 in evidence and are not used",
+    "saved_timestamp_limit": "The retained 80 attempts were produced before independent review. They contain latency_ms, grab_ms, frame_sig and validity/error but do not contain absolute t_input/t_frame or per-attempt panel/request/target fields. The repaired harness now stores those fields plus three-row-band and retained-label manifest validation for future runs. Per the user instruction not to reopen the desktop window, the 20-trial campaign was not re-run."
   },
   "trials_requested": 20,
   "statistics": {
@@ -3172,5 +3173,48 @@
       "key": "F",
       "timeout_ms": null
     }
-  ]
+  ],
+  "frame_content_validation": {
+    "ok": true,
+    "expected_visible": 500,
+    "matched_names": 120,
+    "matched_sample": [
+      "dir-00010",
+      "dir-00020",
+      "dir-00040",
+      "dir-00050",
+      "dir-00070"
+    ],
+    "type_labels": [
+      "代码",
+      "其他",
+      "压缩包",
+      "图片",
+      "文件夹",
+      "文档",
+      "音视频"
+    ],
+    "size_labels": [
+      "20.5 KB",
+      "77 B",
+      "78 B",
+      "79 B",
+      "80 B"
+    ],
+    "date_labels": [
+      "2026-12-22 04:07"
+    ],
+    "placeholder_labels": []
+  },
+  "raw_timestamp_limit": "The retained 80 attempts were produced before independent review. They contain latency_ms, grab_ms, frame_sig and validity/error but do not contain absolute t_input/t_frame or per-attempt panel/request/target fields. The repaired harness now stores those fields plus three-row-band and retained-label manifest validation for future runs. Per the user instruction not to reopen the desktop window, the 20-trial campaign was not re-run.",
+  "manifest_sha256": "38b22f4ea8af54901e042891dc92dbcbf6419962c9430fc6545acb4521c72c6f",
+  "repair_harness_sha256": "e2e8b152d9eef4690721bcec8c5388e77ded41e27333ae4819bbb37e9d3f5ca7",
+  "repaired_harness_changes": [
+    "records t_input_ns/t_frame_ns and single-main/request_seq/target_directory on future attempts",
+    "cold result records spawn/window/first-row/metadata/ready monotonic nanoseconds",
+    "requires three populated row bands in addition to first row+metadata for usable result",
+    "validates retained ACE evidence labels against manifest names plus type/size/date labels; negative placeholder/skeleton/name-only selftest",
+    "protocol label r2"
+  ],
+  "post_review_frame_content_validation": "validate_frame_labels applied offline to retained measurements-500/evidence/ace-500.json: matched 120 manifest names, type/size/date labels present, no placeholder labels. This validates the final retained frame content, not every intermediate accepted frame."
 }

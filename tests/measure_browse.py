@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PLAN-011 browsing baseline and sampling protocol.
+"""PLAN-011 r2 browsing baseline and sampling protocol.
 
 This file is a measurement campaign, not a daily unittest.  It has four
 explicit commands:
@@ -22,7 +22,7 @@ Default outputs:
 Final durable report copies:
   docs/reports/plan-011.md, docs/reports/plan-011-raw.json
 
-Quantile rule (PLAN-011 r1 section 5): sort valid samples ascending; p50 is
+Quantile rule (PLAN-011 r2 section 5): sort valid samples ascending; p50 is
 item ceil(0.50*n), p95 is item ceil(0.95*n).  With n == 0 both are null and
 failures remain explicit.  A timeout is never replaced by an internal timing
 field or a placeholder row.
@@ -69,6 +69,7 @@ BASE_W, BASE_H = 2586, 1671
 ROI_NAME = (450, 250, 1800, 336)
 ROI_META = (1810, 250, 2550, 336)
 ROI_ROW2 = (450, 338, 2550, 424)
+ROI_ROW_BANDS = ((450, 250, 2550, 336), (450, 338, 2550, 424), (450, 426, 2550, 512))
 ROI_BODY = (384, 248, 2586, 1671)
 PT_UP = (320, 108)
 PT_BACK = (170, 108)
@@ -128,6 +129,32 @@ def recompute_stats(records):
         }
         out[f"{size}:{group}"] = entry
     return out
+
+
+def validate_frame_labels(evidence, expected_names):
+    """F-02: require retained real manifest names and row metadata in a frame.
+
+    This is the content check applied after the ACE evidence is captured.  A
+    loading placeholder such as `正在加载目录…` plus `正在读取文件与属性` has no
+    manifest name, so it is rejected by this pure function.  The pixel
+    predicate additionally requires three populated row bands before a frame
+    can be accepted as a populated result.
+    """
+    expected = set(expected_names or [])
+    labels = []
+    for frame in (evidence or {}).get("frames") or []:
+        labels.extend(x for x in (frame.get("labels") or []) if isinstance(x, str))
+    matched = sorted(set(labels) & expected)
+    type_labels = sorted({x for x in labels if x in {"文件夹", "文档", "图片", "音视频", "代码", "压缩包", "其他"}})
+    size_labels = sorted({x for x in labels if re.match(r"^(?:—|\d+(?:\.\d+)?\s*[KMGTP]?B)$", x)})
+    date_labels = sorted({x for x in labels if re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$", x)})
+    placeholder = [x for x in labels if "正在加载目录" in x or "正在读取文件与属性" in x]
+    need = min(3, len(expected))
+    ok = bool(need and len(matched) >= need and type_labels and size_labels and date_labels and not placeholder)
+    return {"ok": ok, "expected_visible": len(expected), "matched_names": len(matched),
+            "matched_sample": matched[:5], "type_labels": type_labels,
+            "size_labels": size_labels[:5], "date_labels": date_labels[:5],
+            "placeholder_labels": placeholder}
 
 
 def normalise_sizes(text):
@@ -264,7 +291,7 @@ def build_corpus(root, sizes):
     boundary = build_boundary(root / "boundary")
     manifest = {"created_at": now_iso(), "root": str(root), "sizes": list(sizes),
                 "cases": cases, "boundary": boundary,
-                "protocol": "PLAN-011 r1; prefix-identical mkbig layouts; dot-hidden transform is deterministic"}
+                "protocol": "PLAN-011 r2; prefix-identical mkbig layouts; dot-hidden transform is deterministic"}
     (root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest
 
@@ -543,6 +570,9 @@ class AceWindow:
         row2 = bright(ROI_ROW2)
         row_present = row_name >= max(15, int(30 * sx * sy))
         meta_present = row_meta >= max(15, int(25 * sx * sy))
+        band_bright = [bright(b) for b in ROI_ROW_BANDS]
+        row_band_populated = [v >= max(20, int(45 * sx * sy)) for v in band_bright]
+        three_rows_present = sum(row_band_populated) >= 3
         body = im.crop(box(ROI_BODY))
         sig_full = hashlib.blake2b(body.tobytes(), digest_size=16).hexdigest()
         # Bright-ink mask only: row hover/accent backgrounds (dim blue-gray)
@@ -553,7 +583,8 @@ class AceWindow:
                               digest_size=16).hexdigest()
         return {"im": im, "rect": rect, "sx": sx, "sy": sy, "t_ns": t_end, "grab_ms": grab_ms,
                 "sig": sig, "sig_full": sig_full, "row_present": row_present, "meta_present": meta_present,
-                "row2_present": row2 >= max(15, int(18 * sx * sy))}
+                "row2_present": row2 >= max(15, int(18 * sx * sy)),
+                "row_band_populated": row_band_populated, "three_rows_present": three_rows_present}
 
     def point(self, f, pt):
         return int(round(pt[0] * f["sx"])), int(round(pt[1] * f["sy"]))
@@ -578,8 +609,11 @@ class AceWindow:
             if target_sig is not None:
                 reached = nf["sig"] == target_sig
             else:
-                reached = nf["sig"] != f["sig"] and nf["row_present"] and nf["meta_present"]
+                reached = (nf["sig"] != f["sig"] and nf["row_present"] and
+                           nf["meta_present"] and nf["three_rows_present"])
             if reached:
+                nf = dict(nf)
+                nf["t_input_ns"] = t0
                 return nf, (nf["t_ns"] - t0) / 1e6, None, False
         return None, None, f"timeout {timeout_ms}ms: no new usable row frame", True
 
@@ -661,7 +695,7 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 # of a new window's life.  PrintWindow can briefly return the
                 # previous occupant of a just-created HWND; one stale bright
                 # frame must not become a fake row success (seen at N=10000).
-                eligible = f["row_present"] and f["meta_present"] and (
+                eligible = f["row_present"] and f["meta_present"] and f["three_rows_present"] and (
                     f["t_ns"] - w.window_ns >= 200_000_000)
                 if eligible:
                     if ready_streak == 0:
@@ -689,12 +723,15 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
             "metadata_ms": None if t_meta is None else (t_meta - w.spawn_ns) / 1e6,
             "ready_ms": (ready["t_ns"] - w.spawn_ns) / 1e6,
             "captures": captures, "window": ready["rect"], "scale": [ready["sx"], ready["sy"]],
+            "spawn_t_ns": w.spawn_ns, "window_t_ns": w.window_ns,
+            "first_row_t_ns": t_row, "metadata_t_ns": t_meta, "ready_t_ns": ready["t_ns"],
+            "time_origin": "time.perf_counter_ns in the measurement process",
             "empty_stability_confirmation": n == 0,
         }
         print(f"N={n} cold ready={result['cold']['ready_ms']:.1f}ms row={result['cold']['first_row_ms']} meta={result['cold']['metadata_ms']}", flush=True)
         sample_sig = ready["sig"]
         if n > 0:
-            if not (ready["row_present"] and ready["meta_present"]):
+            if not (ready["row_present"] and ready["meta_present"] and ready["three_rows_present"]):
                 raise RuntimeError("cold start stopped without row+metadata")
 
         # Navigation uses real toolbar clicks: Up loads the one-row parent,
@@ -717,13 +754,16 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 # Same full-window/list result as the initial sample frame.
                 if not (nf["row_present"] or n == 0):
                     ok = False; err = "new frame has no row"
-                if n > 0 and not nf["meta_present"]:
-                    ok = False; err = "new frame lacks metadata"
+                if n > 0 and not (nf["meta_present"] and nf["three_rows_present"]):
+                    ok = False; err = "new frame lacks metadata or three real row bands"
                 if nf["sig"] != sample_sig:
                     ok = False; err = f"new-frame signature differs from settled sample (row={nf['row_present']})"
             result["navigate"].append({
                 "sample_size": n, "group": "navigate", "metric": "first_row_to_operable_screen_ms",
                 "trial": i + 1, "input": "real mouse release on Back toolbar button",
+                "panel_id": "single-main", "request_seq": i + 1, "target_directory": str(sample),
+                "t_input_ns": nf.get("t_input_ns") if nf else None,
+                "t_frame_ns": nf.get("t_ns") if nf else None,
                 "valid": bool(ok), "latency_ms": ms if ok else None,
                 "timed_out": bool(to), "error": None if ok else (err or "not sent"),
                 "phase": "first_in_process_access" if i == 0 else "repeat_access",
@@ -731,8 +771,12 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 "metadata_ms": None if n == 0 else ms,
                 "empty_state_ms": ms if n == 0 and ok else None,
                 "frame_sig": nf["sig"] if nf else None,
+                "t_input_ns": nf.get("t_input_ns") if nf else None,
+                "t_frame_ns": nf.get("t_ns") if nf else None,
                 "row_present": None if nf is None else nf["row_present"],
                 "meta_present": None if nf is None else nf["meta_present"],
+                "three_rows_present": None if nf is None else nf["three_rows_present"],
+                "row_band_populated": None if nf is None else nf["row_band_populated"],
                 "grab_ms": None if nf is None else nf["grab_ms"],
                 "timeout_ms": WAIT_MS if not ok else None,
             })
@@ -808,14 +852,14 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 cur = w.observe()
                 time.sleep(0.15)
             nf, _, warm_to, _ = w.wait_frame(
-                lambda x: x["sig"] != original and x["row_present"] and x["meta_present"],
+                lambda x: x["sig"] != original and x["row_present"] and x["meta_present"] and x["three_rows_present"],
                 0, WAIT_MS)
             while warm_to and warm_sent < 5:
                 w.click_unmeasured(cur, PT_SIZE_HEADER)
                 warm_sent += 1
                 cur = w.observe()
                 nf, _, warm_to, _ = w.wait_frame(
-                    lambda x: x["sig"] != original and x["row_present"] and x["meta_present"],
+                    lambda x: x["sig"] != original and x["row_present"] and x["meta_present"] and x["three_rows_present"],
                     0, WAIT_MS)
             result["sort_warmup"] = {"clicks_sent": warm_sent, "timed_out": warm_to}
             if not warm_to and nf is not None:
@@ -827,6 +871,9 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 result["sort"].append({
                     "sample_size": n, "group": "sort", "metric": "result_frame_ms",
                     "trial": i + 1, "input": "real mouse release on Size column header",
+                    "panel_id": "single-main", "request_seq": i + 1, "target_directory": str(sample),
+                    "t_input_ns": nf.get("t_input_ns") if nf else None,
+                    "t_frame_ns": nf.get("t_ns") if nf else None,
                     "expected_transition": "size asc" if i % 2 == 0 else "size desc",
                     "valid": ok, "latency_ms": ms if ok else None, "timed_out": to,
                     "error": err, "frame_sig": nf["sig"] if nf else None,
@@ -847,6 +894,9 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 result["hidden"].append({
                     "sample_size": n, "group": "hidden_toggle", "metric": "result_frame_ms",
                     "trial": i + 1, "input": "real mouse release on show/hidden toolbar button",
+                    "panel_id": "single-main", "request_seq": i + 1, "target_directory": str(sample),
+                    "t_input_ns": nf.get("t_input_ns") if nf else None,
+                    "t_frame_ns": nf.get("t_ns") if nf else None,
                     "expected_state": "show_hidden=true" if i % 2 == 0 else "show_hidden=false",
                     "valid": ok, "latency_ms": ms if ok else None, "timed_out": to,
                     "error": err, "frame_sig": nf["sig"] if nf else None,
@@ -875,7 +925,10 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 if t0 is None:
                     result["filter"].append({
                         "sample_size": n, "group": "filter_keystroke", "metric": "result_frame_ms",
-                        "trial": i + 1, "input": label, "valid": False, "latency_ms": None,
+                        "trial": i + 1, "input": label,
+                        "panel_id": "single-main", "request_seq": i + 1, "target_directory": str(sample),
+                        "t_input_ns": None, "t_frame_ns": None,
+                        "valid": False, "latency_ms": None,
                         "timed_out": False, "error": "real keyboard input not sent; foreground not acquired",
                         "key": "F", "timeout_ms": None,
                     })
@@ -886,12 +939,15 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
                 nf = None
                 while time.monotonic() < deadline:
                     f = w.observe()
-                    if f["sig"] != base and f["row_present"] and f["meta_present"]:
+                    if (f["sig"] != base and f["row_present"] and f["meta_present"]
+                            and f["three_rows_present"]):
                         nf = f; break
                 ok = nf is not None
                 result["filter"].append({
                     "sample_size": n, "group": "filter_keystroke", "metric": "result_frame_ms",
                     "trial": i + 1, "input": label, "valid": ok,
+                    "panel_id": "single-main", "request_seq": i + 1, "target_directory": str(sample),
+                    "t_input_ns": t0, "t_frame_ns": nf["t_ns"] if nf else None,
                     "latency_ms": (nf["t_ns"] - t0) / 1e6 if ok else None,
                     "timed_out": not ok, "error": None if ok else f"result did not change within {filter_timeout_ms}ms after real key",
                     "key": "F", "timeout_ms": None if ok else filter_timeout_ms,
@@ -955,6 +1011,9 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
             d.get("msg") for d in (ev.get("dispatch_log") or [])]
         result["evidence_package_events"] = None if ev is None else (ev.get("package_events") or [])
         st = result["evidence_state"]
+        frame_check = (validate_frame_labels(ev, case.get("names") or [])
+                       if n > 0 and ev is not None else None)
+        result["frame_content_validation"] = frame_check
         expected_hidden = bool(trials % 2) if n > 0 else False
         if n <= 8000:
             expected_visible = max(0, n - hidden_count) if not expected_hidden else n
@@ -975,6 +1034,7 @@ def measure_one(case, out_dir, tool, log_dir, trials, cold_timeout_ms=COLD_WAIT_
             "hidden_state": bool(st.get("show_hidden")) == expected_hidden,
             "selected_cleared": st.get("selected_id") == -1,
             "pending_refresh": not st.get("pending_refresh"),
+            "frame_content_labels": (True if n == 0 else bool(frame_check and frame_check.get("ok"))),
         }
         result["state_checks"] = checks
         result["state_ok"] = all(checks.values())
@@ -1121,12 +1181,12 @@ def cmd_measure(args):
         print(f"N={n} state_ok={r.get('state_ok')} fatal={r.get('fatal_error')} evidence_errors={r.get('evidence_errors')}", flush=True)
         cases_out.append({k: r.get(k) for k in (
             "sample_size", "sample_path", "planned_trials", "cold", "operability",
-            "sort_warmup", "filter_reset",
+            "sort_warmup", "filter_reset", "frame_content_validation",
             "evidence_state", "evidence_errors", "evidence_present", "evidence_frames_rendered",
             "evidence_dispatch_messages", "evidence_package_events", "final_rect", "final_scale",
             "capture_ms_last", "state_checks", "state_ok", "fatal_error")})
         # Save partial progress after every size so interrupted runs retain raw rows.
-        raw = {"protocol": "PLAN-011 r1", "environment": env, "started_at": now_iso(),
+        raw = {"protocol": "PLAN-011 r2", "environment": env, "started_at": now_iso(),
                "elapsed_ms": (time.monotonic() - started) * 1000, "trials_requested": args.trials,
                "records": records, "cold": cold, "cases": cases_out}
     raw["summary"] = recompute_stats(records)
@@ -1151,7 +1211,7 @@ def cmd_reach(args):
         results.append(r)
         print(f"N={n} rendered={r['rendered_match_count']} missing={r['missing_count']} rc={r['rc']} errors={(r['evidence_errors'] or [])[:2]}", flush=True)
     path = out / "ace-reachability.json"
-    path.write_text(json.dumps({"protocol": "PLAN-011 r1", "created_at": now_iso(),
+    path.write_text(json.dumps({"protocol": "PLAN-011 r2", "created_at": now_iso(),
                                 "note": "scripted evidence-only snapshot growth; not used for latency samples",
                                 "results": results}, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"reachability written: {path}")
@@ -1184,7 +1244,18 @@ def cmd_selftest(_args):
     assert s["1:sort"]["p50"] == 10.0 and s["1:sort"]["p95"] == 19.0, s["1:sort"]
     assert s["1:filter"]["n"] == 0 and s["1:filter"]["p50"] is None and s["1:filter"]["failures"] == 1
     assert quantile_nearest_rank([1, 2, 3], 0.95) == 3
-    print("measure_browse selftest: PASS (nearest-rank p50=10, p95=19 from 20 values; zero-valid p=None)")
+    expected = ["file-00001.txt", "file-00002.txt", "file-00003.txt", "dir-00001"]
+    good_labels = ["file-00001.txt", "1 B", "文档", "2026-12-22 04:07",
+                   "file-00002.txt", "2 B", "文档", "2026-12-22 04:07",
+                   "file-00003.txt", "3 B", "文档", "2026-12-22 04:07"]
+    assert validate_frame_labels({"frames": [{"labels": good_labels}]}, expected)["ok"] is True
+    # F-02 negative controls: loading copy, a blank skeleton, and a name without metadata.
+    placeholder = ["正在加载目录…", "正在读取文件与属性，请稍候。", "正在加载"]
+    assert validate_frame_labels({"frames": [{"labels": placeholder}]}, expected)["ok"] is False
+    assert validate_frame_labels({"frames": [{"labels": []}]}, expected)["ok"] is False
+    assert validate_frame_labels({"frames": [{"labels": ["file-00001.txt"]}]}, expected)["ok"] is False
+    print("measure_browse selftest: PASS (nearest-rank p50=10, p95=19; zero-valid p=None; "
+          "placeholder/skeleton/name-only labels rejected)")
     return 0
 
 

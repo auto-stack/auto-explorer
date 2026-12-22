@@ -26,6 +26,8 @@
 - **输入到新结果**：导航为真实 Back 按钮释出到新目录行可用的帧；排序为真实 Size 表头释出到文字掩模变化且行/元数据可见；隐藏切换为真实眼睛按钮释出；过滤为聚焦真实搜索框的 F 键按下到含行的新结果帧。过滤每次用真实 Escape 清空查询作下一组准备；若 Escape 未在时限内还原，则用真实 Up/Back 导航恢复查询为空的基线，恢复记录另存，**不计入**时延样本。
 - **分位数**：有效样本升序，第 `ceil(p×n)` 项（1 基）。n=0 时 p50/p95 都为 `null`。失败/超时不删除；计时是输入到抓取返回的**外部观察上界**，包含 OS 调度、应用处理和轮询抓帧延迟，不等于硬件呈现时间戳。
 - **排序预热**：Name asc→Size asc 对这批样本的可见目录顺序相同（目录大小相同、次级按键为名称），无法作为可见结果变化；用两次不计数的真实点击切到 Size desc，然后开始 20 次 measured click，交替 desc/asc，每次都可观察到行顺序变化。
+- **复审后的纳入检查**：第一版采样只用固定 ROI 的亮像素计数。独立复审 F-02 指出这可能把占位亮字当成真行。修复后的 harness 额外要求三条相邻行带都有亮墨，并把 ACE 证据帧的 `labels` 与本样本 manifest 名单、类型、大小和日期标签核对；`selftest` 新增占位文案、空骨架、只有名称无元数据三类负向断言。旧 500 项的证据帧已离线用此校验：120 个可见名称匹配 manifest，类型/大小/日期标签均存在，无占位文案。由于用户要求不再重开桌面窗口，旧 campaign 没有用加强后的实帧守卫重跑，因此中间各接受帧的内容没有逐帧复验；该缺口留待重测。
+- **原始时刻字段**：独立复审 F-01 指出首版逐条记录只保存 `latency_ms` 等派生时长，没有绝对 `t_input`/帧时刻或每次的 panel/request/target。修复后的 harness 为未来运行保存这些纳秒字段、冷启动起止点和面板/请求/目标身份；字段已实现但没有改写旧 raw（不从时长倒推绝对时刻）。本报告相应只声称保留逐次时延原始值，不再声称原始 JSON 已有完整时戳；现有数据仍可完整重算 p50/p95。
 
 ## 3. 实测环境
 
@@ -38,12 +40,13 @@
 | 引擎 / 构建 | ACE（Windows x64，`--internal-vm-exec-ace`，checked/package lane）；debug 预编译工具 |
 | `auto-ui-tool.exe` | SHA-256 `13e77f3a210671b408ca428909fba1f975e190958431bd04fd726eaaf7bdacc6`（没有在测量中重编） |
 | 被测源码 | `app.at` SHA-256 `e23edcc772c791a3cd0b906b10125fb1ac1cd5d1e4a421d78feccd4b7898f51c`；`api.at` `e34a50b052614c61ac43a69af8428cdc58b934d263564e7c4de4a2d54a4784f4` |
-| 工具脚本 | `tests/measure_browse.py` SHA-256 `2f63d86f35552cb4fc861259f68a41460a53b4f246ef6469bd67ac8074f43a33` |
+| 工具脚本（产生 80 条采样的版本） | `tests/measure_browse.py` SHA-256 `2f63d86f35552cb4fc861259f68a41460a53b4f246ef6469bd67ac8074f43a33` |
+| 工具脚本（复审修复后） | SHA-256 `e2e8b152d9eef4690721bcec8c5388e77ded41e27333ae4819bbb37e9d3f5ca7`；见 §7 修复说明，未在旧采样上冒名重跑 |
 | 依赖快照（起始值，工作区有既存 WIP） | auto-ui `9263a5d1`（205 改动行）；auto-lang `6766cd82`（18）；auto-get `0b49579e`（1）。未更改这些依赖仓。 |
 | 视图 / 窗口 | 默认列表，ACE 默认窗口；实际抓取帧 2586×1671 像素（含窗口边框） |
 | 缓存 | `AUTO_UI_APP_STORAGE=0`；独立 widget cache `D:/autostack/plan-artifacts/plan-011/ace-cache`；磁盘缓存不可控，标未知 |
 
-环境有同一桌面上的其他 auto-ui/浏览器负载，前台曾被反复切走；测量窗口在每次输入/抓帧前重新激活。因而这些是**共享机器上的基线**，不是静默机基准。逐次 `grab_ms` 中位 80.79 ms、范围 61.35–162.68 ms。报告保留高方差原值，不作“通过预算”判断。
+环境有同一桌面上的其他 auto-ui/浏览器负载，前台曾被反复切走；测量窗口在每次输入/抓帧前重新激活。因而这些是**共享机器上的基线**，不是静默机基准。60 个有记录的抓帧样本中位 `grab_ms` 为 80.7445 ms（旧稿 80.79 是舍入）、范围 61.3467–162.6819 ms。报告保留高方差原值，不作“通过预算”判断。
 
 ## 4. 固定语料与边界样本
 
@@ -60,7 +63,9 @@
 
 边界样本 `corpus/boundary/scope/edge`（顶层 9 项）：长中文路径共 4 层、单文件名 25 个字符、完整路径 181 字符；两张真实 PNG（含中文文件名和空格）；`UPPER.TXT`/`lower.txt`/含空格文件名/一个 dot-hidden 文件；以及 `拒读目录`。Windows ACL 实测 `os.listdir` 拒绝读取，manifests 记录 `unreadable_verified=true`。边界样本本轮只完成构造与可读性核对，没有冒称它有真实窗口时延。
 
-完整清单与 SHA-256 在 `plan-artifacts/plan-011/corpus/manifest.json`；原始采样的 corpus 路径可回溯到它。
+完整清单在 `plan-artifacts/plan-011/corpus/manifest.json`；它的 SHA-256
+`38b22f4ea8af54901e042891dc92dbcbf6419962c9430fc6545acb4521c72c6f`
+记在 [plan-011-raw.json](plan-011-raw.json) 的 `manifest_sha256`，原始采样的 corpus 路径可回溯到它。
 
 ## 5. Windows ACE 真实窗口结果
 
@@ -86,7 +91,7 @@
 | 隐藏项切换 | 20 / 20 | 0 | 1336.2946 | 1543.2904 |
 | 过滤击键 F | 19 / 20 | 1 超时（trial 4，120000 ms） | 1294.7518 | 80919.1666 |
 
-按 trial 顺序的逐次有效值（超时原样标出；完整时戳与错误字段在原始 JSON）：
+按 trial 顺序的逐次有效值（超时原样标出；每条 `input`/`valid`/`latency_ms`/`grab_ms`/错误字段在原始 JSON）：
 
 ```text
 navigate       3823.9966 3510.8421 3742.4045 3638.5235 3656.1582 3735.2897 3738.3773 3588.3683 3790.8541 4473.1478 4011.2585 4060.5706 3705.5803 3747.8037 3535.1261 3838.4729 3556.0882 3776.9892 3602.5687 3720.8722
@@ -139,7 +144,8 @@ filter         1213.6549 1329.3771 1294.7518 timeout 44199.0091 242.8587 128.958
 ## 7. 验证范围、缺口与后续
 
 - **本轮实际执行**：`measure_browse.py --help`、`selftest`、生成六档语料+边界样本、500 项的 20 次真窗测量、0/5000/8000/8001/10000 的探测、原始 JSON 复算、Vue 生成命令、WSL 工具前置检查。**未执行**其他计划/旧套件，按 r2 §6 与用户要求留给统一回归。
-- **测量器自身限制**：本轮用 `PrintWindow` 像素抓取而不是 DWM 帧时间戳；中位抓取开销约 80.8 ms 且前台受其他代理争用，所以时间值是保守的观察上界；保留离群值。0 项样本的稳定性标准未捕捉到完成（状态证据显示加载成功），因此不为空目录计算（也无行可测）时延分位数。`measure_browse.py` 的 `--help` 已给出默认路径；`analyze` 可从本报告的 raw 附件重算。
+- **测量器自身限制**：本轮用 `PrintWindow` 像素抓取而不是 DWM 帧时间戳；60 个有记录的抓帧样本中位 `grab_ms` 为 80.7445 ms、前台受其他代理争用，所以时间值是保守的观察上界；保留离群值。0 项样本的稳定性标准未捕捉到完成（状态证据显示加载成功），因此不为空目录计算（也无行可测）时延分位数。`measure_browse.py` 的 `--help` 已给出默认路径；`analyze` 可从本报告的 raw 附件重算。
+- **独立复审后的修复与未重跑边界**：F-01 的原有 80 条记录不能补造绝对时刻；修复版代码已能在未来记录 `t_input_ns`/`t_frame_ns` 及身份（见 §2），但受“不重开窗口”约束没有产生新实测 raw，无法声称旧数据已满足新的审计级时刻保存。F-02 已加行带结构、证据标签/manifest 核对和负向 selftest，并对旧 500 证据的最终帧通过（120 个名称、类型/大小/日期齐备）；但旧运行中每一次早期帧没有新守卫的逐帧内容留证。是否接受这些限制由复审在修复提交上判断。
 - **对后续计划的输入**：先解除 ACE 1M 指令边界与同步整包读取，再讨论 PLAN-014 的毫秒目标；不要让 PLAN-013 让两个面板共享同一个 `RefreshView` 状态。Vue 生成缺陷与 A2R 无就绪包是环境/框架阻断，不计作性能收益。
 - **原始证据留存**：`D:/autostack/plan-artifacts/plan-011/measurements-500/` 保留 raw JSON、ACE evidence 与工具日志；`measurements-edges-a/`、`measurements-edges-b/` 留失败证据；`vue-generation.log` 与 `a2r-prerequisites.log` 留宿主探针。
 
@@ -147,7 +153,8 @@ filter         1213.6549 1329.3771 1294.7518 timeout 44199.0091 242.8587 128.958
 
 | 检查 | 结果 / 计数 | 准备 | 发现/定位 | 测试/测量 | 清理 | 总墙钟 |
 |---|---|---:|---:|---:|---:|---:|
-| `python -B tests/measure_browse.py selftest` | PASS：20 值 p50=10、p95=19；0 有效样本 p=None | 0 | — | 0.1745 s | 0 | 0.1745 s |
+| `python -B tests/measure_browse.py selftest`（初版） | PASS：20 值 p50=10、p95=19；0 有效样本 p=None | 0 | — | 0.1745 s | 0 | 0.1745 s |
+| `python -B tests/measure_browse.py selftest`（复审修复后） | PASS，并拒绝占位/空骨架/仅名称无元数据三类负控 | 0 | — | 0.1432 s | 0 | 0.1432 s |
 | `python -B tests/measure_browse.py --help` | rc=0，6 个入口可见 | — | 0.1231 s | — | — | 0.1231 s |
 | `python -B tests/measure_browse.py corpus` | 6 档样本+边界，4.25 s；边界 `unreadable_verified=true` | 4.25 s | — | — | — | 4.25 s |
 | `measure --sizes 500 --trials 20`（cf8fc0d） | 80 次尝试：79 有效、1 超时（过滤 trial4）；20/20/20/19 有效；状态核对通过；raw 内部 elapsed 859.2 s | 语料已固定，未单拆 | 未单拆 | 已包含在测量中 | 已写 raw/evidence，未单拆 | 859.2 s（含启动/超时/抓帧/等待） |
@@ -156,7 +163,7 @@ filter         1213.6549 1329.3771 1294.7518 timeout 44199.0091 242.8587 128.958
 | `measure_browse.py analyze docs/reports/plan-011-raw.json` | n=19/20、失败1；重算 p50/p95 与 raw 一致（例如导航 3735.2897/4060.5706） | 0 | 0.1184 s | 0.1184 s | 0 | 0.1184 s |
 | `auto-ui-tool gen-vue D:/autostack/auto-explorer` | rc=1，`source.module-missing`；失败探针非功能通过 | — | — | 20.504 s | 未生成产物 | 20.504 s |
 
-新增案例 `measure_browse.selftest` 为 0.1745 s（≤10 s，单进程 python）；真窗测量是计划要求的测运动，按规模和 20 次采样执行，不冒充日常 ≤10 s 单测。没有运行 Cargo 构建或统一回归套件。
+新增案例 `measure_browse.selftest` 初版 0.1745 s，修复后 0.1432 s（均 ≤10 s，单进程 python）；真窗测量是计划要求的测运动，按规模和 20 次采样执行，不冒充日常 ≤10 s 单测。没有运行 Cargo 构建或统一回归套件。
 
 新增测试/检查资产：`tests/measure_browse.py`（模块 CLI：corpus / measure / reachability / analyze / selftest / clean-corpus），`docs/reports/plan-011-raw.json`（80 条 attempt）、`docs/reports/plan-011-missing.json`（两个大样本缺失清单）。`measure_browse.py` 的正常真窗测量需显式准备语料和 `AUTO_UI_TOOL_BIN`/默认工具；`selftest` 不依赖 UI。
 
