@@ -1,8 +1,9 @@
 # PLAN-011 — 性能基线与双面板架构验证
 
-2026-12-22 · PLAN-011 r2 · work 交付报告
+2026-12-22 · PLAN-011 r2 · 交付报告
 
-- **计划**：[PLAN-011 r2](../plans/011-measurement-baseline.md)
+- **计划**：[PLAN-011 r2（已归档）](../plans/archive/011-measurement-baseline.md)
+- **独立复审**：[docs/reviews/plan-011.md](../reviews/plan-011.md)（首审 `needs_fix`；修复后聚焦复核 `pass`，审查候选 `c091324`，基线 `cf8fc0d`）
 - **测量源码快照**：`cf8fc0d7441b9f3f07dc49c48eef5294c24ad45`。此提交在 PLAN-012 合入前捕获，产品文件与计划依据 `fb6e71a` 一致。
 - **读数边界**：PLAN-012 的布局随后合入 `main`（`71766ab`）；本报告的数字只属于上面那个基线快照，不外推到新布局或新实现。
 - **机器可读记录**：[原始逐次记录](plan-011-raw.json)（80 次尝试及全部失败/边界案例）、[8001/10000 缺失清单](plan-011-missing.json)。
@@ -169,5 +170,5 @@ filter         1213.6549 1329.3771 1294.7518 timeout 44199.0091 242.8587 128.958
 
 ## 9. 复审与合并的待办
 
-- T-04：独立复审需从 `plan-011-raw.json` 重算 p95（至少一组），保留一次超时（过滤 trial4），并复核 Vue 阻断与 A2R 不可判的宿主判断；结果写 `docs/reviews/plan-011.md`。
-- T-05：最终 pass 后归档至 `docs/plans/archive/`、更新路线 A 链接、按组合规约核对远端与 AutoOS 子模块指针；报告此文件与验收记录在此后保持冻结。
+- T-04：已完成。`review011` 独立从 `plan-011-raw.json` 重算 p95（navigate 20 项 p95=4060.5706；其余三组一致），复核过滤 trial4 的 120 s 超时保留且未删除，并核定 Vue 阻断、A2R 未测不标通过；复审记录见 [docs/reviews/plan-011.md](../reviews/plan-011.md)。
+- T-05：归档到 `docs/plans/archive/`、更新路线 A 链接并经 `AutoOS apps/auto-explorer` 组合指针核对本交付版本；合并/清理回执在计划 §9。报告与验收记录以该归档版为准，后续不再修改本报告的技术结论。

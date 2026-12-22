@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-011
-status: reviewed
+status: archived
 feature_name: "性能基线与双面板架构验证"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 3
+current_step: 5
 total_steps: 5
 ---
 
@@ -18,7 +18,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-[浏览器优化路线 · A](../ROADMAP.md) · 本版 P0。建立用户操作到画面可用的测量方法，验证双面板并行浏览需要的宿主能力。
+[浏览器优化路线 · A](../../ROADMAP.md) · 本版 P0。建立用户操作到画面可用的测量方法，验证双面板并行浏览需要的宿主能力。
 
 ## 1. 目标
 
@@ -34,7 +34,7 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 
 ## 4. 需求分析与背景调查
 
-以 `auto-explorer@fb6e71a` 和 2026-12-22 用户确认的 A–G 范围为立项依据。[需求 §3](../REQUIREMENTS.md) 原有 P-1 至 P-8，[设计 §2、13.5–13.8](../DESIGN.md) 和 [SPEC §1、1.10](../../SPEC.md) 记录内部计时与预算限制。`src/front/app.at` 的 NavTo 在部分读盘之后才开始计时，ACE 经 `src/back/api.at` 的 impl_list 等待整包响应。`tests/perf_check.py` 不能证明首帧已可交互。参考 [Arke 的基准说明](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/benchmarks.md)，不移用其机器上的数值。
+以 `auto-explorer@fb6e71a` 和 2026-12-22 用户确认的 A–G 范围为立项依据。[需求 §3](../../REQUIREMENTS.md) 原有 P-1 至 P-8，[设计 §2、13.5–13.8](../../DESIGN.md) 和 [SPEC §1、1.10](../../../SPEC.md) 记录内部计时与预算限制。`src/front/app.at` 的 NavTo 在部分读盘之后才开始计时，ACE 经 `src/back/api.at` 的 impl_list 等待整包响应。`tests/perf_check.py` 不能证明首帧已可交互。参考 [Arke 的基准说明](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/benchmarks.md)，不移用其机器上的数值。
 
 本计划可先行。PLAN-012 可以并行画稿。双面板实装与大目录调度分别归 PLAN-013、014。 本次授权仅立项。PLAN-007 继续负责下载集成，不改其交付边界。
 
@@ -55,7 +55,7 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 
 ## 6. 测试设计
 
-**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
 
 只验证本计划新增的测量方法与宿主能力探针。先检查 `python -B tests/measure_browse.py --help` 与分位数、空样本、超时和占位行的判定。按 §5 在隔离目录生成指定规模的样本，采集首屏、枚举完成与输入反馈的原始事件，按宿主记录证据和缺口。需要对照时读取已有冷启动记录。复审从原始样本重算，不重复整轮采样。
 
@@ -75,16 +75,16 @@ AutoLang / AutoUI、Windows ACE、Linux A2R 真窗、Vue 生成与交互，Pytho
 - [x] T-02 · work · T-01 后新增 `tests/measure_browse.py` 与采样说明，跑正负对照，保存原始数据（AC-01、02）。**复审后补：行带结构、证据标签/manifest 核对、占位/空骨架/仅名称三类负向 selftest；旧证据最终帧复验通过，旧 campaign 受“不重开窗口”约束未重跑。**
 - [x] T-03 · work · T-02 后核实 `src/back/api.at` 与 `src/front/app.at` 的宿主能力，在新报告中记录限制并同步 §5 测量规范（AC-02、03）。
 - [x] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
-- [ ] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
+- [x] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
 
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-011 r1 · outcome: pass · next: 待启动 work，先做 T-01。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-011 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 - 2026-12-22 · stage: work · PLAN-011 r2 · outcome: execution_done（T-01–T-03 / AC-01–03，失败与未测边界见报告） · 实施提交 `a98d855`（`D:/autostack/auto-explorer` main）。交付 `tests/measure_browse.py`、`docs/reports/plan-011.md`、`plan-011-raw.json`、`plan-011-missing.json`、SPEC §1/§6、DESIGN §13.9、ROADMAP A 报告链接。实测绑定基线快照 `cf8fc0d`（产品源同 `fb6e71a`；PLAN-012 随后已合入 main，新布局未假作此基线）；500 项 20 次真窗采样（导航/换列/隐藏 20/20 有效，过滤 19/20 有效 + 1 次 120s 超时），状态核对通过；0 状态成功但冷启动稳定帧未取得，5000/8000/8001/10000 在 ACE `InstrSteps 1,000,000` 被拒绝，可达 0，缺失清单在 `plan-011-missing.json`。Vue 生成复现 `source.module-missing`（20.5s），A2R 无 Linux 工具/就绪包未运行。用户指示：5000 以上不再重复测、不要继续打开窗口。next: 独立复审 T-04。
-- 2026-12-22 · stage: review · PLAN-011 r2 · review_scope: final · outcome: needs_fix · 独立评审 `review011` 复核 `2d8cb4b`，AC-02 pass、AC-03 披露边界可接受；AC-01 的 F-01（raw 缺逐次 t_input/时间点/面板/请求/目标身份，报告误称含完整时戳）与 F-02（真行/占位只靠亮像素计数，缺清单校验和负向 selftest）阻断。正文见 [复审](../reviews/plan-011.md)。next: 回 work 修复 F-01/F-02，再复核。
+- 2026-12-22 · stage: review · PLAN-011 r2 · review_scope: final · outcome: needs_fix · 独立评审 `review011` 复核 `2d8cb4b`，AC-02 pass、AC-03 披露边界可接受；AC-01 的 F-01（raw 缺逐次 t_input/时间点/面板/请求/目标身份，报告误称含完整时戳）与 F-02（真行/占位只靠亮像素计数，缺清单校验和负向 selftest）阻断。正文见 [复审](../../reviews/plan-011.md)。next: 回 work 修复 F-01/F-02，再复核。
 - 2026-12-22 · stage: work(repair) · PLAN-011 r2 · outcome: repair submitted for focused re-review · 修复提交 `698f678`：`tests/measure_browse.py` 新增三条真行带与证据 labels manifest 内容核对、占位/空骨架/仅名称负向 selftest；对留存 500 evidence 的最终帧离线复验（120 个可见名称、类型/大小/日期、无占位文案）。未来运行保存 `t_input_ns/t_frame_ns`、冷启动起止点和 panel/request/target 身份；旧 raw 不回填伪造时刻，报告已删除“完整时戳”误述并明确旧 campaign 未用加强守卫重跑。selftest PASS 0.1432 s；复算原 p50/p95 不变。用户仍：不重开桌面窗口、不重复测 5000+。next: 对 `698f678` 做聚焦复核。
-- 2026-12-22 · stage: review · PLAN-011 r2 · review_scope: final（repair focused acceptance） · outcome: pass · 独立 `review011` 复核候选 `c091324`（修复 `698f678`）：F-01 在已披露的旧 raw 缺绝对时刻限制下解除阻断（未来字段已添、原 80 条时延与超时原样保留，不再误称完整时戳）；F-02 解除阻断（三条有内容行带、labels 对 manifest 核验、占位/空骨架/仅名称负例 selftest；留存 500 evidence 独立重算 120 名称匹配、7 类类型、22 大小、1 日期、0 占位）。[复审](../reviews/plan-011.md)。next: merge T-05。
+- 2026-12-22 · stage: review · PLAN-011 r2 · review_scope: final（repair focused acceptance） · outcome: pass · 独立 `review011` 复核候选 `c091324`（修复 `698f678`）：F-01 在已披露的旧 raw 缺绝对时刻限制下解除阻断（未来字段已添、原 80 条时延与超时原样保留，不再误称完整时戳）；F-02 解除阻断（三条有内容行带、labels 对 manifest 核验、占位/空骨架/仅名称负例 selftest；留存 500 evidence 独立重算 120 名称匹配、7 类类型、22 大小、1 日期、0 占位）。[复审](../../reviews/plan-011.md)。next: merge T-05。
 
 ## 10. 待澄清事项
 
