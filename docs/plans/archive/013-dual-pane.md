@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -89,7 +89,7 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 - [x] T-04 · work · T-03 后接入交换、路径定位与拖放，验证目标不变及取消无写入（AC-05）。
 - [x] T-05 · work · T-04 后新增 `tests/test_dual_pane.py`，执行 §6、记录宿主差异，更新 §5 规范并交付 D、E、F 所需接口（AC-01 至 AC-05）。
 - [x] T-06 · review · T-05 后冻结候选，独立核对 §6、AC-01 至 AC-05，结论写入 §9（AC-06）。
-- [ ] T-07 · merge · T-06 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-07）。
+- [x] T-07 · merge · T-06 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-07）。
 
 ## 9. 复审记录
 
@@ -132,6 +132,12 @@ AutoLang / AutoUI、现有文件组件与文件系统端点。Windows ACE 通过
 
 - 2026-12-22 · stage: merge · PLAN-013 r2 · checkpoint: prepared / landed / canonical_verified / archived（第一轮账本提交；T-07 远端 pin 与清理核对未完前 `current_step` 保持 6/7、T-07 未勾）· reviewed 与复审绑定：`reviewed_commit` `7df0f69929df8c46096d8f7f296ff5310ff7d038`（Round 3 独立终审 `pass`，正式 Review 文档在 `docs/reviews/plan-013.md`）· `landed` 与 `canonical_verified` 实测：`git rebase origin/main` 无需变基（`origin/main` `33bdf18296315be3d0d2a1b2cd06fae21ba5a5a9` 已为本地祖先，`reviewed_commit` SHA 未被重写），主检出 `main` 经 `git push origin main` 从 `33bdf18` 快进到已审后序 docs 提交 `e3be99fb3b3f129e589368d98c40e0b8f02a70fb`（`git ls-remote origin refs/heads/main` 实测一致）；`7df0f69..HEAD` 实现/测试/规范 diff 为 0 行（已核对 `src`/`tests`/`SPEC.md`/`README.md`/`docs/DESIGN.md`/`docs/specs/spark-file-operations.md`），规范增量 SD-01/SD-02 与被审版本一致（canonical 文档已在被审提交内更新）。
   - `archived`：报告 [plan-013.md](../../reports/plan-013.md) 已发布，`docs/ROADMAP.md` C 项更新为归档链接与复审/报告链接并区分 D/F 联合范围，`README.md`/`docs/REQUIREMENTS.md`/`docs/design/explorer-layout.md`（含 `PLAN-012` 归档链接修复）与 Review 的 Plan 链接同步指向 `docs/plans/archive/`；Plan 经 `git mv` 移至 `docs/plans/archive/013-dual-pane.md`，`status: archived`，归档后相对链接与链接存在性脚本核验通过。
+
+- 2026-12-22 · stage: merge · PLAN-013 r2 · checkpoint: archived / cleaned · outcome: pass · status: archived · current_step: 7/7（T-01..T-07 全部勾选）· AC-07 追溯链：独立终审绑定 `reviewed_commit` `7df0f69929df8c46096d8f7f296ff5310ff7d038`（Round 3 `pass`）→ Review 文档与状态 docs-only 提交 `e3be99fb3b3f129e589368d98c40e0b8f02a70fb`（`reviewed_commit` 不变）→ 归档与报告提交 **`4ba66f4c827f09533b6d9b68c3025933aa05451d`**（`4ba66f4`，已推 Explorer 远端 `main` 并经 `git ls-remote origin refs/heads/main` 实测等于该提交）→ AutoOS pin 指向该交付提交 → 本条最终清理收据为 `4ba66f4` 之后的纯文档子提交（不改变已 pin 代码/测试/规范）。
+  - AutoOS 组合指针与远端核对（AC-07 实测证据）：通过**独立临时 clone** 基于远端 `origin/main`（`66ba243`）提交并推送，非强推 ff 落地。pin 提交 **`2ca8661ae099e66e90c827deb0a270c35da86b47`** 将 `apps/auto-explorer` gitlink 更新为 `4ba66f4c827f09533b6d9b68c3025933aa05451d`；DEBTS 台账提交 **`0ca87a5e86bc5c7e133353d5f246758383398f72`** 新增 `EXPLORER-013-SENDINPUT`、`EXPLORER-013-A2R`、`EXPLORER-013-BATCH-E2E` 三条边界债项（复现/补测与关闭条件齐全）。推送前后 `pwsh scripts/check-app-submodules.ps1` 均 `rc=0` 输出 `healthy`（`missing_pac_at=0`）。推送后经 `git fetch origin main` 实测 AutoOS `origin/main` 为 `0ca87a5`、`git ls-tree origin/main apps/auto-explorer` 与 `git ls-tree <pin提交>` 均为 `4ba66f4`，pin 时子模块本地 HEAD == `4ba66f4` 且 clean/detached；三方（远端 gitlink、pin 提交、被验收子模块 HEAD）一致，Explorer 远端 `main` 亦包含 `4ba66f4`。
+  - 非侵入说明（保护他人未推送工作）：本机 `/d/autostack/auto-os` 本地 `main` 当时有他人（Plan OS-108）8 个本地未推送提交（含「archive held until explorer handoff」语义）。因此 pin 与 DEBTS 在未触碰该检出的隔离临时 clone 中基于 `origin/main` 提交并推送；脚本已逐条验证这 8 个本地提交均**未**出现在 AutoOS 远端 `origin/main`，原 `/d/autostack/auto-os` 本地 HEAD `aa3e6de` 与本地子模块工作树状态未改动（其本地分支与远端暂差 2 个我们刚推的远端提交，留 OS-108 owner 按自身节奏 pull/rebase）。临时 clone 已全部验证后删除。
+  - `cleaned` 与留存：未创建独立开发 worktree（按规约全程在主检出 `D:/autostack/auto-explorer` `main` 开发，worktree 移除 guard 不适用；主检出最终留在 `main` 且干净、与远端同步）。`D:/autostack/plan-artifacts/plan-013/` 中全部大缓存命名空间（含满预算备份命名空间）、临时探针/样式实验目录、一次性诊断脚本与临时工作目录已删除（删除前核查无相关 `auto-ui-tool` 进程占用）；按 artifact 留存政策在 `D:/autostack/plan-artifacts/.retention/policy.json` 的 `plans` 登记具名持有条目 `explorer-plan-013`（owner=`Auto Explorer maintainer (PLAN-013 closeout)`，写明保留子集、原因与关闭条件，不影响 `auto-scape` 同名 id 条目），与开放物理 SendInput 补测、A2R/500 边界证据及 Review/Plan/DEBTS 引用对应。
+  - 其余已披露开放项入口：见 [交付报告](../../reports/plan-013.md) §4 与 AutoOS `DEBTS.md`（含既有 `EXPLORER-010-VUE`、 `EXPLORER-012-ACE`）；全套 Explorer 回归按 ROADMAP 待 PLAN-011..017 全部归档后统一执行一次。
 
 ## 10. 待澄清事项
 
