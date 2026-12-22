@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-012
-status: drafting
+status: executing
 feature_name: "文件浏览器布局与视觉层次"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 1
 total_steps: 5
 ---
 
@@ -71,7 +71,7 @@ AutoUI 语义主题、现有图标和 AutoLang 视图。浅色与深色均沿用
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [ ] T-01 · work · 无前置。梳理 `src/front/app.at` 顶栏、侧栏和底栏，在新建设计文档中交付布局与状态稿（AC-01）。
+- [x] T-01 · work · 无前置。梳理 `src/front/app.at` 顶栏、侧栏和底栏，在新建设计文档中交付布局与状态稿（AC-01）。
 - [ ] T-02 · work · T-01 后用现有主题调整单面板和公用控件，保留 `ToggleDownloads`、`ToggleSidebar` 和预览入口（AC-02）。
 - [ ] T-03 · work · T-02 后验证实窗、空态、焦点与主题，记录尺寸矩阵，按 §5 更新规范（AC-01 至 AC-03）。
 - [ ] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
@@ -80,6 +80,7 @@ AutoUI 语义主题、现有图标和 AutoLang 视图。浅色与深色均沿用
 ## 9. 复审记录
 
 - 2026-12-22 · stage: new · PLAN-012 r1 · outcome: pass · next: 待启动 work，先做布局稿。仅完成计划编写，尚无实施或验收结论。
+- 2026-12-22 · stage: work · PLAN-012 r1 · status: executing · current_step: 1/5 · 基线 `cf8fc0d`。因 PLAN-011 正在同一主检出 `D:/autostack/auto-explorer` 并行测量未改动的 `src/front/app.at` 基线（§4 允许 A/B 并行，组合规约要求单写入者），经等价局部调整在独立 clone `D:/autostack/auto-explorer-p012`（分支 `plan-012-dev`，base `cf8fc0d`）实施代码与文档，计划状态通过主检出 `git commit --only` 单文件同步，落地阶段合并回 `main`。scratch 为独立目录 `D:/autostack/plan-artifacts/explorer-plan-012`（避开 `plan-012/` 下既有 Reader 材料）。T-01 完成：设计稿 `docs/design/explorer-layout.md`（commit `aa9e293`），含三种布局尺寸图、双主题语义 token 状态表、窄窗收纳表、PLAN-013 焦点/方向合同与键位冲突裁定。T-02 进行中。
 
 ## 10. 待澄清事项
 
