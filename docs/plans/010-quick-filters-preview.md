@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-010
-status: drafting
+status: execution_done
 feature_name: "按类型找文件与连续预览"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 3
 total_steps: 3
 ---
 
@@ -49,7 +49,7 @@ README 更新入口，不改变发布路线。
 
 ## 6. 测试设计
 
-待执行。Windows 用现有 debug auto-ui-tool --internal-vm-exec-ace、临时根和隔离偏好，python -B -m unittest 运行 tests 下新增定向用例。核对混合扩展名、点文件、超过 120 行、零结果、排序重排、文本与二进制对照。另检查 Vue 生成和 git diff --check。历史 VM、Linux 安装镜像和大规模性能基准另列边界。
+实测见 §9。Windows 用现有 debug auto-ui-tool --internal-vm-exec-ace、临时根和隔离偏好，python -B -m unittest 运行 tests 下新增定向用例。核对混合扩展名、点文件、超过 120 行、零结果、排序重排、文本与二进制对照。另检查 Vue 生成和 git diff --check。历史 VM、Linux 安装镜像和大规模性能基准另列边界。
 
 ## 7. 验收标准
 
@@ -59,14 +59,20 @@ README 更新入口，不改变发布路线。
 
 ## 8. 执行步骤
 
-- [ ] T-01 work · src/front/app.at 与 components/fs_util.at 筛选、选择与焦点，AC-01/02。
-- [ ] T-02 work · 接 T-01 的侧栏、空态、预览和文档，AC-01/03。
-- [ ] T-03 work · 接 T-02 新增 tests/test_quick_filters.py，复核各入口与失败对照，AC-01–03。之后独立复审，merge 检查交付。
+- [x] T-01 work · src/front/app.at 与 components/fs_util.at 筛选、选择与焦点，AC-01/02。
+- [x] T-02 work · 接 T-01 的侧栏、空态、预览和文档，AC-01/03。
+- [x] T-03 work · 接 T-02 新增 tests/test_quick_filters.py，复核各入口与失败对照，AC-01–03。之后独立复审，merge 检查交付。
 
 ## 9. 复审记录
 
 - stage: new · PLAN-010 r1 · 851199c，§1–8 · outcome: pass · next: work。
+- stage: work · PLAN-010 r1 · D:/autostack/auto-explorer main，基线 851199c，计划 d91c6bf，实现 c5fa198cd4b0bbabd5b08f4ab33999c497f53a8f。T-01–03 / AC-01–03 桌面通过，Vue 生成有基线阻断。next: review。
+- Windows x64 Python 3.14，auto-ui 9263a5d、auto-lang 6766cd8、auto-get 0b49579，预装 debug auto-ui-tool SHA-256 13e77f3a210671b408ca428909fba1f975e190958431bd04fd726eaaf7bdacc6。AUTO_LANG_ROOT、AUTO_UI_ROOT 指向同级仓。AUTO_UI_APP_STORAGE=0，AUTO_AV_CACHE_DIR 指向独立材料区。默认缓存满导致无法写入，未清理公共缓存。按 tests/test_quick_filters.py --prepare 的消息与现有 testdata 预热末版 56.588649 s，热缓存按 16 个源文件摘要校验。只跑定向应用检查，无 Cargo 构建或统一批次。计时含夹具、子进程和清理，没有单独拆分发现与清理时间。
+- `python -B -m unittest discover -s tests -p test_quick_filters.py -v`，3/3，0 跳过，测试 14.670 s、墙钟 14.967411 s。test_quick_filters.QuickFilters.test_filter_intersection_and_navigation 4.096869 s（网格、大小写、隐藏、筛选清空、入目录），test_preview_follows_path 3.366917 s（UTF-8 正文、二进制、非法编码、排序回绑和关闭），test_selection_over_window 7.205486 s（126 个条目、123 个匹配、120 行窗口，全选 246 B，反选 122 个 244 B）。三个新增用例均在 10 s 内。
+- `python -B tests/ace_acceptance.py -v --durations=4` 首跑 3/4，34.554161 s，test_02 20.766 s 未见 note_renamed.txt。捕获事件重放原 test_02 8.678 s，复制、重命名、剪切和重启回读均正确。相同代码和断言重跑 4/4，0 跳过，测试 18.801 s、墙钟 18.950898 s。01–04 分别 5.677、7.364、5.684、0.077 s。冷启动时序仍需复核。
+- 开发探针初次发现遗漏旧样式、排序下标移交过早，已修。真窗 1280×800 复核列表、图标、类型计数、勾选、连续预览；修正侧栏重复、表头和行错位、文本信封外露。ACE 提示 sticky 降级。启动探针过早触发时结果不稳定，7 s 截止曾超时（一次 30.044618 s 无首帧，7.958335 和 8.681801 s 两次已得正确数据但会话未退出）。调整预热、节拍和起始时间，未删样本，原 5 步大目录探针 6.981745 s 正常退出。主目录快捷入口复用目录响应，筛选路径仅读内存，未做速度倍数推断。
+- `auto-ui-tool gen-vue D:/autostack/auto-explorer` 末版 11.109457 s，隔离基线 18.892923 s，同报 `source.module-missing: module fpack::fp_download_list: unknown module back.api`。Vue 运行态未验。旧 VM 入口在此工具上已退役，Linux/A2R、真实快捷键和大规模基准未测。由 AutoOS docs/plans/DEBTS.md 记录，未改 AutoGet 或生成器。
 
 ## 10. 待澄清事项
 
-两仓 main 均有在先未推送提交，推送含这些提交的决定单独确认。保留原工作区及发行候选。
+用户确认先 pull --rebase 再推送两仓，包含既有提交。保留主检出未提交工作及 OS-108 发行候选。
