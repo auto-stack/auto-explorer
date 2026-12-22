@@ -1,0 +1,88 @@
+---
+plan_id: PLAN-018
+status: drafting
+feature_name: "M3.5 S5b · Explorer 首发文件打开与 RQ 窗内业务"
+author: [Codex]
+created_at: 2026-12-22
+updated_at: 2026-12-22
+plan_revision: 1
+supersedes_spec_components: []
+new_spec_components: []
+touched_goals: []
+affects: [auto-explorer/files]
+current_step: 0
+total_steps: 6
+---
+
+# PLAN-018 · M3.5 S5b · Explorer 首发文件打开与 RQ 窗内业务
+
+## 0. 变更摘要
+
+补齐 027-file-manager 的第 64、66、70 行，保留已通过的独立窗操作，明确第 68 行打开仅提示的边界。 2026-12-22 用户仅授权规划，未授权开工。原 [OS-105](../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 保持归档，历史状态原样保存。
+
+## 1. 目标
+
+在 Linux/ARM64 真实窗口中验证中文路径复制、打开、同名冲突及拒写恢复。应用内触发打开后，须有目标方真正接收相同文件的证据。
+
+## 2. 架构方案
+
+沿用现有应用事件、文件服务和产品窗口驱动，按后端分别追到文件系统和打开接收方。用隔离的关联处理程序接收测试文档，不修改用户默认关联。共用工具消费 [OS-110](../../../auto-os/docs/plans/110-m35-spark-window-validation.md)。
+
+## 3. 技术栈
+
+Spark Linux/aarch64，AutoLang、AutoUI、AV、A2R、X11/Xvfb、RQ、Python 3。使用隔离 HOME、XDG、AUTO_EXPLORER_ROOT 和非特权测试 UID。
+
+## 4. 需求分析与背景调查
+
+- [M3.5 S5b](../../../auto-lang/docs/design/strategy/v06-m35-delivery-roadmap.md#s5b) · [联合排期](../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#spark) · [首发范围](../../../auto-os/docs/specs/release/m3-release-app-scope.md) · [OS-105 报告](../../../auto-os/docs/reports/plan-105.md)。
+- [原始台账](../../../auto-os/docs/reports/plan-105-spark-ledger.json) 绑定 auto-os `09a90ca8`。文中序号按 `rows` 从 1 起，复验按入口、后端、窗型、场景与采用版本匹配。非首发 89 行按 2026-12-22 裁定移交 [M8 完成后](../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#after-m8)，不扩大本案范围。
+- [Explorer-009 §3](../reports/plan-009.md)、[文件操作规范 §3～6](../specs/spark-file-operations.md)。旧版本 `b88dcdd1` 的 AV 独立窗打开只提示，AV-RQ 当轮缺 CLI，A2R-RQ 仅真实新建文件夹。第 68 行 A2R 独立窗的打开也只核过提示。旧主线与 `f01a2310` 之间布局、路径、过滤和焦点已有变化。
+- 对照 `src/front/app.at` 的 `OpenItem`、`OpenSelected` 与 `src/back/api.at`。T-01 先核 013～017 的布局、预览及传输改动，尤其 [016](016-search-transfers.md)。重合源文件只保留一个写入者。接 OS-110 T-02 样例后可与另外两款并行，不依赖 Launcher 业务计划。
+
+## 5. 详细设计
+
+1. 复核 `src/front/app.at` 中 `OpenItem` 的 AV 提示分支与 `cmd /c start` 的平台分支，核菜单、双击、Enter 的选中项和弹窗守卫。产品入口只传合法的本地目标，沿现有宿主能力传递路径，按参数边界保留中文、空格和特殊字符，不拼 shell 命令。拒绝或接收方失败给出明确反馈，保留选中项和文件。其他平台入口保持原语义。
+2. 在 `tests/verify_spark_files.py`、`tests/a2r_window_flow.py` 及 `tests/x11_real_input.py` 复用现有窗口定位与真实输入，按窗口状态和文件落盘等待，设置超时。RQ 记录实际采纳会话与输入目标。仅后端返回、成功弹条、空闲帧不能证明复制或打开。
+3. 第 64 行验 AV 独立窗，第 66 行验 AV-RQ，第 70 行验 A2R-RQ。补第 68 行打开回归，其他既有检查按候选差异复验。AV 保持同名拒绝语义，有冲突对话框的路径再核取消。全程检查文件字节和相邻哨兵。
+
+### 规范增量
+
+SD-01 · 拟修订 `docs/specs/spark-file-operations.md` §3、§6。将 Linux 开发包仅提示的边界更新为实际支持的文件打开与失败保护，记录两种 RQ 的业务依据和覆盖范围。关联 AC-02、03。
+
+**路线交接**　交 [OS-111](../../../auto-os/docs/plans/111-m35-aunix-arm64-first-apps.md) 与 1420 三行对应的文件、接收方和回收证据。真实发行包关联与菜单仍走 C04-A。 由排期维护者更新 S5b 分工与采用版本，产品计划不并发改联合排期。Windows/x86-64 与 Aunix/x86-64 均由 Win 集中验收，不作为本案归档条件。
+
+## 6. 测试设计
+
+以下均为待执行设计。`P` 为本案本轮独占目录，命令从责任仓运行，失败保留退出码与首次证据。工具、源码、依赖锁、包、实际加载件均记录完整提交或摘要。用例记录实际执行数、耗时、进程退出和资源回收，跳过、未验与通过分列。
+
+- **V-01** 运行 `python3 -B tests/ace_acceptance.py` 及 `python3 -B tests/verify_spark_files.py --root "$P" --mode "$MODE"`。分别取 manifest-selftest、v01～v05、av-independent、av-rq，A2R 先 a2r-prepare，再 a2r-negatives、a2r-rq-probe、a2r-independent、a2r-rq。用 OS-110 固定的工具和同组 auto-get，记录原有时序首败。
+- **V-02** T-03 扩展上述模式的真实窗口操作。中文目录下建立含空格与引号的纯文本，双击和 Enter 各核正确接收、无额外进程或副作用。无关联、目标消失、弹窗占焦均不得报成功。第 68 行同测。
+- **V-03** 两种 RQ 与 AV 独立窗分别执行复制、冲突拒绝或取消、同 UID 不可写目录拒绝、恢复权限后重试及重开。先证目录确实不可写。核原件、旧目的和副本哈希，保留自嵌与符号链接守卫，隔离夹具不得在工作树内建链接。
+- **V-04** 故意错配窗口、提前断开 RQ、只生成成功提示而无文件或接收记录，验证器须拒收。重连后重跑成功，检查窗口、监听和临时进程回收。
+
+## 7. 验收标准
+
+- AC-01 · work · V-01 新旧提交、模式和输入路径可追溯，既有守卫有效。
+- AC-02 · work · V-02 第 64、66、70 行打开有接收方实证，含第 68 行复验，拒绝时文件不变。
+- AC-03 · work · V-03、04 三行文件业务、恢复与退出逐项有证据，错窗和假成功均被识别。
+- AC-04 · review · 独立复审按 §6 逐项回查真实入口、失败与恢复，核对一个应拒绝的变体及原始结果。未闭必验、假通过或误用其他平台证据须退回。
+- AC-05 · merge · 在冻结提交复核改动与受影响验证并集，补齐规范、报告和交接，说明差额、清理结果与保留理由，完成归档。
+
+## 8. 执行步骤
+
+仅获后续执行授权后，按 AutoOS 应用仓规约在独立 `auto-explorer` 主检出 `main` 单写，禁用组合子模块开发。 登记 `$HOME/autostack/plan-artifacts/plan-018/auto-explorer/<round>/`，按仓隔离。涉及其他仓先确认写入者与各仓规则。按下列编号跟踪，在 §9 记实际结果。
+
+- [ ] T-01 · work · 接 OS-110 T-02，在 `tests/verify_spark_files.py` 复现差额，核版本、宿主能力与 013～017 写入分工。V-01，AC-01。
+- [ ] T-02 · work · 接 T-01，接通 `src/front/app.at` 选中项、打开及拒绝反馈，核 `src/back/api.at` 的路径边界。V-02，AC-02。
+- [ ] T-03 · work · 接 T-02，扩展 §5 两套验证器及真实输入，核落盘与恢复。V-02、03，AC-02、03。
+- [ ] T-04 · work · 接 T-03，按三行及第 68 行受影响部分跑实窗回归与错窗反控，交同版结果。V-01～04，AC-01～03。
+- [ ] T-05 · review · 接 T-01～04，独立复核 AC-01～03 与 §6 全部正反例，查遗漏、告警、回收及规范影响，填写 §9 与影响字段。AC-04。
+- [ ] T-06 · merge · 接 T-05 通过，核冻结差额及必要复验，落实 §5，新增 `docs/reports/plan-018.md`，交接并归档至 `docs/plans/archive/`。核材料与进程归属，按仓规清理。AC-05。
+
+## 9. 复审记录
+
+2026-12-22 · stage: new · PLAN-018 r1 · outcome: pass · 仅规划 · next: work（待执行授权）。以首次提交本案完整 r1 正文的 auto-explorer 主线版本 §1～8 为规划基准。所有任务和实测均未启动，无复审或签收结论。
+
+## 10. 待澄清事项
+
+T-01 由 Explorer 与 OS 宿主负责人核实打开接口。若开发包没有可用的宿主能力，登记缺口并协调最小接线，未解决前打开项保持未验。扩大到系统全局关联或改变安全边界须另行裁定。
