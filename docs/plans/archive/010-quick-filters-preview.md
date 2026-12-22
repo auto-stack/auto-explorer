@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-010
-status: reviewed
+status: archived
 feature_name: "按类型找文件与连续预览"
 author: [Codex]
 created_at: 2026-12-22
@@ -73,6 +73,7 @@ README 更新入口，不改变发布路线。
 - 开发探针初次发现遗漏旧样式、排序下标移交过早，已修。真窗 1280×800 复核列表、图标、类型计数、勾选、连续预览；修正侧栏重复、表头和行错位、文本信封外露。ACE 提示 sticky 降级。启动探针过早触发时结果不稳定，7 s 截止曾超时（一次 30.044618 s 无首帧，7.958335 和 8.681801 s 两次已得正确数据但会话未退出）。调整预热、节拍和起始时间，未删样本，原 5 步大目录探针 6.981745 s 正常退出。主目录快捷入口复用目录响应，筛选路径仅读内存，未做速度倍数推断。
 - `auto-ui-tool gen-vue D:/autostack/auto-explorer` 末版 11.109457 s，隔离基线 18.892923 s，同报 `source.module-missing: module fpack::fp_download_list: unknown module back.api`。Vue 运行态未验。旧 VM 入口在此工具上已退役，Linux/A2R、真实快捷键和大规模基准未测。由 AutoOS docs/plans/DEBTS.md 记录，未改 AutoGet 或生成器。
 - stage: review · PLAN-010 r1 · review_scope: final · outcome: pass · 独立 review010 核对 c5fa198、AC-01–03、SD-01/02，复用 §9 运行记录。[正式复审](../../reviews/plan-010.md)。next: merge。
+- stage: merge · PLAN-010 r1 · prepared / landed / canonical_verified · 独立 main c5fa198 已落地，pull --rebase 未变更，d56b7de 终审，SPEC.md a24ac6a、README.md 564b6b5 与复审版一致。复用 §9 检查。archived · 本仓保留独立 clone，隔离材料因自动审批拒绝清理而留存，范围与关闭条件见[报告](../../reports/plan-010.md)。
 
 ## 10. 待澄清事项
 
