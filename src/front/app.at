@@ -17,7 +17,7 @@
 //   排序→统计→render_cap 窗口物化，零触盘）；排序/隐藏/搜索交互不再
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
-use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source
+use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source, filter_group
 use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult
 use fpack.fp_download_button: FpDownloadButton
 use fpack.fp_download_list: FpDownloadList
@@ -33,6 +33,10 @@ style sidebar_item = "h-8 w-full justify-start px-3 text-xs text-foreground hove
 style dim_xs = "shrink-0 text-xs text-muted-foreground/60"
 style col_tight = "items-center gap-0.5 shrink-0"
 style search_input = "w-full text-xs px-3 py-2 bg-background border border-border rounded-lg text-foreground mb-1 outline-none focus:border-primary"
+style preview_step = "h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+style sidebar_heading = "text-xs text-muted-foreground font-medium px-2 pt-3 pb-1"
+style filter_button = "w-full h-8 px-2 gap-2 rounded-md items-center justify-start text-muted-foreground hover:bg-accent hover:text-foreground"
+style filter_active = "w-full h-8 px-2 gap-2 rounded-md items-center justify-start bg-primary/10 text-primary font-medium"
 style fade_text = "opacity-30 text-muted-foreground"
 style row_gap3 = "items-center gap-3"
 style empty_state = "flex-1 items-center justify-center p-12 gap-3"
@@ -123,6 +127,7 @@ widget App {
 
     // PLAN-016 R4-T21：选中项 Enter 打开（键盘面；handler 内弹层守卫）
     actions {
+        action (id: "view.preview", handler: .PreviewToggle, title: "预览面板", shortcut: "Alt+P")
         action (id: "list.open_selected", handler: .OpenSelected, title: "打开选中项", shortcut: "Enter")
         // PLAN-002 T-03：键盘操作面（输入态守卫内联在各 handler 首行）
         action (id: "nav.up_level", handler: .GoUp, title: "上一级", shortcut: "Backspace")
@@ -141,7 +146,7 @@ widget App {
         ToggleDownloads, RefreshDownloads, EditDownloadUrl(str), SubmitDownload, SelectDownload(str), RunDownloadAction(str), LocateDownloadedFile,
         NavTo(str), GoBack, GoForward, GoUp,
         SetViewMode(str), SortByName, SortBySize, SortByDate, SortByType, ToggleHidden, ToggleSidebar,
-        SetSearch(str), SetAddr(str), AddrGo, AddrEdit, AddrCancel, SelectItem(int), OpenItem(int), OpenSelected,
+        SetSearch(str), SetKind(str), ToggleCase, ResetFilters, ResetSelection, ResetDirectory(str), SelectResults(bool), SetAddr(str), AddrGo, AddrEdit, AddrCancel, SelectItem(int), OpenItem(int), OpenSelected,
         RefreshView, GrowRender,
         // PLAN-002：多选与键盘面
         ToggleSel(int), SelectAll, ClearSel, InvertSel, UpdateSelLabel, SelRangeRun,
@@ -210,6 +215,15 @@ widget App {
         var show_hidden bool = false
         var sidebar_open bool = true
         var search_q str = ""
+        var match_case bool = true
+        var filter_kind str = "全部"
+        var filter_rows = [{ label: "全部", count: 0 }]
+        var filter_summary str = ""
+        var view_query str = ""
+        var view_kind str = "全部"
+        var view_hidden bool = false
+        var view_case bool = true
+        var view_indices = []     // 全部匹配行的快照下标，不受渲染窗口限制
         var addr str = ""                    // 地址编辑值（Phase 2：点击面包屑区进入编辑态）
         var addr_editing bool = false
         // R5：行 hover 高亮（mouseenter/leave 显式驱动）
@@ -356,7 +370,8 @@ widget App {
         var preview_bytes int = -1
         var preview_items_label str = ""  // 预计算（模板零调用）
         var preview_bytes_label str = ""
-        var preview_f_name str = ""       // other 卡字段（handler 期预取）
+        var preview_ext str = ""
+        var preview_f_name str = ""       // 各种预览共用元信息
         var preview_f_type str = ""
         var preview_f_size str = ""
         var preview_f_date str = ""
@@ -519,27 +534,36 @@ widget App {
                 row {
                     style: "items-center gap-1.5 shrink-0"
 
-                    // PLAN-004：搜索范围 chip（本目录 ↔ 含子目录）
-                    button (title: "切换搜索范围") {
-                        onclick: .ScopeToggle
-                        style: if .search_scope == "tree" { "h-8 px-2 shrink-0 rounded-lg bg-primary/20 text-primary border border-primary/50 flex items-center gap-1" } else { "h-8 px-2 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent border border-border flex items-center gap-1" }
-                        if .search_scope == "tree" {
-                            icon (name: "git-branch", size: 12) {}
-                            text "子树" { style: "text-[11px] font-medium" }
-                        } else {
-                            icon (name: "folder", size: 12) {}
-                            text "本目录" { style: "text-[11px] font-medium" }
+                    // 仅显示当前运行环境支持的搜索范围。
+                    if .is_vm == "vm" {
+                        button (title: "切换搜索范围") {
+                            onclick: .ScopeToggle
+                            style: "h-8 px-2 rounded-md text-xs text-muted-foreground hover:bg-accent items-center gap-1"
+                            if .search_scope == "tree" {
+                                icon (name: "git-branch", size: 13) {}
+                                text "含子目录" { style: "text-xs text-primary" }
+                            } else {
+                                icon (name: "folder", size: 13) {}
+                                text "本目录" { style: "text-xs" }
+                            }
                         }
                     }
-
-                    // 搜索框
-                    input {
-                        value: .search_q
-                        oninput: .SetSearch
-                        placeholder: "搜索当前目录..."
-                        style: "w-40 text-xs px-3 py-1.5 bg-background/80 border border-border rounded-lg text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+                    row {
+                        style: "h-9 w-52 items-center gap-1 pl-2 pr-1 bg-background border border-border rounded-lg"
+                        icon (name: "search", size: 14, style: "text-muted-foreground shrink-0") {}
+                        input {
+                            value: .search_q
+                            oninput: .SetSearch
+                            placeholder: "搜索文件名"
+                            style: "flex-1 min-w-0 h-8 px-1 text-xs bg-transparent border-0 text-foreground outline-none"
+                        }
+                        if .search_scope == "dir" {
+                            button (text: "Aa", title: "区分大小写", variant: "ghost") {
+                                onclick: .ToggleCase
+                                style: if .match_case { "h-6 px-1.5 text-xs rounded bg-primary/10 text-primary" } else { "h-6 px-1.5 text-xs rounded text-muted-foreground hover:bg-accent" }
+                            }
+                        }
                     }
-
 
                     button (title: "下载任务", onclick: .ToggleDownloads) {
                         style: "h-8 px-3 rounded-lg border border-border items-center gap-1.5 shrink-0 text-xs hover:bg-accent"
@@ -550,12 +574,12 @@ widget App {
                     // 视图模式切换（List ↔ Grid）
                     row {
                         style: "bg-background/80 border border-border rounded-lg p-0.5 gap-0.5"
-                        button (variant: "ghost") {
+                        button (variant: "ghost", title: "详细列表") {
                             onclick: .SetViewMode("list")
                             style: if .view_mode == "list" { "h-7 w-7 rounded-md bg-accent text-foreground flex items-center justify-center shadow-sm" } else { "h-7 w-7 rounded-md text-muted-foreground hover:text-foreground flex items-center justify-center" }
                             icon (name: "align-justify", size: 14) {}
                         }
-                        button (variant: "ghost") {
+                        button (variant: "ghost", title: "图标网格") {
                             onclick: .SetViewMode("grid")
                             style: if .view_mode == "grid" { "h-7 w-7 rounded-md bg-accent text-foreground flex items-center justify-center shadow-sm" } else { "h-7 w-7 rounded-md text-muted-foreground hover:text-foreground flex items-center justify-center" }
                             icon (name: "layout-grid", size: 14) {}
@@ -570,10 +594,10 @@ widget App {
                     }
 
                     // PLAN-003：预览面板开关
-                    button (title: "预览面板") {
+                    button (title: "预览面板（Alt+P）") {
                         onclick: .PreviewToggle
                         style: if .preview_on { "h-8 w-8 shrink-0 rounded-lg bg-accent text-primary border border-primary/50 flex items-center justify-center" } else { "h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent border border-border flex items-center justify-center" }
-                        icon (name: "book-open", size: 15) {}
+                        icon (name: "panel-right", size: 15) {}
                     }
 
                     // 隐藏文件开关（icon-only + tooltip；Phase 2 T-13）
@@ -639,88 +663,79 @@ widget App {
             row {
                 style: "flex-1 min-h-0 flex"
 
-                // ---- 左侧导航栏（Sidebar 组件族；PLAN-016 用户反馈换装——
-                // 手搓 button 列退役。015-notes NavTree 同款形态）----
+                // 原生和 Web 共用水平按钮行，图标、名称与计数始终在一行。
                 if .sidebar_open {
-                    sidebar_provider (class: "min-h-0 w-auto shrink-0") {
+                    scroll (axis: "y", style: "w-48 h-full shrink-0 bg-card border-r border-border") {
                         col {
-                            style: "w-56 h-full flex flex-col overflow-hidden bg-card border-r border-border"
-
-                            sidebar_content (style: "px-2 pb-2") {
-                                // PLAN-004：收藏夹（storage 持久化）
-                                if .favs.len() > 0 {
-                                    sidebar_group {
-                                        sidebar_group_label { text "收藏夹" }
-                                        sidebar_group_content {
-                                            sidebar_menu {
-                                                for fv in .fav_view {
-                                                    sidebar_menu_item {
-                                                        sidebar_menu_button (active: .current_path == fv.path) {
-                                                            onclick: .FavGo(fv.idx)
-                                                            icon (name: "star", size: 14) {}
-                                                            text fv.label { style: "text-xs truncate", title: fv.path }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                            style: "px-2 pb-3 w-full gap-0.5"
+                            if .favs.len() > 0 {
+                                text "收藏夹" { style: sidebar_heading }
+                                for fv in .fav_view {
+                                    button (variant: "ghost", title: fv.path) {
+                                        onclick: .FavGo(fv.idx)
+                                        style: if .current_path == fv.path { filter_active } else { filter_button }
+                                        icon (name: "star", size: 15) {}
+                                        text fv.label { style: "flex-1 text-xs text-left truncate" }
                                     }
                                 }
-                                sidebar_group {
-                                    sidebar_group_label { text "快速访问" }
-                                    sidebar_group_content {
-                                        sidebar_menu {
-                                            for q in .quick {
-                                                sidebar_menu_item {
-                                                    sidebar_menu_button (active: .current_path == q.path) {
-                                                        onclick: .NavTo(q.path)
-                                                        if q.is_home {
-                                                            icon (name: "home", size: 15) {}
+                            }
+                            text "快速访问" { style: sidebar_heading }
+                            for q in .quick {
+                                button (variant: "ghost", title: q.path) {
+                                    onclick: .NavTo(q.path)
+                                    style: if .current_path == q.path { filter_active } else { filter_button }
+                                    if q.is_home {
+                                        icon (name: "home", size: 15) {}
+                                    } else {
+                                        if q.label == "桌面" {
+                                            icon (name: "monitor", size: 15) {}
+                                        } else {
+                                            if q.label == "文档" {
+                                                icon (name: "file-text", size: 15) {}
+                                            } else {
+                                                if q.label == "下载" {
+                                                    icon (name: "download", size: 15) {}
+                                                } else {
+                                                    if q.label == "图片" {
+                                                        icon (name: "image", size: 15) {}
+                                                    } else {
+                                                        if q.label == "音乐" {
+                                                            icon (name: "music", size: 15) {}
                                                         } else {
-                                                            if q.label == "桌面" {
-                                                                icon (name: "monitor", size: 15) {}
-                                                            } else {
-                                                                if q.label == "文档" {
-                                                                    icon (name: "file-text", size: 15) {}
-                                                                } else {
-                                                                    if q.label == "下载" {
-                                                                        icon (name: "download", size: 15) {}
-                                                                    } else {
-                                                                        if q.label == "图片" {
-                                                                            icon (name: "image", size: 15) {}
-                                                                        } else {
-                                                                            if q.label == "音乐" {
-                                                                                icon (name: "music", size: 15) {}
-                                                                            } else {
-                                                                                icon (name: "folder", size: 15) {}
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
+                                                            icon (name: "folder", size: 15) {}
                                                         }
-                                                        text q.label { style: "text-sm" }
                                                     }
                                                 }
                                             }
                                         }
                                     }
+                                    text q.label { style: "flex-1 text-xs text-left truncate" }
                                 }
-                                sidebar_group {
-                                    sidebar_group_label { text "此电脑" }
-                                    sidebar_group_content {
-                                        sidebar_menu {
-                                            for d in .drives {
-                                                sidebar_menu_item {
-                                                    sidebar_menu_button (active: .current_path == d.path) {
-                                                        onclick: .NavTo(d.path)
-                                                        icon (name: "hard-drive", size: 15) {}
-                                                        text d.label { style: "text-xs" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                            }
+                            text "按类型筛选" { style: sidebar_heading }
+                            for cat in .filter_rows {
+                                button (variant: "ghost") {
+                                    onclick: .SetKind(cat.label)
+                                    style: if .filter_kind == cat.label { filter_active } else { filter_button }
+                                    if cat.label == "全部" { icon (name: "layers", size: 15) {} }
+                                    if cat.label == "文件夹" { icon (name: "folder", size: 15) {} }
+                                    if cat.label == "文档" { icon (name: "file-text", size: 15) {} }
+                                    if cat.label == "图片" { icon (name: "image", size: 15) {} }
+                                    if cat.label == "音视频" { icon (name: "music", size: 15) {} }
+                                    if cat.label == "代码" { icon (name: "file-code", size: 15) {} }
+                                    if cat.label == "压缩包" { icon (name: "file-archive", size: 15) {} }
+                                    if cat.label == "其他" { icon (name: "file", size: 15) {} }
+                                    text cat.label { style: "text-xs flex-1 text-left" }
+                                    text cat.count { style: "text-xs font-mono opacity-70" }
+                                }
+                            }
+                            text "此电脑" { style: sidebar_heading }
+                            for d in .drives {
+                                button (variant: "ghost", title: d.path) {
+                                    onclick: .NavTo(d.path)
+                                    style: if .current_path == d.path { filter_active } else { filter_button }
+                                    icon (name: "hard-drive", size: 15) {}
+                                    text d.label { style: "flex-1 text-xs text-left truncate" }
                                 }
                             }
                         }
@@ -731,24 +746,38 @@ widget App {
                 // PLAN-002 T-03：onkeydown 导航族挂共享内容容器（auto-term
                 // dot-modifier 先例；输入态守卫在各 handler 首行）
                 col (onkeydown.up: .NavUp, onkeydown.down: .NavDown, onkeydown.home: .NavHome, onkeydown.end: .NavEnd, onkeydown.pageup: .NavPgUp, onkeydown.pagedown: .NavPgDn, onkeydown.shift.up: .NavSelUp, onkeydown.shift.down: .NavSelDown) {
-                    style: "flex-1 bg-background flex flex-col min-h-0 overflow-y-auto"
+                    style: "flex-1 min-w-0 bg-background flex flex-col min-h-0 overflow-y-auto"
+
+                    if .filter_summary != "" {
+                        row {
+                            style: "h-9 px-4 shrink-0 items-center gap-2 border-b border-border bg-primary/5"
+                            icon (name: "filter", size: 14, style: "text-primary") {}
+                            text .filter_summary { style: "text-xs font-medium text-primary flex-1" }
+                            button (variant: "ghost", title: "清除名称和类型筛选（Esc）") {
+                                onclick: .ResetFilters
+                                style: "h-7 px-2 gap-1 items-center rounded-md text-muted-foreground hover:bg-accent"
+                                icon (name: "x", size: 13) {}
+                                text "清除筛选" { style: "text-xs" }
+                            }
+                        }
+                    }
 
                     // 模式 A：详细列表视图
                     if .view_mode == "list" {
                         col {
-                            style: "w-full flex-1 min-h-0"
+                            style: "w-full min-h-0"
 
                             // 列表表头（可点击排序）
                             row {
-                                style: "h-9 border-b border-border px-4 items-center bg-card/30 text-xs font-medium text-muted-foreground select-none sticky top-0 z-10"
+                                style: "h-9 border-b border-border items-center bg-card/30 text-xs font-medium text-muted-foreground select-none sticky top-0 z-10"
                                 // PLAN-002 T-02：表头全选勾选框（全选⇄清空）
                                 col {
                                     style: "w-10 shrink-0 items-center justify-center"
-                                    checkbox (checked: .sel_count > 0 && .sel_count == .d_total, onchange: .HeaderSelToggle, class: "h-4 w-4") {}
+                                    checkbox (checked: .sel_count > 0 && .sel_count == .view_total, onchange: .HeaderSelToggle, class: "h-4 w-4") {}
                                 }
                                 button (variant: "ghost") {
                                     onclick: .SortByName
-                                    style: "w-1/3 justify-start px-2 text-xs text-foreground/80 hover:text-foreground"
+                                    style: "flex-1 min-w-0 justify-start px-2 text-xs text-foreground/80 hover:text-foreground"
                                     row {
                                         style: row_gap1
                                         text "名称" { style: "text-xs" }
@@ -763,7 +792,7 @@ widget App {
                                 }
                                 button (variant: "ghost") {
                                     onclick: .SortBySize
-                                    style: "w-32 justify-end pr-5 text-xs text-foreground/80 hover:text-foreground"
+                                    style: "w-24 justify-end pr-3 text-xs text-foreground/80 hover:text-foreground"
                                     row {
                                         style: row_gap1
                                         text "大小" { style: "text-xs" }
@@ -778,7 +807,7 @@ widget App {
                                 }
                                 button (variant: "ghost") {
                                     onclick: .SortByType
-                                    style: "w-36 justify-center text-xs text-foreground/80 hover:text-foreground"
+                                    style: "w-20 justify-center text-xs text-foreground/80 hover:text-foreground"
                                     row {
                                         style: row_gap1
                                         text "类型" { style: "text-xs" }
@@ -793,7 +822,7 @@ widget App {
                                 }
                                 button (variant: "ghost") {
                                     onclick: .SortByDate
-                                    style: "flex-1 justify-start px-2 text-xs text-foreground/80 hover:text-foreground"
+                                    style: "w-36 justify-start px-2 text-xs text-foreground/80 hover:text-foreground"
                                     row {
                                         style: row_gap1
                                         text "修改日期" { style: "text-xs" }
@@ -806,6 +835,7 @@ widget App {
                                         }
                                     }
                                 }
+                                col { style: "w-16 shrink-0" }
                             }
 
                             // 列表行项目
@@ -823,35 +853,37 @@ widget App {
                                                 style: "w-10 h-11 shrink-0 items-center justify-center"
                                                 checkbox (checked: item.sel, onchange: .ToggleSel(item.id), class: "h-4 w-4") {}
                                             }
-                                            mouse-area (onclick: .SelectItem(item.id), ondblclick: .OpenItem(item.id), oncontextmenu.prevent: .ItemCtx(item.id), onmouseenter: .RowHover(item.id), onmouseleave: .RowLeave, style: if item.id == .selected_id { "flex-1 h-11 px-4 items-center bg-accent border-l-2 border-primary" } else { if .hover_id == item.id { "flex-1 h-11 px-4 items-center bg-accent/30" } else { "flex-1 h-11 px-4 items-center" } }) {
+                                            mouse-area (onclick: .SelectItem(item.id), ondblclick: .OpenItem(item.id), oncontextmenu.prevent: .ItemCtx(item.id), onmouseenter: .RowHover(item.id), onmouseleave: .RowLeave, style: if item.id == .selected_id { "flex-1 h-11 items-center bg-accent border-l-2 border-primary" } else { if .hover_id == item.id { "flex-1 h-11 items-center bg-accent/30" } else { "flex-1 h-11 items-center" } }) {
                                                 row {
                                                     style: "h-11 items-center w-full"
 
-                                                // 名称列（图标/缩略图 + 名称）——PLAN-003：
-                                                // 图片文件窗口内已排队 thumb → 小缩略图
-                                                row {
-                                                    style: "w-1/3 items-center gap-2 px-2 min-w-0"
-                                                    if item.thumb_src != "" {
-                                                        image_surface (src: item.thumb_src, fit: "cover", style: "w-4 h-4 rounded shrink-0") {}
-                                                    } else {
-                                                        FileIcon (is_dir: item.is_dir, file_ext: item.file_ext, size: 16) {}
+                                                    // 名称列（图标/缩略图 + 名称）——PLAN-003：
+                                                    // 图片文件窗口内已排队 thumb → 小缩略图
+                                                    row {
+                                                        style: "flex-1 items-center gap-2 px-2 min-w-0"
+                                                        if item.thumb_src != "" {
+                                                            image_surface (src: item.thumb_src, fit: "cover", style: "w-4 h-4 rounded shrink-0") {}
+                                                        } else {
+                                                            FileIcon (is_dir: item.is_dir, file_ext: item.file_ext, size: 16) {}
+                                                        }
+                                                        text item.name { style: if item.is_hidden { "text-sm text-muted-foreground font-medium truncate" } else { "text-sm text-foreground font-medium truncate" } }
                                                     }
-                                                    text item.name { style: if item.is_hidden { "text-sm text-muted-foreground font-medium truncate" } else { "text-sm text-foreground font-medium truncate" } }
-                                                }
 
-                                                // 大小列
-                                                text item.size_str {
-                                                    style: "w-32 text-right pr-5 text-xs font-mono text-muted-foreground"
-                                                }
-
-                                                // 类型列
-                                                text item.type_name {
-                                                    style: "w-36 text-center text-xs text-muted-foreground truncate"
-                                                }
-
-                                                    // 修改日期列
-                                                    text item.date {
-                                                        style: "flex-1 px-2 text-xs text-muted-foreground font-mono"
+                                                    row {
+                                                        style: "w-24 shrink-0 justify-end pr-3"
+                                                        if item.is_dir {
+                                                            text "—" { style: "text-xs text-muted-foreground" }
+                                                        } else {
+                                                            text item.size_str { style: "text-xs font-mono text-muted-foreground" }
+                                                        }
+                                                    }
+                                                    row {
+                                                        style: "w-20 shrink-0 justify-center"
+                                                        text item.type_name { style: "w-full text-center text-xs text-muted-foreground truncate", title: item.type_name }
+                                                    }
+                                                    row {
+                                                        style: "w-36 shrink-0 px-2"
+                                                        text item.date { style: "text-xs text-muted-foreground font-mono truncate" }
                                                     }
                                                 }
                                             }
@@ -860,82 +892,85 @@ widget App {
                                             // mouse-area 子树，closed 态内容会泄漏参与布局）
                                             row {
                                                 style: "w-16 h-11 items-center justify-center"
-                                                popover (open: .ctx_id == item.id, placement: "bottom-end", ondismiss: .CtxClose,
-                                                         class: "w-44 p-1.5 rounded-xl border border-border bg-card shadow-xl z-50") {
-                                                    // R5-2：first-child = 锚件就地渲染不进菜单
-                                                    //（"打开"消失 + 菜单锚错位根因）——
-                                                    // trigger/content 子标签强制拆分
-                                                    popover-trigger {
-                                                        button (variant: "ghost") {
-                                                            onclick: .ItemCtx(item.id)
-                                                            oncontextmenu.prevent: .ItemCtx(item.id)
-                                                            style: "h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-accent rounded-md flex items-center justify-center"
-                                                            icon (name: "more-horizontal", size: 16) {}
+                                                // 闭合行只保留按钮，避免原生渲染器绘制空弹框和关闭图标。
+                                                if .ctx_id != item.id {
+                                                    button (variant: "ghost", title: "更多操作") {
+                                                        onclick: .ItemCtx(item.id)
+                                                        oncontextmenu.prevent: .ItemCtx(item.id)
+                                                        style: "h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-accent rounded-md items-center justify-center"
+                                                        icon (name: "more-horizontal", size: 16) {}
+                                                    }
+                                                } else {
+                                                    popover (open: .ctx_id == item.id, placement: "bottom-end", ondismiss: .CtxClose,
+                                                             class: "w-44 p-1.5 rounded-xl border border-border bg-card shadow-xl z-50") {
+                                                        // R5-2：first-child = 锚件就地渲染不进菜单
+                                                        //（"打开"消失 + 菜单锚错位根因）——
+                                                        // trigger/content 子标签强制拆分
+                                                        popover-trigger {
+                                                            button (variant: "ghost") {
+                                                                onclick: .ItemCtx(item.id)
+                                                                oncontextmenu.prevent: .ItemCtx(item.id)
+                                                                style: "h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-accent rounded-md flex items-center justify-center"
+                                                                icon (name: "more-horizontal", size: 16) {}
+                                                            }
                                                         }
-                                                    }
-                                                    popover-content {
-                                                    // PLAN-005：菜单内容条件化——仅该行打开态
-                                                    //（ctx_id == item.id）挂载 9 钮，闭合行
-                                                    // content 空挂载（消 ~9 钮/行闭合态控件爆炸；
-                                                    // F-2「closed 态内容泄漏参与布局」面随之清零）。
-                                                    // trigger 常驻沿 popover 契约不变。
-                                                    if .ctx_id == item.id {
-                                                    button (variant: "ghost") {
-                                                        onclick: .CtxOpen
-                                                        style: sidebar_item
-                                                        icon (name: "folder-open", size: 14) {}
-                                                        text "打开" { style: "text-xs" }
-                                                    }
-                                                    button (variant: "ghost") {
-                                                        onclick: .CtxRename
-                                                        style: sidebar_item
-                                                        icon (name: "pencil", size: 14) {}
-                                                        text "重命名" { style: "text-xs" }
-                                                    }
-                                                    button (variant: "ghost") {
-                                                        onclick: .CtxCopy
-                                                        style: sidebar_item
-                                                        icon (name: "copy", size: 14) {}
-                                                        text "复制" { style: "text-xs" }
-                                                    }
-                                                    button (variant: "ghost") {
-                                                        onclick: .CtxCut
-                                                        style: sidebar_item
-                                                        icon (name: "scissors", size: 14) {}
-                                                        text "剪切" { style: "text-xs" }
-                                                    }
-                                                    // PLAN-002 T-02：选择族菜单项
-                                                    button (variant: "ghost") {
-                                                        onclick: .SelectAll
-                                                        style: sidebar_item
-                                                        icon (name: "check-check", size: 14) {}
-                                                        text "全选（Ctrl+A）" { style: "text-xs" }
-                                                    }
-                                                    button (variant: "ghost") {
-                                                        onclick: .InvertSel
-                                                        style: sidebar_item
-                                                        icon (name: "arrow-left-right", size: 14) {}
-                                                        text "反向选择" { style: "text-xs" }
-                                                    }
-                                                    button (variant: "ghost") {
-                                                        onclick: .ClearSel
-                                                        style: sidebar_item
-                                                        icon (name: "x", size: 14) {}
-                                                        text "清除选择" { style: "text-xs" }
-                                                    }
-                                                    button (variant: "ghost") {
-                                                        onclick: .FavAddSelected
-                                                        style: sidebar_item
-                                                        icon (name: "star", size: 14) {}
-                                                        text "收藏此目录" { style: "text-xs" }
-                                                    }
-                                                    button (variant: "ghost") {
-                                                        onclick: .CtxDelete
-                                                        style: "h-8 w-full justify-start px-3 text-xs text-destructive hover:bg-accent rounded-md flex items-center gap-2"
-                                                        icon (name: "trash-2", size: 14) {}
-                                                        text "删除" { style: "text-xs" }
-                                                    }
-                                                    }
+                                                        popover-content {
+                                                            button (variant: "ghost") {
+                                                                onclick: .CtxOpen
+                                                                style: sidebar_item
+                                                                icon (name: "folder-open", size: 14) {}
+                                                                text "打开" { style: "text-xs" }
+                                                            }
+                                                            button (variant: "ghost") {
+                                                                onclick: .CtxRename
+                                                                style: sidebar_item
+                                                                icon (name: "pencil", size: 14) {}
+                                                                text "重命名" { style: "text-xs" }
+                                                            }
+                                                            button (variant: "ghost") {
+                                                                onclick: .CtxCopy
+                                                                style: sidebar_item
+                                                                icon (name: "copy", size: 14) {}
+                                                                text "复制" { style: "text-xs" }
+                                                            }
+                                                            button (variant: "ghost") {
+                                                                onclick: .CtxCut
+                                                                style: sidebar_item
+                                                                icon (name: "scissors", size: 14) {}
+                                                                text "剪切" { style: "text-xs" }
+                                                            }
+                                                            // PLAN-002 T-02：选择族菜单项
+                                                            button (variant: "ghost") {
+                                                                onclick: .SelectAll
+                                                                style: sidebar_item
+                                                                icon (name: "check-check", size: 14) {}
+                                                                text "全选（Ctrl+A）" { style: "text-xs" }
+                                                            }
+                                                            button (variant: "ghost") {
+                                                                onclick: .InvertSel
+                                                                style: sidebar_item
+                                                                icon (name: "arrow-left-right", size: 14) {}
+                                                                text "反向选择" { style: "text-xs" }
+                                                            }
+                                                            button (variant: "ghost") {
+                                                                onclick: .ClearSel
+                                                                style: sidebar_item
+                                                                icon (name: "x", size: 14) {}
+                                                                text "清除选择" { style: "text-xs" }
+                                                            }
+                                                            button (variant: "ghost") {
+                                                                onclick: .FavAddSelected
+                                                                style: sidebar_item
+                                                                icon (name: "star", size: 14) {}
+                                                                text "收藏此目录" { style: "text-xs" }
+                                                            }
+                                                            button (variant: "ghost") {
+                                                                onclick: .CtxDelete
+                                                                style: "h-8 w-full justify-start px-3 text-xs text-destructive hover:bg-accent rounded-md flex items-center gap-2"
+                                                                icon (name: "trash-2", size: 14) {}
+                                                                text "删除" { style: "text-xs" }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -949,95 +984,111 @@ widget App {
                                         text .more_label { style: "text-xs text-primary font-medium" }
                                     }
                                 }
-                            } else {
-                                // 空目录占位
-                                col {
-                                    style: empty_state
-                                    icon (name: "folder-open", size: 44, style: fade_text) {}
-                                    if .booted {
-                                        if .is_vm == "vm" || .back_fs {
-                                            text "此目录为空" { style: breadcrumb_label }
-                                        } else {
-                                            text "后端读盘不可达 — 演示目录仅静态展示，真盘请使用 auto run -r vm" { style: breadcrumb_label }
-                                        }
-                                        } else {
-                                            text "正在加载..." { style: breadcrumb_label }
-                                        }
-                                }
                             }
                         }
                     }
 
                     // 模式 B：图标网格视图
-                    if .view_mode == "grid" {
+                    if .view_mode == "grid" && .has_items {
                         col {
                             style: "w-full flex-1 p-5 min-h-0"
-                            if .has_items {
-                                // Phase 2 T-17：grid 多列（VM flex-wrap 降级单行，
-                                // 025 performance grid 先例）；整卡 mouse-area
-                                // 单击选中/双击打开；卡内 popover 移除（closed 态
-                                // 内容在 grid 子树泄漏参与布局，F-2 框架债）。
-                                row (style: "grid grid-cols-4 md:grid-cols-6 xl:grid-cols-8 gap-4") {
-                                    for item in .files_view {
-                                        mouse-area (onclick: .SelectItem(item.id), ondblclick: .OpenItem(item.id), oncontextmenu.prevent: .ItemCtx(item.id), style: "cursor-pointer") {
-                                            col {
-                                                style: if item.id == .selected_id { "h-40 bg-accent border-2 border-primary rounded-xl p-3 items-center justify-center gap-2 shadow-lg" } else { "h-40 bg-card/60 border border-border rounded-xl p-3 items-center justify-center gap-2 hover:bg-accent/40" }
-
-
-                                                // PLAN-023：图片文件 → 媒体管线缩略图
-                                                //（256px rendition，cover 裁切入卡，
-                                                // 未就绪本帧空、随 Tick 渐进浮现）；
-                                                // 非图片/失败回落 FileIcon 原样
-                                                if item.thumb_src != "" {
-                                                    col {
-                                                        style: "h-20 w-full rounded-lg overflow-hidden bg-muted"
-                                                        image_surface (src: item.thumb_src, fit: "cover", style: "w-full h-full") {}
-                                                    }
-                                                } else {
-                                                    FileIcon (is_dir: item.is_dir, file_ext: item.file_ext, size: 36) {}
+                            // Phase 2 T-17：grid 多列（VM flex-wrap 降级单行，
+                            // 025 performance grid 先例）；整卡 mouse-area
+                            // 单击选中/双击打开；卡内 popover 移除（closed 态
+                            // 内容在 grid 子树泄漏参与布局，F-2 框架债）。
+                            row (style: "grid grid-cols-4 md:grid-cols-6 xl:grid-cols-8 gap-4") {
+                                for item in .files_view {
+                                    mouse-area (onclick: .SelectItem(item.id), ondblclick: .OpenItem(item.id), oncontextmenu.prevent: .ItemCtx(item.id), style: "cursor-pointer") {
+                                        col {
+                                            style: if item.id == .selected_id { "h-40 bg-accent border-2 border-primary rounded-xl p-3 items-center justify-center gap-2 shadow-lg" } else { "h-40 bg-card/60 border border-border rounded-xl p-3 items-center justify-center gap-2 hover:bg-accent/40" }
+                                            // PLAN-023：图片文件 → 媒体管线缩略图
+                                            //（256px rendition，cover 裁切入卡，
+                                            // 未就绪本帧空、随 Tick 渐进浮现）；
+                                            // 非图片/失败回落 FileIcon 原样
+                                            if item.thumb_src != "" {
+                                                col {
+                                                    style: "h-20 w-full rounded-lg overflow-hidden bg-muted"
+                                                    image_surface (src: item.thumb_src, fit: "cover", style: "w-full h-full") {}
                                                 }
-
-                                                text item.name { style: if item.is_hidden { "text-xs text-muted-foreground font-medium truncate w-full text-center" } else { "text-xs text-foreground font-medium truncate w-full text-center" } }
-
-                                                text item.size_str { style: "text-[10px] text-muted-foreground font-mono" }
+                                            } else {
+                                                FileIcon (is_dir: item.is_dir, file_ext: item.file_ext, size: 36) {}
                                             }
+                                            text item.name { style: if item.is_hidden { "text-xs text-muted-foreground font-medium truncate w-full text-center" } else { "text-xs text-foreground font-medium truncate w-full text-center" } }
+                                            text item.size_str { style: "text-[10px] text-muted-foreground font-mono" }
                                         }
                                     }
                                 }
-                                // PLAN-045 T-04：网格模式扩窗哨兵（同列表）
-                                if .more_label != "" {
-                                    mouse-area (onclick: .GrowRender, onmouseenter: .GrowRender, style: "flex-1 h-10 items-center justify-center cursor-pointer rounded-xl bg-card/60 border border-border mt-4 hover:bg-accent/40") {
-                                        text .more_label { style: "text-xs text-primary font-medium" }
-                                    }
+                            }
+                            // PLAN-045 T-04：网格模式扩窗哨兵（同列表）
+                            if .more_label != "" {
+                                mouse-area (onclick: .GrowRender, onmouseenter: .GrowRender, style: "flex-1 h-10 items-center justify-center cursor-pointer rounded-xl bg-card/60 border border-border mt-4 hover:bg-accent/40") {
+                                    text .more_label { style: "text-xs text-primary font-medium" }
                                 }
+                            }
+                        }
+                    }
+
+                    if !.has_items {
+                        col {
+                            style: empty_state
+                            if .filter_summary != "" {
+                                icon (name: "search", size: 36, style: fade_text) {}
+                                text "没有匹配的项目" { style: breadcrumb_label }
+                                text "试试其他名称或类型，或清除筛选。" { style: "text-xs text-muted-foreground" }
                             } else {
-                                col {
-                                    style: empty_state
-                                    icon (name: "folder-open", size: 44, style: fade_text) {}
-                                    if .booted {
-                                        if .is_vm == "vm" || .back_fs {
-                                            text "此目录为空" { style: breadcrumb_label }
-                                        } else {
-                                            text "后端读盘不可达 — 演示目录仅静态展示，真盘请使用 auto run -r vm" { style: breadcrumb_label }
-                                        }
-                                        } else {
-                                            text "正在加载..." { style: breadcrumb_label }
-                                        }
+                                icon (name: "folder-open", size: 40, style: fade_text) {}
+                                if .booted && !.pending_refresh {
+                                    if .d_total > 0 && !.show_hidden {
+                                        text "此目录只有隐藏项" { style: breadcrumb_label }
+                                        button (text: "显示隐藏项", variant: "ghost", onclick: .ToggleHidden) {}
+                                    } else {
+                                        text "此目录为空" { style: breadcrumb_label }
+                                    }
+                                } else {
+                                    text "正在加载…" { style: breadcrumb_label }
                                 }
                             }
                         }
                     }
                 }
-                // ---- PLAN-003：预览面板（w-80；选中焦点驱动）----
+                // 预览与元信息共用焦点路径，在列表和网格间切换时保留。
                 if .preview_on {
                     col {
-                        style: "w-80 shrink-0 border-l border-border bg-card/40 overflow-y-auto"
-                        col {
-                            style: "px-4 py-3 border-b border-border"
+                        style: "w-64 shrink-0 border-l border-border bg-card/40 overflow-y-auto"
+                        row {
+                            style: "h-9 shrink-0 px-3 gap-1 items-center border-b border-border"
+                            text "预览" { style: "flex-1 text-xs font-medium text-foreground" }
+                            if .has_items {
+                                button (variant: "ghost", title: "上一项", onclick: .NavUp) {
+                                    style: preview_step
+                                    icon (name: "chevron-up", size: 15) {}
+                                }
+                                button (variant: "ghost", title: "下一项", onclick: .NavDown) {
+                                    style: preview_step
+                                    icon (name: "chevron-down", size: 15) {}
+                                }
+                            }
+                            button (variant: "ghost", title: "关闭预览", onclick: .PreviewToggle) {
+                                style: preview_step
+                                icon (name: "x", size: 15) {}
+                            }
+                        }
+                        if .preview_kind == "" {
+                            col {
+                                style: "p-6 items-center gap-2"
+                                icon (name: "panel-right", size: 32, style: fade_text) {}
+                                text "选择一项查看预览" { style: breadcrumb_label }
+                                if .has_items {
+                                    button (variant: "ghost", text: "从第一项开始", onclick: .NavHome) {
+                                        style: "h-8 px-3 rounded-md text-xs text-primary hover:bg-accent"
+                                    }
+                                }
+                            }
+                        } else {
                             row {
-                                style: row_gap1
-                                icon (name: "book-open", size: 14) { style: dim_xs }
-                                text "预览" { style: "text-xs font-medium text-foreground" }
+                                style: "px-3 pt-4 gap-2 items-center"
+                                FileIcon (is_dir: .preview_f_type == "文件夹", file_ext: .preview_ext, size: 20) {}
+                                text .preview_f_name { style: "flex-1 text-sm font-semibold text-foreground break-all select-text" }
                             }
                         }
                         if .preview_kind == "text" {
@@ -1057,7 +1108,8 @@ widget App {
                                 } else {
                                     col {
                                         style: "h-40 w-full items-center justify-center"
-                                        text "图片预览仅 VM 轨（媒体管线）" { style: "text-[10px] text-muted-foreground" }
+                                        icon (name: "file-image", size: 32, style: fade_text) {}
+                                        text "当前无法显示图片" { style: "text-xs text-muted-foreground" }
                                     }
                                 }
                             }
@@ -1080,23 +1132,20 @@ widget App {
                                 }
                             }
                         }
-                        if .preview_kind == "other" {
+                        if .preview_kind != "" {
                             col {
-                                style: "p-3 gap-2"
-                                row {
-                                    style: "w-full justify-between"
-                                    text "名称" { style: "text-xs text-muted-foreground" }
-                                    text .preview_f_name { style: "text-xs text-foreground font-medium max-w-[10rem] truncate" }
-                                }
+                                style: "mx-3 mt-3 py-3 border-t border-border gap-2"
                                 row {
                                     style: "w-full justify-between"
                                     text "类型" { style: "text-xs text-muted-foreground" }
                                     text .preview_f_type { style: "text-xs text-foreground" }
                                 }
-                                row {
-                                    style: "w-full justify-between"
-                                    text "大小" { style: "text-xs text-muted-foreground" }
-                                    text .preview_f_size { style: "text-xs font-mono text-foreground" }
+                                if .preview_f_size != "" {
+                                    row {
+                                        style: "w-full justify-between"
+                                        text "大小" { style: "text-xs text-muted-foreground" }
+                                        text .preview_f_size { style: "text-xs font-mono text-foreground" }
+                                    }
                                 }
                                 row {
                                     style: "w-full justify-between"
@@ -1106,7 +1155,7 @@ widget App {
                                 col {
                                     style: "gap-1 w-full"
                                     text "路径" { style: "text-xs text-muted-foreground" }
-                                    text .preview_f_path { style: "text-[10px] font-mono text-foreground/80 break-all" }
+                                    text .preview_f_path { style: "text-[11px] font-mono text-foreground/80 break-all select-text" }
                                 }
                             }
                         }
@@ -1380,6 +1429,11 @@ widget App {
             // PLAN-004 预算拆链：VM 每 handler 10M 指令硬上限（AddrGo→
             // NavTo→快照+派发 在 8k 目录实测超限中止回滚——"10k 离散墙"
             // 的最终解释）。快照链只建数据，派发移本拍独立预算执行。
+            // 异步目录响应可与输入交叠，先让快照跟上最新条件。
+            if .current_path != "" && (.view_query != .search_q || .view_kind != .filter_kind || .view_hidden != .show_hidden || .view_case != .match_case) {
+                .ResetSelection()
+                .pending_refresh = true
+            }
             if .pending_refresh {
                 .pending_refresh = false
                 .RefreshView()
@@ -1467,45 +1521,22 @@ widget App {
                 if h != "" {
                     .home = h
                     .back_fs = true
-                    .quick.push({ path: h, label: "主目录", is_home: true })
-                    // 快捷访问：主目录一次列目录的成员判定（fs.join 为
-                    // __vmOnly，路径直取条目自带的 path）
-                    let home_ls = fs_list(h).wait
-                    if home_ls.ok {
-                        var qnames = ["桌面", "文档", "下载", "图片", "音乐"]
-                        var qdirs = ["Desktop", "Documents", "Downloads", "Pictures", "Music"]
-                        var q int = 0
-                        while q < qdirs.len() {
-                            var qpath str = ""
-                            var e int = 0
-                            while e < home_ls.entries.len() {
-                                let en = home_ls.entries[e]
-                                if en.is_dir {
-                                    if en.name == qdirs[q] {
-                                        qpath = en.path
-                                    }
-                                }
-                                e = e + 1
-                            }
-                            if qpath != "" {
-                                .quick.push({ path: qpath, label: qnames[q], is_home: false })
-                            }
-                            q = q + 1
-                        }
-                    }
-                    // 盘符探测走后端（C..Z exists 门控）
+                    .quick = [{ path: h, label: "主目录", is_home: true }]
                     let drv = fs_drives().wait
+                    var volumes = []
                     var d int = 0
                     while d < drv.len() {
                         let de = drv[d]
-                        .drives.push({ path: de.path, label: de.name })
+                        volumes.push({ path: de.path, label: de.name })
                         d = d + 1
                     }
+                    .drives = volumes
                     .NavTo(h)
                 } else {
                 .home = "demo://home"
                 .current_path = "demo://home"
                 .addr = "demo://home"
+                .quick = []
                 .quick.push({ path: "demo://home", label: "主目录", is_home: true })
                 .quick.push({ path: "demo://docs", label: "文档", is_home: false })
                 .quick.push({ path: "demo://pics", label: "图片", is_home: false })
@@ -1516,7 +1547,7 @@ widget App {
                 var demo_size = [0, 0, 0, 2048, 245760, 1048576]
                 var demo_mtime = [0, 0, 0, 0, 0, 0]
                 var demo_ext = ["", "", "", "md", "pdf", "png"]
-                var demo_type = ["文件夹", "文件夹", "文件夹", "Markdown", "PDF", "图片"]
+                var demo_type = ["文件夹", "文件夹", "文件夹", "文档", "文档", "图像"]
                 var demo_hidden = [false, false, false, false, false, false]
                 .d_name = demo_names
                 .d_path = demo_paths
@@ -1541,6 +1572,8 @@ widget App {
                 }
                 if Env.track() == "vm" {
                 if .home != "" {
+                    .quick = []
+                    .drives = []
                     .quick.push({ path: .home, label: "主目录", is_home: true })
                     var names = ["桌面", "文档", "下载", "图片", "音乐"]
                     var dirs = ["Desktop", "Documents", "Downloads", "Pictures", "Music"]
@@ -1698,6 +1731,7 @@ widget App {
             if !.locate_download_started && .current_path != "" && (.is_vm == "vm" || .back_fs) {
                 .locate_download_started = true
                 .search_q = ""
+                .filter_kind = "全部"
                 if hidden_name(.locate_download_name) { .show_hidden = true }
                 .NavTo(.locate_download_parent)
                 return
@@ -1715,6 +1749,7 @@ widget App {
                 }
                 // Targets beyond the rendered window can still be located by filename.
                 if .view_total > .render_cap && .search_q == "" {
+                    .ResetSelection()
                     .search_q = .locate_download_name
                     .RefreshView()
                 }
@@ -1725,15 +1760,31 @@ widget App {
             }
         }
 
-        .NavTo(target_path) -> {
-            // PLAN-004：真实导航退出搜索结果态（面包屑/收藏/地址均经此）
-            if .search_mode {
-                .search_mode = false
-                .search_origin = ""
-                .search_label = ""
+        // 只在成功取到新目录后清理旧路径、批选和预览。原地重载保留筛选。
+        .ResetDirectory(path) -> {
+            if (.current_path != "" && .current_path != path) || .search_mode {
+                .search_q = ""
+                .filter_kind = "全部"
             }
-            // PLAN-680 Q1：vue 调试轨无 FS 能力——导航/排序/搜索/隐藏切换
-            // 全汇聚本 handler，单点守卫保住纯视图交互与 storage 持久化。
+            .search_mode = false
+            .search_origin = ""
+            .search_label = ""
+            .ResetSelection()
+            .selected_id = -1
+            .selected_name = ""
+            .selected_info = "未选中任何项目"
+            .editing_id = -1
+            .files_view = []
+            .view_indices = []
+            .view_total = 0
+            .has_items = false
+            .pending_refresh = false
+            .current_path = path
+            .addr = path
+            .crumbs_expanded = false
+        }
+
+        .NavTo(target_path) -> {
             if Env.track() == "vm" {
             let can str = fs.canonical(target_path)
             if can == "" {
@@ -1748,14 +1799,7 @@ widget App {
                     // 变更放在其后，失败时保留原视图）
                     var names = json.parse(fs.read_dir(can))
 
-                    .current_path = can
-                    .addr = can
-                    .crumbs_expanded = false
-                    .selected_id = -1
-                    .selected_name = ""
-                    .selected_info = "未选中任何项目"
-                    .editing_id = -1
-                    .ctx_id = -1
+                    .ResetDirectory(can)
 
                     // 维护历史栈
                     if .history_idx < 0 {
@@ -1844,7 +1888,7 @@ widget App {
                         let isd bool = file.is_dir(pp)
                         let sz int = file.size(pp)
                         let mt int = fs.mtime(pp)
-                        let ext str = fs.ext(nm)
+                        let ext str = fs.ext(nm).lower()
                         names_l.push(nm)
                         paths_l.push(pp)
                         isdirs_l.push(isd)
@@ -1892,14 +1936,32 @@ widget App {
                         .toast_kind = "error"
                         .toast_msg = "无法打开: " + target_path
                     } else {
-                        .current_path = res.path
-                        .addr = res.path
-                        .crumbs_expanded = false
-                        .selected_id = -1
-                        .selected_name = ""
-                        .selected_info = "未选中任何项目"
-                        .editing_id = -1
-                        .ctx_id = -1
+                        .ResetDirectory(res.path)
+                        // 快捷访问复用本次主目录响应，首次进入不再额外请求 fs_list。
+                        if target_path == .home {
+                            var places = [{ path: res.path, label: "主目录", is_home: true }]
+                            var qnames = ["桌面", "文档", "下载", "图片", "音乐"]
+                            var qdirs = ["Desktop", "Documents", "Downloads", "Pictures", "Music"]
+                            var q int = 0
+                            while q < qdirs.len() {
+                                var qpath str = ""
+                                var e int = 0
+                                while e < res.entries.len() {
+                                    let en = res.entries[e]
+                                    if en.is_dir {
+                                        if en.name == qdirs[q] {
+                                            qpath = en.path
+                                        }
+                                    }
+                                    e = e + 1
+                                }
+                                if qpath != "" {
+                                    places.push({ path: qpath, label: qnames[q], is_home: false })
+                                }
+                                q = q + 1
+                            }
+                            .quick = places
+                        }
 
                         // 历史栈（VM 轨同款维护）
                         if .history_idx < 0 {
@@ -2020,18 +2082,60 @@ widget App {
             var total_bytes int = 0
             var idxs = []
             var i int = 0
+            var folders int = 0
+            var docs int = 0
+            var pictures int = 0
+            var media int = 0
+            var code int = 0
+            var archives int = 0
+            var others int = 0
+            var query str = .search_q
+            if !.match_case { query = query.lower() }
             while i < .d_total {
                 if .show_hidden || !.d_hidden[i] {
-                    if .search_q == "" || .d_name[i].contains(.search_q) {
-                        idxs.push(i)
-                        if !.d_isdir[i] {
-                            total_bytes = total_bytes + .d_size[i]
+                    // 子树快照已按名称匹配，不能再以本目录的大小写规则筛第二次。
+                    var matches bool = .search_mode || query == ""
+                    if !matches {
+                        let name str = .d_name[i]
+                        if .match_case {
+                            matches = name.contains(query)
+                        } else {
+                            matches = name.lower().contains(query)
+                        }
+                    }
+                    if matches {
+                        let kind str = filter_group(.d_type[i])
+                        if kind == "文件夹" { folders = folders + 1 }
+                        if kind == "文档" { docs = docs + 1 }
+                        if kind == "图片" { pictures = pictures + 1 }
+                        if kind == "音视频" { media = media + 1 }
+                        if kind == "代码" { code = code + 1 }
+                        if kind == "压缩包" { archives = archives + 1 }
+                        if kind == "其他" { others = others + 1 }
+                        if .filter_kind == "全部" || .filter_kind == kind {
+                            idxs.push(i)
+                            if !.d_isdir[i] { total_bytes = total_bytes + .d_size[i] }
                         }
                     }
                 }
                 i = i + 1
             }
             var kept int = idxs.len()
+            let all_count int = folders + docs + pictures + media + code + archives + others
+            .filter_rows = [
+                { label: "全部", count: all_count },
+                { label: "文件夹", count: folders },
+                { label: "文档", count: docs },
+                { label: "图片", count: pictures },
+                { label: "音视频", count: media },
+                { label: "代码", count: code },
+                { label: "压缩包", count: archives },
+                { label: "其他", count: others }
+            ]
+            .filter_summary = ""
+            if .filter_kind != "全部" || .search_q != "" {
+                .filter_summary = .filter_kind + " · " + kept.str() + " 项"
+            }
 
             // ---- 排序：键预计算（rank int + 键 str）+ 三平行列表归并 ----
             // 键编码：name 直取；size/mtime pad10 定宽；type 直取；
@@ -2066,7 +2170,22 @@ widget App {
             }
             var desc bool = (.sort_dir == "desc")
             var sorted_idxs = sort_indices(ranks, keys, idxs, desc)
+            .view_query = .search_q
+            .view_kind = .filter_kind
+            .view_hidden = .show_hidden
+            .view_case = .match_case
             .view_total = kept
+            // 行号会随排序/过滤变化。复用同一路径的预览，无需重新读文件。
+            var focus str = ""
+            var anchor str = ""
+            if .selected_id >= 0 && .selected_id < .files_view.len() {
+                focus = .files_view[.selected_id].path
+            }
+            if .anchor_id >= 0 && .anchor_id < .files_view.len() {
+                anchor = .files_view[.anchor_id].path
+            }
+            var new_focus int = -1
+            var new_anchor int = -1
 
             // ---- 窗口物化：排序后重编 id（R4-4）+ 派生串窗口期计算
             // （size_str/date 只付可见行）+ 缩略图窗口内排队（cap 120）----
@@ -2079,8 +2198,10 @@ widget App {
             var f2 int = 0
             while f2 < limit {
                 let ix int = sorted_idxs[f2]
+                if focus != "" && .d_path[ix] == focus { new_focus = f2 }
+                if anchor != "" && .d_path[ix] == anchor { new_anchor = f2 }
                 var thumb_src str = ""
-                if thumb_n < 120 {
+                if thumb_n < 120 && !.d_isdir[ix] {
                     if is_image_ext(.d_ext[ix]) {
                         // SPEC §5.5 守卫纪律：image.thumb 为抛错型 __vmOnly
                         // 桩——仅 VM 轨排队，vue 轨恒空回落 FileIcon。
@@ -2106,7 +2227,15 @@ widget App {
                 })
                 f2 = f2 + 1
             }
+            .view_indices = sorted_idxs
             .files_view = fv
+            .anchor_id = new_anchor
+            .selected_id = new_focus
+            if new_focus < 0 && focus != "" {
+                .selected_name = ""
+                .selected_info = "未选中任何项目"
+                .PreviewRun()
+            }
             .has_items = (kept > 0)
             if .search_mode {
                 .item_count_str = .search_label
@@ -2186,79 +2315,71 @@ widget App {
         }
 
         .SelectAll -> {
+            .SelectResults(false)
+        }
+
+        .InvertSel -> {
+            .SelectResults(true)
+        }
+
+        .SelectResults(invert) -> {
             if .addr_editing || .rename_open || .new_modal_open || .confirm_del_open || .confirm_multi_open || .paste_conflict_open {
                 return
             }
-            if .d_total <= 5000 {
-                var out = []
-                var i int = 0
-                var bytes int = 0
-                while i < .d_total {
-                    out.push(.d_path[i])
-                    if !.d_isdir[i] {
-                        bytes = bytes + .d_size[i]
-                    }
-                    i = i + 1
-                }
-                .sel_paths = out
-                .sel_count = .d_total
-                .sel_bytes = bytes
-                .UpdateSelLabel()
+            if .view_query != .search_q || .view_kind != .filter_kind || .view_hidden != .show_hidden || .view_case != .match_case {
+                .ResetSelection()
                 .RefreshView()
-            } else {
-                .toast_kind = "info"
-                .toast_msg = "目录过大（>5000 项），不支持全选"
             }
-        }
-
-        .ClearSel -> {
-            .sel_paths = []
-            .sel_count = 0
-            .sel_bytes = 0
-            .anchor_id = -1
+            if .view_total > 5000 {
+                .toast_kind = "info"
+                .toast_msg = "结果超过 5000 项，请先缩小范围"
+                return
+            }
+            if invert && .sel_count == .view_total {
+                .ClearSel()
+                return
+            }
+            var out = []
+            var bytes int = 0
+            var i int = 0
+            while i < .view_indices.len() {
+                let ix int = .view_indices[i]
+                if !invert || !list_has(.sel_paths, .d_path[ix]) {
+                    out.push(.d_path[ix])
+                    if !.d_isdir[ix] { bytes = bytes + .d_size[ix] }
+                }
+                i = i + 1
+            }
+            .sel_count = out.len()
+            .sel_paths = out
+            .sel_bytes = bytes
             .UpdateSelLabel()
             .RefreshView()
         }
 
-        .ClearSelFilter -> {
-            // Esc：递归结果态 → 退出回根；次清过滤；末清选择
-            if .search_mode {
-                .search_q = ""
-                .ExitTreeSearch()
-            } else {
-                if .search_q != "" {
-                    .search_q = ""
-                    .RefreshView()
-                } else {
-                    if .sel_count > 0 {
-                        .ClearSel()
-                    }
-                }
-            }
+        .ResetSelection -> {
+            .sel_paths = []
+            .sel_count = 0
+            .sel_bytes = 0
+            .sel_label = ""
+            .anchor_id = -1
+            .ctx_id = -1
+            .hover_id = -1
         }
 
-        .InvertSel -> {
+        .ClearSel -> {
+            .ResetSelection()
+            .RefreshView()
+        }
+
+        .ClearSelFilter -> {
             if .addr_editing || .rename_open || .new_modal_open || .confirm_del_open || .confirm_multi_open || .paste_conflict_open {
                 return
             }
-            if .d_total <= 5000 {
-                var out = []
-                var bytes int = 0
-                var i int = 0
-                while i < .d_total {
-                    if !list_has(.sel_paths, .d_path[i]) {
-                        out.push(.d_path[i])
-                        if !.d_isdir[i] {
-                            bytes = bytes + .d_size[i]
-                        }
-                    }
-                    i = i + 1
-                }
-                .sel_paths = out
-                .sel_count = out.len()
-                .sel_bytes = bytes
-                .UpdateSelLabel()
-                .RefreshView()
+            if .filter_kind != "全部" || .search_q != "" || .search_mode {
+                .ResetFilters()
+            } else {
+                if .sel_count > 0 { .ClearSel() }
             }
         }
 
@@ -2898,6 +3019,7 @@ widget App {
         // ══════════════════════════════════════════════════════════════
 
         .ScopeToggle -> {
+            if Env.track() != "vm" { return }
             if .search_scope == "dir" {
                 .search_scope = "tree"
             } else {
@@ -2966,7 +3088,7 @@ widget App {
                     let isd bool = file.is_dir(full)
                     let sz int = file.size(full)
                     let mt int = fs.mtime(full)
-                    let ex str = fs.ext(nm)
+                    let ex str = fs.ext(nm).lower()
                     names_l.push(nm)
                     paths_l.push(full)
                     isdirs_l.push(isd)
@@ -2994,7 +3116,7 @@ widget App {
             .d_trunc = false
             .search_mode = true
             .search_origin = origin
-            .ClearSel()
+            .ResetSelection()
             .render_cap = 120
             .selected_id = -1
             .selected_name = ""
@@ -3138,11 +3260,13 @@ widget App {
         // ══════════════════════════════════════════════════════════════
 
         .PreviewToggle -> {
+            if .addr_editing || .rename_open || .new_modal_open || .confirm_del_open || .confirm_multi_open || .paste_conflict_open {
+                return
+            }
             .preview_on = !.preview_on
             if Env.track() == "vm" { storage.set("fileman.preview_on", if .preview_on { "true" } else { "false" }) }
-            if .preview_on {
-                .PreviewRun()
-            }
+            // 关闭也需要取消目录统计并释放文本。
+            .PreviewRun()
         }
 
         .PreviewRun -> {
@@ -3155,6 +3279,7 @@ widget App {
             .preview_bytes = -1
             .preview_items_label = ""
             .preview_bytes_label = ""
+            .preview_ext = ""
             .preview_f_name = ""
             .preview_f_type = ""
             .preview_f_size = ""
@@ -3174,8 +3299,18 @@ widget App {
             let pth str = .files_view[.selected_id].path
             let ext str = .files_view[.selected_id].file_ext
             let tn str = .files_view[.selected_id].type_name
-            let sz int = .files_view[.selected_id].size
+            .preview_ext = ext
+            .preview_f_name = nm
+            .preview_f_type = tn
+            .preview_f_size = .files_view[.selected_id].size_str
+            .preview_f_date = .files_view[.selected_id].date
+            .preview_f_path = pth
             if .files_view[.selected_id].is_dir {
+                .preview_f_size = ""
+                if Env.track() != "vm" {
+                    .preview_kind = "other"
+                    return
+                }
                 // 目录摘要：BFS 起点（Tick 每拍 40 目录推进）
                 .preview_kind = "dir"
                 .preview_items = 0
@@ -3192,36 +3327,37 @@ widget App {
                 }
                 return
             }
-            if tn == "文档" || tn == "代码" {
+            // PDF、DOC 和 DOCX 只展示元信息，避免将二进制头当成正文。
+            if tn == "代码" || ext == "txt" || ext == "md" || ext == "log" || ext == "csv" {
                 .preview_kind = "text"
+                // read_text_range 返回分块信封，fs_text.head 携带同一信封。
+                var raw str = ""
                 if Env.track() == "vm" {
-                    .preview_text = file.read_text_range(pth, 0, 8192)
-                    .preview_text_note = "前 8KB · 全文 " + format_size(sz)
+                    raw = file.read_text_range(pth, 0, 8192)
                 } else {
-                    // PLAN-003：vue 轨走 HTTP 端点（api.at fs_text）
                     let th = fs_text(pth).wait
-                    if th.ok {
-                        .preview_text = th.head
-                        .preview_text_note = "前 8KB · 全文 " + format_size(th.total)
-                    } else {
-                        .preview_text = ""
-                        .preview_text_note = "预览不可用"
+                    if th.ok { raw = th.head }
+                }
+                if !.preview_on || .preview_f_path != pth { return }
+                .preview_text_note = "无法读取 UTF-8 文本"
+                if raw != "" {
+                    let chunk = json.parse(raw)
+                    if chunk.total >= 0 {
+                        .preview_text = chunk.text
+                        .preview_text_note = "全文 " + format_size(chunk.total)
+                        if chunk.total > 8192 {
+                            .preview_text_note = "前 8 KB · " + .preview_text_note
+                        }
                     }
                 }
                 return
             }
-            // other：元信息卡（handler 期预取——模板零下标表达式）
             .preview_kind = "other"
-            .preview_f_name = nm
-            .preview_f_type = tn
-            .preview_f_size = .files_view[.selected_id].size_str
-            .preview_f_date = .files_view[.selected_id].date
-            .preview_f_path = pth
         }
 
         // 表头全选勾选框（全选 ⇄ 清空）
         .HeaderSelToggle -> {
-            if .sel_count > 0 && .sel_count == .d_total {
+            if .sel_count > 0 && .sel_count == .view_total {
                 .ClearSel()
             } else {
                 .SelectAll()
@@ -3278,6 +3414,8 @@ widget App {
         }
 
         .SortByName -> {
+            .ctx_id = -1
+            .hover_id = -1
             if .sort_col == "name" {
                 if .sort_dir == "asc" { .sort_dir = "desc" } else { .sort_dir = "asc" }
             } else {
@@ -3292,6 +3430,8 @@ widget App {
         }
 
         .SortBySize -> {
+            .ctx_id = -1
+            .hover_id = -1
             if .sort_col == "size" {
                 if .sort_dir == "asc" { .sort_dir = "desc" } else { .sort_dir = "asc" }
             } else {
@@ -3306,6 +3446,8 @@ widget App {
         }
 
         .SortByDate -> {
+            .ctx_id = -1
+            .hover_id = -1
             if .sort_col == "date" {
                 if .sort_dir == "asc" { .sort_dir = "desc" } else { .sort_dir = "asc" }
             } else {
@@ -3320,6 +3462,8 @@ widget App {
         }
 
         .SortByType -> {
+            .ctx_id = -1
+            .hover_id = -1
             if .sort_col == "type" {
                 if .sort_dir == "asc" { .sort_dir = "desc" } else { .sort_dir = "asc" }
             } else {
@@ -3334,6 +3478,7 @@ widget App {
         }
 
         .ToggleHidden -> {
+            .ResetSelection()
             .show_hidden = !.show_hidden
             if Env.track() == "vm" { storage.set("fileman.show_hidden", if .show_hidden { "true" } else { "false" }) }
             .RefreshView()
@@ -3343,7 +3488,30 @@ widget App {
             .sidebar_open = !.sidebar_open
         }
 
+        .SetKind(kind) -> {
+            if .current_path == "" || .filter_kind == kind { return }
+            .filter_kind = kind
+            .ResetSelection()
+            .RefreshView()
+        }
+
+        .ToggleCase -> {
+            .match_case = !.match_case
+            if .search_q != "" {
+                .ResetSelection()
+                .RefreshView()
+            } else {
+                .view_case = .match_case
+            }
+        }
+
+        .ResetFilters -> {
+            .filter_kind = "全部"
+            .SetSearch("")
+        }
+
         .SetSearch(q) -> {
+            .ResetSelection()
             .search_q = q
             // PLAN-004：tree 范围 → 递归搜索（逐词重跑——walk native 快）；
             // 空词退出结果态回当前目录
@@ -3412,11 +3580,7 @@ widget App {
             if id >= 0 && id < .files_view.len() {
                 let r = .files_view[id]
                 if .search_mode {
-                    // PLAN-004：搜索结果行——目录直达；文件跳父目录
-                    .search_q = ""
-                    .search_mode = false
-                    .search_origin = ""
-                    .search_label = ""
+                    // 成功导航后由 ResetDirectory 退出结果态，失败保留原结果。
                     if r.is_dir {
                         .NavTo(r.path)
                     } else {

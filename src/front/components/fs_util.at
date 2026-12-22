@@ -59,6 +59,15 @@ pub fn type_label(file_ext str, is_dir bool) str {
     return file_ext + " 文件"
 }
 
+/// 筛选分组复用已派生的类型列，目录名的扩展名不会影响分组。
+pub fn filter_group(label str) str {
+    if label == "文件夹" || label == "代码" || label == "压缩包" { return label }
+    if label == "文档" || label == "表格" { return "文档" }
+    if label == "图像" { return "图片" }
+    if label == "音频" || label == "视频" { return "音视频" }
+    return "其他"
+}
+
 /// 隐藏名判定（dot-prefix；Windows 隐藏属性 stdlib 不可达，v1 口径）
 pub fn hidden_name(name str) bool {
     if name == "" {

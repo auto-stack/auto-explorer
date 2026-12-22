@@ -17,6 +17,13 @@ auto run -r vm
 
 共享 StyleKit 已固定在 `vendor/stylekit`，无需相邻 auto-lang 示例目录。
 
+## 找文件和连续预览
+
+- 左侧「按类型筛选」显示匹配文件名的各类数量。选「文档」也会看到表格，选「全部」可只取消类型限制。搜索框的 `Aa` 默认亮起，点击后在本目录忽略大小写。
+- 使用「清除筛选」或 Esc 同时清空名称和类型。切换目录会重置筛选。更改筛选和隐藏项开关会清空批量勾选，避免误操作。
+- 在筛选结果中全选或反选会包含尚未滚动到的匹配项，最多 5000 项。批量复制、剪切仍限 500 项。
+- 打开工具栏的预览面板，点文件后用面板的上下箭头连续查看。UTF-8 文本最多显示前 8 KB。PDF 和 Word 文档显示文件信息。图片和文件夹统计取决于宿主能力。
+
 ## 桌面下载
 
 在 AutoOS 打开文件管理器，进入获授权的下载目录后点击工具栏「下载任务」。
@@ -57,7 +64,7 @@ sort_by 在 app VM 会话不可链，探针留证）。验收：`tests/desktop_m
 
 来源提交、路径与文件 hash 见 `SOURCE-IMPORT.json`。首次导入提交保留在 `source-sync` 分支；完整 v0.5 恢复后从该基线导入差异，再与产品开发线合并。
 
-AutoOS 通过 [`apps/027-file-manager`](https://github.com/auto-stack/auto-os/tree/v0.6-dev/apps/027-file-manager) submodule 固定本仓版本；教学 Demo 保留在来源仓。
+AutoOS 通过 [`apps/auto-explorer`](https://github.com/auto-stack/auto-os/tree/main/apps/auto-explorer) submodule 固定本仓版本；教学 Demo 保留在来源仓。
 
 已有测试随源导入；端口与平台相关测试需要按本仓配置准备运行环境。安装/启动与双端完整功能验收是不同检查项。
 
