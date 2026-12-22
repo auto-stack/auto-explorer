@@ -66,9 +66,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 
 ## 1.5 共享工具栏与面板内导航路径（PLAN-023；PLAN-012 SD-01）
 
-- **结构分层（PLAN-012）**：窗口共享工具栏（`h-12`）承载侧栏开关、新建
-  （`NewFolderOpen`/`NewFileOpen`）、常用复制/剪切/粘贴、双面板入口（当前仅
-  说明提示，双栏交互归 PLAN-013）、预览开关、隐藏项开关、内联星标收藏
+- **结构分层（PLAN-012；PLAN-013 SD-01 更新）**：窗口共享工具栏（`h-12`）承载侧栏开关、新建
+  （`NewFolderOpen`/`NewFileOpen`）、常用复制/剪切/粘贴、双面板开关
+  （`ToggleDualPane`，默认单面板；展开态显示激活样式）、预览开关、隐藏项开关、内联星标收藏
   （`xl:flex` 以下收入更多扩展条）与「下载」入口（`ToggleDownloads` 消息
   不变，工具栏 `text` 显示「下载」，`title` 为「下载任务」）以及「更多」。
   文件面板自带两行面板头：第一行历史导航（`GoBack/GoForward/GoUp`）+ 可编辑
@@ -94,6 +94,85 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   内联保留。搜索框宽 `w-36 md:w-44 lg:w-52 xl:w-64`。三档尺寸与三种布局尺寸图、
   PLAN-013 面板最小可用宽（≥380px）与预览覆盖层阈值（L3 `<xl`）详见
   `docs/design/explorer-layout.md`。
+- **双面板槽位与身份（PLAN-013 SD-01）**：默认单面板（`dual_on=false`）。左右
+  位置槽位 `l_*` / `r_*` 各持一份完整面板模型字段（`current_path`、
+  `history`/`history_idx`/`can_back`/`can_forward`、面包屑族、`addr`/
+  `addr_editing`、`d_*` 平行快照族、`view_*`/`files_view`/`view_total`/
+  `render_cap`、`sort_col`/`sort_dir`/`view_mode`、`search_q`/`match_case`/
+  `filter_kind`/`filter_rows`/`filter_summary`、`show_hidden`、`search_scope`/
+  `search_mode`/`search_origin`/`search_label`/`pending_refresh`、`sel_paths`/
+  `sel_count`/`sel_bytes`/`sel_label`/`anchor_id`/`selected_id`/`selected_name`/
+  `selected_info`/`hover_id`、`load_error` 族/`list_phase`、`panel_id`/`req_seq`/
+  `dir_load_seq`/`refresh_seq`/`scroll_anchor_path`）。无前缀字段（`current_path`、
+  `files_view`、`selected_id`、`panel_id`、`req_seq` 等）是**当前活动工作字段**，
+  始终对应 `active_side` 所指槽位：各共享 handler（`NavTo`/`RefreshView`/`SelectItem`
+  等单份定义）直接读写工作字段，入口与出口以纯赋值把工作字段保存到当前活动槽的
+  `l_*` 或 `r_*` 镜像并刷新 `active_*` 展示镜像；切换活动侧（`FocusPaneLeft`/
+  `FocusPaneRight`/`SwitchActivePane`/`SwitchPaneKey`/`PaneTabKey`）先保存旧侧镜像、
+  再从目标槽镜像恢复工作字段并更新 `active_side` 与 `active_pane_id`。视图上的
+  `Pane*` 参数化入口（如 `PaneSelectItem(side, id)`、`PaneNavTo(side, path)`）先切到
+  目标 `side`（若与当前活动侧不同）再调用对应共享 handler。模态弹层与右键菜单提交
+  作用于发起时已切换为活动侧的工作上下文；`input_focused` 或菜单/弹层打开时快捷键
+  与 `DeleteSel` 守卫直接返回。
+- **稳定身份与活动侧**：稳定面板身份存于各槽 `panel_id`（初始左 `"P-L"`、右
+  `"P-R"`）与对应槽镜像 `l_panel_id`/`r_panel_id`，窗口持有 `active_side`（`"L"`/`"R"`，
+  当前屏幕槽位）与 `active_pane_id`（活动面板身份，`active_side == "L"` 时取
+  `l_panel_id`，否则取 `r_panel_id`）。首次展开双面板另一侧从当前目录开始且无选中项：
+  `ToggleDualPane` 在 `!dual_initialized && current_path != ""` 时置 `sync_busy`、
+  内联切到右槽并以当前路径 `NavTo(init_dir_d)` 初始化 `r_*` 后恢复原活动侧现场与
+  工作字段，`dual_initialized` 置真后不再重置。收起时若活动槽在右侧（`active_side ==
+  "R"`）先内联交换 `l_*`/`r_*` 并把 `active_side` 置 `"L"`，使当前活动面板留在单面板
+  视图（恒绑左槽显示），另一侧槽位镜像原样保留；同一会话再次展开（`dual_initialized`
+  已为真）直接恢复 `l_*`/`r_*` 现场与两侧 `panel_id`（不重新导航初始化）。交换位置
+  `SwapPanes` 先把工作字段写回当前槽，再平铺交换全部 `l_*`/`r_*`（含 `panel_id`），
+  翻转 `active_side` 使活动面板身份不变（`active_pane_id` 不变、只是换到另一槽位显示），
+  工作字段仍是同一活动面板上下文，末尾按翻转后的 `active_side` 写回对应槽镜像。
+- **窗口共享件与路由**：侧栏收藏、快捷访问、盘符、类型筛选计数与名称及下载定位
+  均以活动侧工作字段/槽位为准；底栏与 chrome 状态同步读 `active_*` 镜像字段
+  （`active_show_hidden`、`active_current_path`、`active_filter_rows` 等，在 handler
+  末尾内联纯赋值预计算）。全窗口一份预览只反映当前活动侧焦点行：`PreviewRun` 读
+  活动工作字段 `files_view`/`selected_id` 并按 `active_side` 写来源徽标
+  `preview_source_label`（`预览 · 左侧面板` / `预览 · 右侧面板`）；`RefreshView` 仅在
+  原焦点项消失时清空预览，Tick 对双槽做后台刷新后恢复原 `active_side` 现场，非活动槽
+  后台刷新不改写预览。下载「打开目录」定位 `RunDownloadAction` 在触发时记录
+  `locate_side = active_side` 与 `locate_download_parent`/`locate_download_name`；
+  `LocateDownloadedFile`（由 `Tick` 在 `locate_download_name != ""` 时驱动）若
+  `active_side != locate_side` 先保存当前槽工作字段、把 `locate_side` 槽镜像载入工作
+  上下文并置 `active_side = locate_side`，再在原定位目录执行 `NavTo` 与 `SelectItem`，
+  因此定位落到触发时所在面板并聚焦该侧，不串改另一面板路径。全选、重命名、删除只作用于当前目标活动槽；切活动侧先保存本槽
+  `sel_paths` 再恢复目标槽 `sel_paths`，不清空任何一侧选择。
+- **状态隔离与防串写**：目录重载（`NavTo` 换路径）按原规则仅清理本槽选择/筛选；
+  完成后同目录刷新走 `ReloadActiveKeep`（保存并恢复 `render_cap` 与
+  `scroll_anchor_path` 后调一次 `NavTo(.current_path)`；同路径保筛选）保留本槽筛选、
+  排序、`render_cap` 与 `scroll_anchor_path` 滚动锚点（目录快照重载后选中项按原重载规则重建）。槽位镜像 `l_req_seq`/`r_req_seq` 与工作字段
+  `req_seq` 同步维护：HTTP/back-proxy 导航在 `fs_list(target_path).wait` 前递增
+  `req_seq` 并捕获局部 `nav_tok` 与 `nav_pid`（`panel_id`），返回时只有当前工作
+  `panel_id` 与 `req_seq` 同时等于 `nav_pid`/`nav_tok` 才落模型（`dir_load_seq` 随之
+  递增），否则只递增全局 `stale_dropped_total` 并丢弃写入，随后再按 `active_side`
+  写回槽镜像。活动呈现：活动侧 `border-t-2 border-primary`
+  外框 + 徽标 `当前面板`（非活动侧 `面板 L`/`面板 R`）+ 两侧各自计数/状态行
+  （`l_status_line`/`r_status_line`）；非活动侧选中行 `bg-accent/25 +
+  border-l-2 border-primary/40`（勾选框保留勾选），活动侧实色 `bg-accent +
+  border-primary`。
+- **滚动锚点宿主边界**：每侧文件区使用各自独立的溢出滚动容器（不同树位置，原生
+  滚动偏移在挂载期间随槽位视图独立保持）；ACE checked 包面 `scroll` 不绑定
+  `controller` 与 `onscroll`（探针：`onscroll` 未入 `package_actions`，`scroll_to`
+  返回 true 而 `scroll_state` 恒 0），故模型层以 `scroll_anchor_path`（焦点路径）
+  与 `anchor_id` 作为跨收起/刷新保留的滚动锚点事实源，不伪称读取像素级滚动偏移。
+- **双面板键位裁定（PLAN-013 T-02 真窗定稿）**：ACE 包面 `actions` shortcut 对
+  `Ctrl+字母` 归一为小写而宿主事件为大写、`F5/F6/F7`/`Ctrl+Tab`/`Ctrl+方向键` 不在
+  `component_shortcut_key` 输出集，均不绑定。改用原始键名 `bind`（真窗探针实证
+  命中）：`Tab`/`Shift+Tab` → `PaneTabKey`（仅 `dual_on` 且非输入聚焦/地址编辑/
+  菜单/右键菜单/模态打开时切活动侧；守卫内直接 `return` 不执行面板切换）、
+  `Ctrl+U` → `SwapPanesKey` 交换、`Ctrl+J` → `SwitchPaneKey` 切换活动侧、
+  `Ctrl+D` → `CopyOtherKey` 复制到另一侧、`Ctrl+M` → `MoveOtherKey` 移动到另一侧。
+  原 `actions` 复制粘贴（`Ctrl+C/X/V`）与 `Alt+P` 等声明保留不动；刷新用面板刷新
+  按钮 `ReloadCurrent`（不绑 F5）。上述五个面板快捷键 handler 统一带
+  `input_focused`、`addr_editing` 与模态/更多菜单/右键菜单守卫；`input` 搜索框
+  `onfocus` 绑 `PaneSearchFocus(side)` 先切到该侧再置 `input_focused=true`，
+  `onblur` 绑 `InputBlur` 复位。窄窗 `<md`（宿主断点 768px，布局稿
+  760px 的最近实现档）非活动侧经 `hidden md:flex` 收纳但槽位状态完整保留，可由
+  切换活动侧按钮/`Ctrl+J` 翻转当前单显侧。
 
 ## 1.7 键盘面与多选（PLAN-002/004）
 
@@ -102,8 +181,11 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   Shift↑↓ 范围选择）；输入态守卫内联各 handler 首行；窗口边缘自动
   扩窗（键盘可达全表）。Ctrl+F 聚焦延后（ui.focus 接线面未证）。
 - 多选：路径键集合（sel_paths）免疫 id 重编；行勾选列 + 表头全选⇄清空
-  + 网格卡勾选；增量统计（sel_count/sel_bytes）；SelectAll(≤5000)/
-  清除/反向/锚范围；批量复制/剪切/粘贴/删除（≤500 上限 + 汇总 toast）。
+  + 网格卡勾选；增量统计（sel_count/sel_bytes）；单选勾选与范围入集亦上限 5000
+  （PLAN-013 起 `ToggleSel`/`SelRangeRun` 与 SelectAll 同为 ≤5000），超限明确提示；
+  批量复制/剪切/粘贴与跨面板专用传输（≤500 上限，501 起明确拒绝整批且不截断 +
+  逐项结果记录）。跨面板专用复制/移动绝不改写用户剪贴板字段与 `paste_queue`；
+  无选中项时只允许当前槽明确焦点行（`selected_id` 有效行），无焦点则拒绝提示。
 - 粘贴冲突三选模态：覆盖/跳过/保留两者（序号插扩展名前——a (2).txt）
   + 「应用到剩余」记忆；批量删除含递归警告文案。
 - 递归删除：File.remove_dir_all（分级确认带项数；批量逐项 + 失败计数）。
@@ -112,14 +194,14 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 
 ## 1.8 预览面板（PLAN-003、010）
 
-- 右侧 w-64 面板，工具栏开关与 Alt+P 动作声明。上一项、下一项和关闭按钮复用导航与预览动作。各形态均展示名称、类型、修改时间及路径，文件另有大小。关闭或失焦清理旧内容和目录统计队列。
+- 右侧 w-52/lg:w-60/xl:w-64 面板，工具栏开关与 Alt+P 动作声明；全窗口共享一份，双面板下跟随活动侧（`active_side`/`active_pane_id`）的焦点行刷新（非活动侧后台刷新恢复原活动侧现场，不抢占预览），预览头常显来源徽标 `preview_source_label`（`预览 · 左侧面板`/`预览 · 右侧面板`）。上一项、下一项和关闭按钮复用导航与预览动作。各形态均展示名称、类型、修改时间及路径，文件另有大小。关闭或失焦清理旧内容和目录统计队列。
 - 代码、TXT、Markdown、日志和 CSV 读取前 8192 字节，显示分块结果中的 UTF-8 正文，分块解码或读取失败给提示。PDF 和 Word 仅展示元信息。
 - 有 VM 媒体和目录能力时使用 512 图片缩略图、Tick 目录统计，其他运行环境降级为图片提示或目录信息。无焦点时提供选择提示。
 - 列表行图片缩略图（16px，窗口内排队）。
 
 ## 1.9 搜索、筛选与收藏夹（PLAN-004、010）
 
-- 当前目录文件名默认区分大小写，可用 Aa 切换。隐藏规则与名称过滤后按文件夹、文档（含表格）、图片、音视频、代码、压缩包和其他计数，再应用类型限制。类型筛选只用已有快照，列表与网格共享结果、统计与重置入口。切换目录重置名称和类型，原目录重新加载保留过滤条件。
+- 当前目录文件名默认区分大小写，可用 Aa 切换。隐藏规则与名称过滤后按文件夹、文档（含表格）、图片、音视频、代码、压缩包和其他计数，再应用类型限制。类型筛选只用已有快照，列表与网格共享结果、统计与重置入口。切换目录重置本侧名称和类型筛选（不影响另一侧），原目录重载/完成后刷新保留本侧过滤条件。双面板下每侧独立持有 `search_q`/`match_case`/`filter_kind`/`show_hidden`/`filter_rows`；共享侧栏「按类型筛选」计数与选中态显示活动侧镜像（`active_filter_rows`/`active_filter_kind`），点击只改活动侧 `filter_kind`。搜索虚拟结果视图（`search_mode=true`）不得作为跨面板或粘贴目标目录。
 - 清除筛选或 Esc 同时还原名称和类型，不改变隐藏项开关。递归范围仅 VM 提供，结果快照已忽略名称大小写，不再二次按本目录规则过滤。
 
 - 搜索范围 chip（本目录 ↔ 子树）；子树搜索 = 同步 fs.walk（native
@@ -277,6 +359,59 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 - 并发防护：`x_active` 期间禁再启 PasteInto（toast 指引）；
   `x_active` 时 PasteFinish 不抢报汇总（传输臂收尾 toast 统一汇报）。
 
+**跨面板与显式源/目标传输（PLAN-013 SD-02）**：
+
+- **显式参数与目标固定**：统一任务引擎 `StartJob` 消费 `job_queue`（元素
+  `{path, name, op}`，`op` 为 `"copy"`/`"cut"`），固定目标存于全局
+  `xfer_target_dir`（提交时从目标槽 `current_path` 捕获为局部 `fixed_target`
+  跨 `.wait` 持有）。确认提交后切换焦点、活动侧、交换位置、导航或收起双栏均不能
+  改写已提交目标。专用跨面板复制（`CopyToOther`/`CopyToOtherPane`）与移动
+  （`MoveToOther`/`MoveToOtherPane`）设 `job_from_clipboard=false`，不读写剪贴板；
+  剪贴板粘贴 `PasteInto` 与右键 `CtxPaste` 也从显式源构造 `job_queue`，以活动/发起
+  槽目录为固定目标。源列表提交时从源槽 `sel_paths` 快照，无选中时仅取明确焦点行；
+  目标校验非空、`!search_mode`（禁止虚拟搜索结果集当目标目录）、`load_error == ""`
+  且后端 canonical 目录存在。
+- **上限与防截断**：批量传输上限 500 项（选中上限 5000）；`job_queue.len() > 500`
+  或源槽 `sel_count > 500` 时置 `job_last_status = "rejected_over_500"`、toast 明确
+  给出当前项数与 500 上限并整批拒绝（零写入、不静默截断前 500 项）。`cross_busy`/
+  `x_active` 期间拒绝重入启动。
+- **ACE 单次往返批执行**：ACE/back-proxy（`Env.track() != "vm"`）调用后端端点
+  `POST /api/fs/transfer-batch`（`fs_transfer_batch(dst_dir, items_json) ->
+  TransferBatchResult { done, failed, results: []FsOpResult }`），后端
+  `impl_transfer_batch` 在单次 `.wait` 内逐条调用 `impl_copy`/`impl_move`。
+  后端 `impl_copy`/`impl_move` 与前端 VM 分支 `conflict_decision` 均遵循同一拦截
+  顺序：名称合法 → canonical 源与目标目录 → **同路径 `same_path` 与目录自嵌
+  `inside_source` 拦截（先于 `File.exists` 冲突判断和任何覆盖/重命名/删除）** →
+  移动盘符根跨卷拒绝（`volume_root_of` 两侧盘符不同即拒绝，`fs.rename` 跨卷失败
+  亦保源）→ 同名冲突处理。ACE 同名直接拒绝（`已存在同名项目`），逐项结果写入
+  `xfer_item_results` 与预计算串 `xfer_report_text`（`ok:`/`fail:`/`skip:`），
+  `paste_done`/`paste_failed` 如实计数；有失败时 `job_last_status =
+  "partial_failure"` 且 `toast_kind="error"`。`FsOpResult` 路径与旧目标在冲突、
+  拒写、跨卷失败与跳过时均保持不变（权限拒绝由后端 `try/catch` + 落盘存在核对）。
+- **VM / A2R 命中分支（`Env.track() == "vm"`）**：`PasteLoop` 以纯函数
+  `fs_util.conflict_decision(exists, all_choice, is_same, is_inside)` 路由
+  `reject_same`/`reject_inside`/`direct`/`ask`/`skip`/`overwrite`/`keepboth`，
+  冲突三选模态（跳过 / 保留两者 `keepboth_candidate` 序号插扩展名前 / 明确覆盖）
+  与「应用到全部」读取固定 `xfer_target_dir` 与 `job_queue`，不读变化中的
+  `current_path`；失败项计入 `paste_failed` 且 `PasteFinish` 如实报错。Linux
+  ARM64 A2R 真窗能力边界与实测/模拟分界见 `docs/specs/spark-file-operations.md` §6。
+- **ACE 批量分块执行**：非 VM `StartJob` 在固定 `fixed_target = .xfer_target_dir` 下把
+  `job_queue`（≤500）按每批 80 项分块，用 `json.stringify(chunk_items)` 原生序列化请求体，
+  依次调用 `fs_transfer_batch(fixed_target, chunk_js).wait`（后端 `impl_transfer_batch`
+  每次 HTTP 入口默认指令步预算 1,000,000 步，80 项 `impl_copy`/`impl_move` 留出充足余量，
+  避免 500 项单批超后端步数上限与前端 `items_js` 二次方字符串拼接超 60M 步上限），聚合各批
+  `done`/`failed` 与逐项 `ok:`/`fail:` 行后统一写 `job_last_status`（`done` 或
+  `partial_failure`）、`paste_done`/`paste_failed`、`xfer_item_results`/`xfer_report_text`
+  与 `toast_msg`。专用跨栏命令全程不改 `clipboard_*`。
+- **完成后精确刷新**：统一任务置 `refresh_pending_task = true`（复用原粘贴刷新
+  位），`Tick` 中的 `refresh_pending_task` 块置 `sync_busy = true` 并暂存
+  `orig_side_t = active_side`，仅对当前镜像 `l_current_path`/`r_current_path` 命中
+  `xfer_affect_dirs`（目标目录 + `cut` 项源父目录）的可见槽执行一次切换工作上下文
+  并调用 `ReloadActiveKeep`（内部只调一次 `NavTo`）；收起状态下非显示槽不刷新。
+  两侧同显示目标目录时各刷新一次（`dir_load_seq` 各 +1），完成后从 `orig_side_t`
+  恢复活动侧工作字段并解除 `sync_busy`，各槽保留筛选、`show_hidden`、排序、
+  `render_cap` 与 `scroll_anchor_path`。
+
 ## 5. 桌面互操作（T-07/T-08/T-09；协议 v1.7）
 
 - `__desktop_cmd` 总线（shell 同款状态面）写 `open_with	<app-id>	<path>`；
@@ -321,3 +456,18 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `auto-ui-tool`，以真实键鼠输入和帧观察记录原始 JSON；不得以
   `autoui_fixture` 或应用内 `last_*_ms` 代替。ACE / A2R / Vue 的实测、
   未测或阻断边界分列，未知环境不标通过。
+- `tests/test_dual_pane.py`（PLAN-013）：双面板与跨面板专项套件，只覆盖本计划
+  新增能力及对应边界/失败路径。先显式预热（零测试体内编译）：
+  `python -B tests/test_dual_pane.py --prepare`，再执行 `python -B tests/test_dual_pane.py -v`。
+  每例独立隔离临时目录并断言含清理总墙钟 ≤10s 且本进程零懒编译（`--prepare` 体外预热
+  93 个 handler 至整趟 `lazy_compiles=0`，测试 `setUp` 校验缓存 manifest 哈希源绑定）；
+  纯路径/冲突决策/分隔条比例纯函数由 `src/front/plan013_pure_probe.at` 直接调用产品
+  `fs_util` 验证；500 项全量落盘由 `src/front/plan013_batch_probe.at` 调真实后端
+  `fs_transfer_batch`（80 项分块）验证并核对 `done=500 failed=0` 与磁盘文件，前端
+  `CopyToOtherPane` 的 501 拒绝/500 放行边界用 `sel_count` 标量 fixture 注入触发真实
+  handler 分支验证；ACE 同名/同路径/自嵌/ACL 拒写/跨卷拒绝均用真实磁盘与哈希对账。
+  真窗包含两条分离用例：宿主输入通道（`autoui_keyboard` Tab 走真实 `key_bindings` 查表 +
+  `ActionTarget::Event`、`autoui_action` press 走 VNode 控件 `on_click` 派发，以及模态打开
+  时 Tab 归属验证）和 Win32 `SendInput` 物理键鼠车道；物理车道在会话锁屏
+  （`LockApp`/`LogonUI` 持有前台）时显式 `skipTest` 记为未执行项，不冒称通过。A2R/VM
+  语义分支的纯决策覆盖与 Linux A2R 真窗缺口分列记录。

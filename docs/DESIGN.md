@@ -108,6 +108,63 @@ handler 面重构（msg 变更）：
 `fs.read_dir` 探针计数不可行（.at 无计数面），改用行为断言——交互后
 目录 mtime 不变场景下结果与触盘重读一致 + 性能计时门（P-2）。
 
+### 3.1 PLAN-013 双面板模型与状态边界
+
+- **位置槽位 + 稳定身份**：AutoLang model 为扁平标量/平行列表（B12 纪律，
+  不用大规模记录实例），左右位置槽位分别为 `l_*` 与 `r_*`（`current_path`、
+  历史栈、`d_*` 快照、`files_view`/派生配置、多选集合、`req_seq` 等完整一套，
+  镜像存于 `l_*`/`r_*`）。为避免双份巨型 handler 触发编译器自调用内联膨胀导致
+  ACE 缓存批次超预算，实现采用**单份工作上下文 + 槽位镜像纯赋值同步**：无前缀
+  工作字段始终对应 `active_side`（`"L"`/`"R"`）所指活动槽，`NavTo`/`RefreshView`/
+  `SelectItem` 等共享 handler 只维护一份定义；切换活动侧（`FocusPaneLeft`/
+  `FocusPaneRight` 等）先保存当前工作字段到旧槽镜像，再把目标槽镜像载入工作字段并
+  更新 `active_side`/`active_pane_id`；各 handler 出口按 `active_side` 把 `l_*` 或
+  `r_*` 镜像写回并内联更新 `active_*` chrome 展示镜像（纯赋值，无额外函数调用）。
+  `Pane*` 参数化视图入口带 `side` 参数，先切工作上下文到 `side` 再调用对应共享
+  handler（`sync_busy` 期间拒绝并发切入）。
+- **稳定面板身份与位置分离**：每槽带 `panel_id`（初始 `P-L`/`P-R`，镜像 `l_panel_id`/
+  `r_panel_id`），窗口持有 `active_pane_id` 与 `active_side`（`active_pane_id` 取
+  当前活动槽的 `panel_id`）。位置交换 `SwapPanes` 先保存工作字段到当前槽镜像，再
+  交换全部 `l_*`/`r_*`（含 `panel_id`）并翻转 `active_side`：`active_pane_id` 不变，
+  活动面板身份不变、只是换了屏幕位置，工作字段仍是该活动面板上下文。收起双面板
+  （`ToggleDualPane` 在 `dual_on` 分支）若活动面板在右槽（`active_side == "R"`），
+  先内联交换 `l_*`/`r_*` 并置 `active_side = "L"` 使活动面板留在单面板视图，另一侧
+  槽位镜像保留供同会话恢复。首次展开由 `ToggleDualPane` 在 `!dual_initialized &&
+  current_path != ""` 时置 `sync_busy`、内联切右槽执行一次 `NavTo(init_dir_d)` 初始化
+  右槽后恢复原侧，再恢复 `sync_busy = false`；再次展开因 `dual_initialized` 已为真
+  直接恢复两侧镜像现场。
+- **共享与私有边界**：窗口共享 = 工具栏、更多扩展条、收藏/设备/类型筛选侧栏、
+  下载入口与列表、剪贴板、任务引擎（`job_queue`/`StartJob`）、一份预览（`preview_*`
+  + 来源徽标 `preview_source_label`）、toast 与模态弹层；模态与右键菜单操作作用于
+  发起时已切为活动侧的工作上下文。`PreviewRun` 按 `active_side` 标来源并从活动工作
+  字段 `files_view`/`selected_id` 取焦点项；`RefreshView` 只在焦点项消失时刷新清空
+  预览，Tick 的后台双槽精确刷新结束后恢复原活动侧 `orig_side_t`，因此非活动槽
+  后台刷新不抢占共享预览。搜索输入框 `onfocus` 绑 `PaneSearchFocus(side)`（切到
+  `side` 并置 `input_focused = true`），`onblur` 绑 `InputBlur` 复位。下载定位在
+  `RunDownloadAction(open_dir)` 记录触发时 `locate_side`，`LocateDownloadedFile`
+  执行前把工作上下文切到 `locate_side` 再定位与聚焦，保持触发侧归属。
+- **请求代际与防过期回包**：每槽独立 `l_req_seq`/`r_req_seq` 镜像与工作 `req_seq`
+  （导航每次递增）、`dir_load_seq`（已接收目录快照次数）与 `refresh_seq`（派生次数，
+  供精确刷新计数断言）。back-proxy `fs_list(target_path).wait` 挂起前捕获局部
+  `nav_tok`（`req_seq`）与 `nav_pid`（`panel_id`），返回时两者仍与当前工作
+  `req_seq`/`panel_id` 一致才应用，否则只递增 `stale_dropped_total` 丢弃写入，再按
+  `active_side` 写回对应槽镜像。位置交换保持活动面板 `panel_id` 不变，在途导航回包
+  归属同一面板身份。
+  A 的能力表指出单 UI 线程同步读盘底层不可抢占/不可真并行，本方案只做应用层状态
+  与路由隔离，不伪称并行 I/O；跨面板读盘重叠仅在 `.wait` 挂起点自然发生。
+- **给 D/E/F 的稳定接口**：
+  - PLAN-014（D）：每槽独立 `l_d_*`/`r_d_*` 平行快照镜像与共享 `RefreshView`（配合
+    `ReloadActiveKeep` 单次 `NavTo` 精确刷新），定位侧用 `FocusPaneLeft`/
+    `FocusPaneRight` 或 `active_side`/`active_pane_id`；大目录窗口定位按槽内
+    `l_view_indices`/`r_view_indices`/`render_cap` 扩展，不需改面板身份模型。
+  - PLAN-015（E）：焦点路由读 `active_pane_id` 对应槽的 `selected_id`/
+    `selected_name`/`scroll_anchor_path`，预览来源读 `preview_source_label`；
+    每槽 `anchor_id`/`selected_id` 与历史独立，按目录恢复位置不得跨槽共享。
+  - PLAN-016（F）：任务参数入口统一为 `job_queue`（`path/name/op` 固定清单）+
+    `xfer_target_dir`（固定绝对目标）+ `job_from_clipboard`（剪贴板/专用隔离位），
+    结果汇于 `xfer_item_results`/`paste_done`/`paste_failed`/`job_last_status`；
+    F 的后台进度与取消挂接 `job_*`/`x_*` 任务态即可，不得从当前活动路径重算目标。
+
 ## 4. 渐进渲染（去 500 截断）
 
 - **窗口物化**：`files_view` 只物化 `render_cap` 切片（初始 300，档位
@@ -215,6 +272,27 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
 - 方向键移动 = 改 `selected_id` + 视口跟随（VM 无 scroll_to_index 命令，
   降级：移动到窗口边缘时自动 GrowRender 一档，保证键盘可达全表——
   「键盘滚动」即「扩窗」的语义化）。
+- **PLAN-013 真窗键位路由实证与裁定（覆盖候选键冲突）**：在 `auto-ui-tool`
+  `--internal-vm-exec-ace`（checked 包面）真窗 + Win32 `SendInput` 探针实测：
+  - `frame.rs` 通用 `onkeydown` 只把 `left/right/up/down/home/end/enter/space/escape`
+    收进 `control.keys`；`pageup`/`f5`/`f6`/`f7`/`tab` 均不进列表，且修饰符拼写会被
+    `parts.find` 丢掉（`shift.up` 与 `up` 同注册为 `"up"`，`onkeydown.ctrl.left` 会
+    误绑成裸 `left`，禁止这样绑）。
+  - 窗口快捷键订阅 `component_shortcut_key` 只产出 `Ctrl+字母`（大写）、`Tab`、
+    `Shift+Tab` 与少数裸导航键；`F5/F6/F7`、`Ctrl+Tab`、`Ctrl+方向键`、`Alt+字母`
+    均返回 `None` 不可达。`actions` 的 `shortcut` 经 `normalize_shortcut` 把单字母
+    转小写并丢 `Shift`（`"Ctrl+U"`→`"Ctrl+u"` 与事件 `"Ctrl+U"` 不匹配），而 `bind`
+    成员保留原始键名——故跨栏快捷键全部用 `bind` 原始键名并真窗实测命中。
+  - 输入框在带任一 `onkeydown`（此处 `onkeydown.escape`）后，`FocusTarget` 才启用
+    点击焦点记账与 `onfocus`/`onblur` 回调；模型 `input_focused` 由该回调驱动。搜索
+    框聚焦或地址编辑或任一菜单/弹层打开时，`PaneTabKey`、`SwapPanesKey`、
+    `SwitchPaneKey`、`CopyOtherKey`、`MoveOtherKey` 首行 `return` 放行原按键用途，
+    不跨栏传输也不换活动侧。
+  - 最终披露键位：`Tab`/`Shift+Tab`（列表非输入/弹层态）切活动侧，`Ctrl+J` 切换
+    活动侧，`Ctrl+U` 交换两侧位置，`Ctrl+D` 专用复制到另一侧，`Ctrl+M` 专用移动到
+    另一侧；保留原剪贴板 `Ctrl+C/X/V` 声明与 `Alt+P` 预览声明，刷新走按钮不绑 F5。
+    物理真窗键鼠仅保留在必要专项用例并逐次核对前台窗口归属（共享桌面存在并发窗口
+    输入争抢，见 AutoOS 债 `EXPLORER-012-ACE`）。
 
 ## 9. 预览面板（P1，计划 003）
 
@@ -268,6 +346,28 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
   覆盖（copy_recursive 直覆盖 / rename 覆盖）/ 跳过 / 保留两者
   （目标名自动 `原名 (2)` 递增——exists 循环探测）。多选批量内同名
   冲突记住当次选择（「对剩余 N 项应用此选择」checkbox）。
+- **PLAN-013 显式源/固定目标任务边界与失败保护**：
+  - 剪贴板存储（`paste_queue`/`clipboard_*`）与执行任务队列（`job_queue`）分离；
+    跨面板专用复制/移动只写 `job_queue`，剪贴板字段原封不动（`job_from_clipboard`
+    区分来源，剪贴板 cut 也只在全成功后清剪贴板）。
+  - 提交即固定源路径清单快照与绝对目标目录 `xfer_target_dir`（`StartJob` 非 VM 分支
+    用局部 `fixed_target` 跨 `.wait` 持有）。宿主单 UI 线程在同步 `fs_copy_recursive`
+    内部不可抢占（PLAN-011 能力表），后台进度/取消增强归 PLAN-016；本计划保证已提交
+    任务的目标绝不随后续焦点/位置/导航/收起变化而改写，且完成只刷新仍显示受影响
+    目录的可见槽各一次（纯复制不刷新未改动的源目录）。
+  - 顺序红线：同路径 `same_path` 与自嵌 `inside_source` 在冲突判断和任何删除/覆盖
+    前拦截（前端 `conflict_decision` 与后端 `impl_copy`/`impl_move` 双侧同判据），
+    移动跨卷由 `volume_root_of` 显式拒绝并保留源与旧目标。
+  - ACE 包面 `onmouseup`/`on_release` 不接入桥（`PointerEvents` 只有 enter/leave/
+    motion，release 硬编码 None），`PenArea` 光标一出本元素 bounds 即派发 `PenE`
+    收笔（探针实证跨元素按住拖动收到 `PenS→PenM…→PenE` 后离开元素即终止），宿主也无
+    全局鼠标按键状态内建函数（`WIDGET_HOST_OPS` 闭目录）。因此跨面板拖放与分隔条
+    采用宿主事件完备的等价交互：拖放为「源侧显式发起（固定源清单）→ 目标侧常显方向
+    与复制/移动意图提示条（`l_drop_label`/`r_drop_label`，可切换复制/移动）→ 点击
+    目标落盘按钮或行确认（走同一 `StartJob` 保护）→ Esc 或取消按钮零写盘取消」；
+    分隔条为「点击抓取（`SplitToggle`）→ `mouse-area onmousemove` 实时按比例调整
+    （30–70% 夹取，`SplitMove`）→ 再点分隔条/Esc/移出区域结束」。该手势差异与受阻
+    原生按住释放链在 SPEC、README 与交付报告中如实披露，不静默删掉拖放语义。
 
 ## 12. vue 轨降级口径（扩展）
 

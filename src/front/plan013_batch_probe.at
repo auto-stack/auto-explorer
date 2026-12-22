@@ -1,0 +1,70 @@
+// PLAN-013 500 项真实批量传输探针（测试夹具）。
+// 放在 src/front/ 与 app.at 同级以复用 back.api 桥接；直接调用产品 fs_transfer_batch 批量端点，
+// 不绕过生产后端 impl_transfer_batch / impl_copy / impl_move。源目录与目标目录由环境变量传入。
+
+use back.api: fs_transfer_batch
+
+widget App {
+    msg { Init, DoBatch }
+
+    model {
+        var dark_mode bool = true
+        var booted bool = false
+        var summary str = ""
+        var done int = -1
+        var failed int = -1
+        var fail_name str = ""
+    }
+
+    on {
+        .Init -> {
+            .summary = "ready"
+            .booted = true
+        }
+
+        .DoBatch -> {
+            let src_dir str = Env.get("PLAN013_BATCH_SRC")
+            let dst_dir str = Env.get("PLAN013_BATCH_DST")
+            var all_paths = []
+            var all_names = []
+            var k int = 0
+            while k < 500 {
+                let fname str = "f" + k.str() + ".txt"
+                all_paths.push(src_dir + "/" + fname)
+                all_names.push(fname)
+                k = k + 1
+            }
+            var total_done int = 0
+            var total_failed int = 0
+            var base int = 0
+            while base < 500 {
+                var chunk = []
+                var j int = 0
+                while j < 80 && base + j < 500 {
+                    let ix int = base + j
+                    chunk.push({ path: all_paths[ix], name: all_names[ix], op: "copy" })
+                    j = j + 1
+                }
+                let items_js str = json.stringify(chunk)
+                let bres = fs_transfer_batch(dst_dir, items_js).wait
+                total_done = total_done + bres.done
+                total_failed = total_failed + bres.failed
+                if bres.failed > 0 && .fail_name == "" {
+                    .fail_name = "some failed"
+                }
+                base = base + 80
+            }
+            .done = total_done
+            .failed = total_failed
+            .summary = "done"
+        }
+    }
+
+    view {
+        col {
+            style: "p-4 bg-background text-foreground"
+            text .summary { style: "text-sm" }
+            if .dark_mode { text "dark" {} } else { text "light" {} }
+        }
+    }
+}

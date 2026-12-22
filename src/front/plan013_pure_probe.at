@@ -1,0 +1,73 @@
+// PLAN-013 纯路径与冲突路由函数验证探针（测试夹具；零文件 I/O、零按键输入）。
+// 放在 src/front/ 与 app.at 同级：宿主按入口同级 components/ 解析 `use components.fs_util`，
+// front_route_modules 只收集 pages/**，本文件不进入产品页面集。
+// 直接 import 产品 src/front/components/fs_util.at 的纯函数，在 Init 计算标量结果供状态读取。
+
+use components.fs_util: same_path, inside_source, volume_root_of, keepboth_candidate, conflict_decision, json_escape_str, split_ratio_pct
+
+widget App {
+    msg { Init }
+
+    model {
+        var booted bool = false
+        var summary str = ""
+        var same_win bool = false
+        var diff_name bool = true
+        var inside_child bool = false
+        var sibling_prefix bool = true
+        var inside_same bool = false
+        var vol_c str = ""
+        var vol_d str = ""
+        var dec_direct str = ""
+        var dec_ask str = ""
+        var dec_skip str = ""
+        var dec_keep str = ""
+        var dec_over str = ""
+        var dec_same str = ""
+        var dec_inside str = ""
+        var kb_txt str = ""
+        var kb_n12 str = ""
+        var kb_hidden str = ""
+        var esc_roundtrip bool = false
+        var sp_low int = -1
+        var sp_mid int = -1
+        var sp_high int = -1
+    }
+
+    on {
+        .Init -> {
+            .same_win = same_path("C:\\Foo\\Bar", "c:/foo/bar/")
+            .diff_name = same_path("C:/a/x.txt", "C:/a/y.txt")
+            .inside_child = inside_source("D:/foo", "D:/foo/bar/baz")
+            .sibling_prefix = inside_source("D:/foo", "D:/foobar")
+            .inside_same = inside_source("D:/foo", "D:/foo/")
+            .vol_c = volume_root_of("C:/Users/x")
+            .vol_d = volume_root_of("d:\\work\\f.txt")
+            .dec_direct = conflict_decision(false, "", false, false)
+            .dec_ask = conflict_decision(true, "", false, false)
+            .dec_skip = conflict_decision(true, "skip", false, false)
+            .dec_keep = conflict_decision(true, "keepboth", false, false)
+            .dec_over = conflict_decision(true, "overwrite", false, false)
+            .dec_same = conflict_decision(true, "overwrite", true, false)
+            .dec_inside = conflict_decision(true, "keepboth", false, true)
+            .kb_txt = keepboth_candidate("a.txt", 2)
+            .kb_n12 = keepboth_candidate("a.txt", 12)
+            .kb_hidden = keepboth_candidate(".env", 2)
+            let js str = "{\"v\":\"" + json_escape_str("a\"b\\c") + "\"}"
+            let obj = json.parse(js)
+            if obj.v == "a\"b\\c" { .esc_roundtrip = true }
+            .sp_low = split_ratio_pct(10.0)
+            .sp_mid = split_ratio_pct(650.0)
+            .sp_high = split_ratio_pct(950.0)
+            .summary = "ready"
+            .booted = true
+        }
+    }
+
+    view {
+        col {
+            style: "p-4 bg-background text-foreground"
+            text .summary { style: "text-sm" }
+        }
+    }
+}

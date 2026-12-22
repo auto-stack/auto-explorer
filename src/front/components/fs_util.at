@@ -415,14 +415,85 @@ pub fn sort_indices(ranks List, keys List, idx List, desc bool) List {
 /// PLAN-009：目标是否落在源目录内部（任意深度；分隔符两侧归一）。
 /// 复制或移动一个目录到自身内部会边读边写、无限自嵌（Spark A2R 真窗实证
 /// 365 层），两条轨的粘贴与后端 copy/move 共用本判据先行拒绝。
+pub fn norm_path_cmp(p str) str {
+    var s str = p.replace("\\", "/")
+    while s.len() > 1 && s.ends_with("/") { s = s.sub(0, s.len() - 1) }
+    let is_win bool = (s.len() > 1 && s.sub(1, 2) == ":") || p.contains("\\")
+    if is_win { return s.lower() }
+    return s
+}
+
+pub fn same_path(src str, target str) bool {
+    if src == "" || target == "" { return false }
+    return norm_path_cmp(src) == norm_path_cmp(target)
+}
+
+pub fn volume_root_of(p str) str {
+    if p.len() >= 2 && p.sub(1, 2) == ":" { return p.sub(0, 2).lower() }
+    return ""
+}
+
+/// PLAN-013：目标等于源或位于源内部均真；分隔符与 Windows 盘符大小写归一。
 pub fn inside_source(src str, target str) bool {
-    var s str = src.replace("\\", "/")
-    var t str = target.replace("\\", "/")
-    if s == "/" {
-        return true
-    }
+    if src == "" || target == "" { return false }
+    let s str = norm_path_cmp(src)
+    let t str = norm_path_cmp(target)
+    if s == t || s == "/" { return true }
     return t.contains(s + "/")
 }
+
+pub fn conflict_decision(exists bool, choice str, is_same bool, is_inside bool) str {
+    if is_same { return "reject_same" }
+    if is_inside { return "reject_inside" }
+    if !exists { return "direct" }
+    if choice == "skip" || choice == "overwrite" || choice == "keepboth" { return choice }
+    return "ask"
+}
+
+pub fn keepboth_candidate(name str, n int) str {
+    var stem str = name
+    var suffix str = ""
+    var i int = 1
+    var last int = -1
+    while i < name.len() {
+        if name.sub(i, i + 1) == "." { last = i }
+        i = i + 1
+    }
+    if last > 0 {
+        stem = name.sub(0, last)
+        suffix = name.sub(last, name.len())
+    }
+    return stem + " (" + n.str() + ")" + suffix
+}
+
+pub fn json_escape_str(s str) str {
+    var out str = ""
+    var i int = 0
+    while i < s.len() {
+        let ch str = s.sub(i, i + 1)
+        if ch == "\\" { out = out + "\\\\" }
+        else {
+            if ch == "\"" { out = out + "\\\"" } else {
+                if ch == "\n" { out = out + "\\n" } else { out = out + ch }
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+pub fn split_ratio_pct(x float) int {
+    if x <= 300.0 { return 30 }
+    if x >= 700.0 { return 70 }
+    var pct int = 30
+    var next_thr float = 310.0
+    while pct < 70 && x >= next_thr {
+        pct = pct + 1
+        next_thr = next_thr + 10.0
+    }
+    return pct
+}
+
 
 /// PLAN-016 T-09：扩展名 → 桌面 open_with 关联（v1 静态表——注册表
 /// `opens:` 投影面落地前，027 内置默认关联；与 041/031 pac.at opens

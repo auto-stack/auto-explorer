@@ -211,15 +211,29 @@ pub type FsOpResult = {
 
 /// PLAN-009：目标是否落在源目录内部。copy/move 到自身内部会边读边写、
 /// 无限自嵌，ACE 轨后端与前端 VM 配方同判据拒绝。
+fn norm_path_cmp(p str) str {
+    var s str = p.replace("\\", "/")
+    while s.len() > 1 && s.ends_with("/") { s = s.sub(0, s.len() - 1) }
+    if s.len() > 1 && s.sub(1, 2) == ":" { return s.lower() }
+    return s
+}
+
 fn inside_source(src str, target str) bool {
-    if src == "/" {
-        return true
-    }
-    var sep str = "/"
-    if src.contains("\\") && !src.contains("/") {
-        sep = "\\"
-    }
-    return target.contains(src + sep)
+    if src == "" || target == "" { return false }
+    let s str = norm_path_cmp(src)
+    let t str = norm_path_cmp(target)
+    if s == t || s == "/" { return true }
+    return t.contains(s + "/")
+}
+
+fn same_path(src str, target str) bool {
+    if src == "" || target == "" { return false }
+    return norm_path_cmp(src) == norm_path_cmp(target)
+}
+
+fn volume_root_of(p str) str {
+    if p.len() >= 2 && p.sub(1, 2) == ":" { return p.sub(0, 2).lower() }
+    return ""
 }
 
 fn valid_entry_name(name str) bool {
@@ -321,11 +335,14 @@ fn impl_copy(src_path str, dst_dir str, name str) FsOpResult {
         return FsOpResult { ok: false, error: "目标目录不存在", path: "" }
     }
     let dst str = fs.join(can_dst, name)
-    if File.exists(dst) {
-        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
+    if same_path(can_src, dst) {
+        return FsOpResult { ok: false, error: "源与目标为同一路径，已安全拦截: " + name, path: can_src }
     }
     if fs.is_dir(can_src) && inside_source(can_src, dst) {
         return FsOpResult { ok: false, error: "不能将文件夹放入自身内部: " + name, path: can_src }
+    }
+    if File.exists(dst) {
+        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
     }
     try {
         fs.copy_recursive(can_src, dst)
@@ -351,14 +368,19 @@ fn impl_move(src_path str, dst_dir str, name str) FsOpResult {
         return FsOpResult { ok: false, error: "目标目录不存在", path: "" }
     }
     let dst str = fs.join(can_dst, name)
-    if dst == can_src {
-        return FsOpResult { ok: true, error: "", path: dst }
-    }
-    if File.exists(dst) {
-        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
+    if same_path(can_src, dst) {
+        return FsOpResult { ok: false, error: "源与目标为同一路径，已安全拦截: " + name, path: can_src }
     }
     if fs.is_dir(can_src) && inside_source(can_src, dst) {
         return FsOpResult { ok: false, error: "不能将文件夹放入自身内部: " + name, path: can_src }
+    }
+    let sv str = volume_root_of(can_src)
+    let dv str = volume_root_of(can_dst)
+    if sv != "" && dv != "" && sv != dv {
+        return FsOpResult { ok: false, error: "跨卷移动不受支持，已安全拒绝: " + name, path: can_src }
+    }
+    if File.exists(dst) {
+        return FsOpResult { ok: false, error: "已存在同名项目: " + name, path: dst }
     }
     try {
         fs.rename(can_src, dst)
@@ -465,4 +487,32 @@ pub fn fs_move(src_path str, dst_dir str, name str) FsOpResult {
 #[api(method = "POST", path = "/api/fs/delete")]
 pub fn fs_delete(target_path str) FsOpResult {
     return impl_delete(target_path)
+}
+
+pub type TransferBatchResult = {
+    done: int
+    failed: int
+    results: []FsOpResult
+}
+
+fn impl_transfer_batch(dst_dir str, items_json str) TransferBatchResult {
+    var results_l []FsOpResult = []
+    var done int = 0
+    var failed int = 0
+    let parsed = json.parse(items_json)
+    for raw in parsed {
+        let p str = "" + raw.path
+        let nm str = "" + raw.name
+        let op str = "" + raw.op
+        var r FsOpResult = FsOpResult { ok: false, error: "未知操作", path: p }
+        if op == "cut" { r = impl_move(p, dst_dir, nm) } else { r = impl_copy(p, dst_dir, nm) }
+        if r.ok { done = done + 1 } else { failed = failed + 1 }
+        results_l.push(r)
+    }
+    return TransferBatchResult { done: done, failed: failed, results: results_l }
+}
+
+#[api(method = "POST", path = "/api/fs/transfer-batch")]
+pub fn fs_transfer_batch(dst_dir str, items_json str) TransferBatchResult {
+    return impl_transfer_batch(dst_dir, items_json)
 }

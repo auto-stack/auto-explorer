@@ -95,3 +95,25 @@ export async function explorer_download_action(task_id: string, action: string):
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
 }
+
+export interface FsOpResult {
+    ok: boolean;
+    error: string;
+    path: string;
+}
+
+export interface TransferBatchResult {
+    done: number;
+    failed: number;
+    results: FsOpResult[];
+}
+
+export async function fs_transfer_batch(dst_dir: string, items_json: string): Promise<TransferBatchResult> {
+    const response = await fetch(`/api/fs/transfer-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dst_dir, items_json }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}

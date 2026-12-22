@@ -23,8 +23,9 @@
 |---|---|---|
 | 目录列举 / 导航 | `NavTo` → `fs_list(path).wait` → `api.at::impl_list` | 内联 `fs.canonical` / `fs.read_dir` |
 | 复制 / 移动 / 重命名 / 新建 / 删除 | `api.at::impl_copy` / `impl_move` / `impl_rename` / `impl_mkdir` / `impl_new_file` / `impl_delete` | 内联 `fs.copy_recursive` / `fs.rename` / `file.create_dir` / `file.write_text` |
-| 同名冲突 | `impl_copy` / `impl_move` / `impl_rename` 直接拒绝（`toast_kind="error"`，源与旧目的不变） | `PasteConflictResolve`（`overwrite` / `keepboth` / `skip` 弹窗，见 `app.at:2446,2500`） |
-| 大目录传输与取消 | 经 `impl_copy` 同步递归复制完成（`V-04` 205 项全量对账一致） | 200 项 `Tick` 分片 `xfer` 队列与 `XferCancel`（见 `app.at:2544-2641`） |
+| 同名冲突 | `impl_copy` / `impl_move` / `impl_rename` 直接拒绝（`toast_kind="error"`，源与旧目的不变） | `PasteConflictResolve`（`overwrite` / `keepboth` / `skip` 弹窗；PLAN-013 起由 `conflict_decision` 先算路由，且同路径/自嵌在弹窗前拦截） |
+| 跨面板与批量复制/移动（PLAN-013） | 显式固定 `xfer_target_dir` + `job_queue`，按每批 80 项分块经 `json.stringify` 调后端 `fs_transfer_batch` → `impl_transfer_batch` 逐条走 `impl_copy`/`impl_move`（分块规避后端单入口 100 万指令步预算与前端二次方字符串拼接开销，前端聚合 ≤500 项逐项结果） | 同一 `job_queue` 与固定 `xfer_target_dir` 进入 VM `PasteLoop`/`PasteOne` 内联原生复制/移动；专用跨栏命令不写剪贴板 |
+| 大目录传输与取消 | 经 `impl_copy` 同步递归复制完成（`V-04` 205 项全量对账一致）；批量传输上限 500（超限整批拒绝不截断） | 200 项 `Tick` 分片 `xfer` 队列与 `XferCancel`；批量上限同为 500 |
 | 系统打开 / B06 原生对话框 | `OpenItem` 提示 `"文件打开仅在 VM 轨可用 — 请使用 auto run -r vm"` | 宿主打开路径 |
 
 > 本文档严格按实际命中路径声明，不将 VM 轨分支能力记为 ACE 轨已实测。
@@ -32,6 +33,21 @@
 ## 4. 冲突、拒写、符号链接守卫与恢复
 
 - **同名冲突（`V-02`）**：复制粘贴与重命名均拒绝覆盖已有文件（`toast_kind="error"`，`已存在同名项目: 文.txt`），原件与既有 `文 (2).txt` 哈希不变；冲突后新副本 `新件.txt` 复制成功并可校验哈希。
+- **同路径与自嵌先于冲突/覆盖（PLAN-013 SD-02）**：`api.at::inside_source` 与
+  `fs_util.at::inside_source` 统一分隔符与尾部斜杠归一（Windows 盘符路径小写比较），
+  `same_path` 判同路径。`impl_copy`/`impl_move` 在 `File.exists(dst)` 同名判断和任何
+  写入/重命名/删除之前先拒绝同路径（`源与目标为同一路径，已安全拦截`）与目录自嵌
+  （`不能将文件夹放入自身内部`）；VM `PasteLoop`/`PasteOne` 经 `conflict_decision`
+  同样在弹出冲突三选前拒绝这两类。`impl_move` 增加盘符根 `volume_root_of` 跨卷显式
+  拒绝（错误含 `跨卷移动不受支持`），保证 `fs.rename` 跨卷失败前已保源。
+- **跨面板目标固定与逐项结果（PLAN-013）**：提交时固定 `job_queue` 与
+  `xfer_target_dir`；确认后切活动侧、交换位置、导航目标面板到其他目录或收起双栏均
+  不改写目标目录，也不会把文件写到新浏览目录 X。批量上限 500、选中上限 5000；
+  501 项显式返回 `rejected_over_500` 且零落盘截断。ACE 批结果含逐项
+  `xfer_item_results` / `xfer_report_text` 与 `paste_done`/`paste_failed`，部分失败
+  同时给出 `ok:` 与 `fail:` 项证据。完成后由 `Tick` 的 `refresh_pending_task` 块只刷新仍显示受影响
+  目录的可见槽一次（经 `ReloadActiveKeep` 单次 `NavTo`，两侧同显示目标目录则各一次），
+  完成后恢复原活动侧，各自保留筛选与浏览锚点。
 - **权限拒绝与恢复（`V-03`）**：同一非特权 UID 先证实 `0o555` 目录不可写（`PermissionError`），再分别执行复制与剪切粘贴均返回 `toast_kind="error"`，源件 `src/keep_src.txt` 未丢失且目的未污染；恢复目录权限后同一复制操作成功且哈希一致。
 - **符号链接删除守卫（`V-03`）**：`api.at::impl_delete` 拒绝沿符号链接经 `canonical()` 递归删除目标，返回 `toast_kind="error"` 及 `"拒绝沿符号链接删除目标，请仅在宿主移除链接本身"`；相邻哨兵 `sentinel_dir/keep.txt`、有效符号链接与断链 `broken_link` 均保持原样。
 - **重启持久化（`V-01`、`V-04`、`test_02`）**：新起进程回读磁盘结果，`d_total`、选中项名与文件内容哈希一致。
@@ -55,4 +71,21 @@ A2R 轨取 `Env.track() == "vm"`（rust-ui 代码生成把 `Env.track()` 折叠�
 - **launch-dev 契约**：无效 ELF 与错包在任何进程启动前被拒绝。发射器对缺失的 FeaturePack 包不报错（`rc=0`），只在编译期失败，产品必须与 `auto-get` 并列。
 - **RQ 窗**：宿主 `rqhost` 采纳窗口、出首帧、退出后监听消失均成立。新建文件夹可经真实输入完成：工具栏按钮与键入到达应用，提交后目录落盘（连跑 5 次均成，8.3～9.3 s）。RQ 宿主逐帧转交输入，点击偶有丢失，其余文件操作在 RQ 窗保持待验。
 同包在 ACE 轨（`tests/ace_acceptance.py`、`v01`～`v05`、`av-independent`）复跑结果与各例耗时见 [PLAN-009 §9](../plans/archive/009-m3-explorer-a2r-file-flows.md)。§5 的“下载全链路不在本案范围”自本节起由真实下载链一条承接；`av-rq` 本机未跑。
+
+**PLAN-013 增补边界（2026-12-22）**：
+
+- A2R 轨仍命中 `Env.track() == "vm"` 的 VM 语义分支；PLAN-013 将冲突路由收敛到纯函数
+  `fs_util.conflict_decision`（`reject_same`/`reject_inside`/`direct`/`ask`/`skip`/
+  `overwrite`/`keepboth`），并将 `keepboth_candidate`（扩展名前插 ` (n)`，含 `.env`
+  等无前缀扩展名边界）作为保留两者的名称生成纯函数；两者由独立纯探针
+  `tests/testdata/dual_pane_pure_probe.at` 在产品函数上直接断言（skip / 保留两者 /
+  覆盖 / 同路径拒绝 / 自嵌拒绝全部命中各自分支）。
+- 本机环境事实（与 PLAN-011 §6 一致）：Windows ACE 为真窗实测车道；本机 WSL 无 Linux
+  `auto-ui-tool` 与 A2R 就绪包，Windows 下 `AUTO_UI_ENGINE=a2r --internal-vm-exec-ace`
+  尝试 150s 无证据产出（最小复现与缓存目录见 PLAN-013 交付报告），且 legacy VM 在
+  Windows 已被工具退役。因此 **Linux ARM64 A2R 真窗三选落盘未在本轮标通过**：报告中
+  严格区分「`conflict_decision` 生产分支选择函数真值 + 名称生成纯函数实测通过」与
+  「A2R 真窗内联 `fs.copy_recursive`/`fs.rename` 分支未实跑」两个事实，不把前者冒称
+  后者。待具备 Linux A2R 发射器与就绪包后按 `tests/a2r_window_flow.py` 私有 Xvfb 真窗
+  补测三选落盘、同路径/自嵌与保源哈希。
 
