@@ -2576,6 +2576,7 @@ widget App {
             if target != "" {
                 .NavTo(target)
             }
+            .SyncListPhase()
             if .load_error != "" {
                 .focus_owner = "btn-retry"
             } else {
@@ -2595,6 +2596,7 @@ widget App {
                     .NavTo(.home)
                 }
             }
+            .SyncListPhase()
             if .load_error == "" {
                 .focus_owner = "main-list"
             }
@@ -2857,6 +2859,7 @@ widget App {
         }
 
         .PasteInto -> {
+            if .more_open { return }
             if Env.track() != "vm" {
                 if .x_active {
                     .toast_kind = "info"
@@ -3144,6 +3147,8 @@ widget App {
             }
             .ClearSel()
             .NavTo(.current_path)
+            .focus_owner = "main-list"
+            .focus_row_path = ""
         }
 
         // ---- PLAN-006：传输管线取消与收尾 ----
@@ -3179,6 +3184,7 @@ widget App {
         }
 
         .DeleteSel -> {
+            if .more_open { return }
             if .sel_count == 0 {
                 if .selected_id >= 0 && .selected_id < .files_view.len() {
                     .ConfirmDelete(.selected_id)
@@ -3636,6 +3642,7 @@ widget App {
         }
 
         .GoBack -> {
+            if .more_open { return }
             if .history_idx > 0 {
                 .history_idx = .history_idx - 1
                 let prev_path = .history[.history_idx]
@@ -3646,6 +3653,7 @@ widget App {
         }
 
         .GoForward -> {
+            if .more_open { return }
             if .history_idx + 1 < .history.len() {
                 .history_idx = .history_idx + 1
                 let next_path = .history[.history_idx]
@@ -3656,6 +3664,7 @@ widget App {
         }
 
         .GoUp -> {
+            if .more_open { return }
             if Env.track() == "vm" {
             let up str = fs.parent(.current_path)
             if up != "" && up != .current_path {
@@ -4227,6 +4236,8 @@ widget App {
             .confirm_del_open = false
             .confirm_del_id = -1
             .confirm_del_path = ""
+            .focus_row_path = ""
+            .focus_owner = "main-list"
             if Env.track() != "vm" {
                 if del_path != "" {
                     let res = fs_delete(del_path).wait
@@ -4283,6 +4294,8 @@ widget App {
                 .NavTo(.current_path)
             }
             }
+            .focus_row_path = ""
+            .focus_owner = "main-list"
         }
 
         .CancelDelete -> {

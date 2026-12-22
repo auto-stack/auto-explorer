@@ -162,15 +162,20 @@ W×H
 
 | 弹层 / 态 | 打开时 `focus_origin` | 退出方式 | 退出后焦点位置 / `focus_owner` |
 |---|---|---|---|
-| 新建文件夹 / 新建文件模态 | `btn-new-folder` / `btn-new-file` | 「取消」钮、`NewModalClose`、Esc (`ClearSelFilter`) 或创建完成 | `focus_owner` 回 `btn-new-folder` / `btn-new-file`（实测取消后 `focus_owner` 正确） |
-| 重命名模态 | `row-menu` + 行路径（`StartRename`） | 取消、Esc 或提交后 `FocusReturn` | 行仍在则恢复该行 `selected_id`，`focus_owner="main-list"` |
-| 删除确认 / 多选删除确认 | 行路径 / 主列表 | 取消钮、Esc；多选取消置 `main-list` | 原行可找回则回该行，否则主列表 |
+| 新建文件夹 / 新建文件模态 | `btn-new-folder` / `btn-new-file` | 「取消」钮（`NewModalClose`）或创建完成（物理 Esc 被框架 popover 捕获，见下） | `focus_owner` 回 `btn-new-folder` / `btn-new-file`（实测取消后 `focus_owner` 正确） |
+| 重命名模态 | `row-menu` + 行路径（`StartRename`） | 「取消」钮（`CancelRename`）或提交后 `FocusReturn` | 行仍在则恢复该行 `selected_id`，`focus_owner="main-list"` |
+| 删除确认 / 多选删除确认 | 行路径 / 主列表 | 「取消」钮（`CancelDelete` / `CancelDeleteSel`）或确认后清理 | 原行可找回则回该行，否则主列表 |
 | 粘贴冲突模态 | 剪贴板触发源 | 三选完成 | `main-list`；Esc 在该模态直接 `return`，不自动覆盖或删除 |
 | 行右键/更多菜单 | `row-menu` + `focus_row_path` | `CtxClose`（含 `ondismiss` 与 Esc）或执行菜单项 | 关闭/执行后 `focus_owner="main-list"`，选中保持原行（`CtxOpen/Copy/Cut/Paste` 与 `CtxClose` 均已置 `main-list`） |
 | 「更多」工具扩展条 | `MoreToggle` 置 `focus_origin="btn-more"` | 「收起」钮 (`MoreClose`)、再点「更多」、Esc 或任一项执行后 | 全部路径 `focus_owner="btn-more"`（「更多」钮显示焦点环） |
 | 地址路径编辑 | `btn-addr-edit` | 取消钮、`AddrCancel`、Esc | `addr` 还原为 `current_path`，`addr_editing=false`，`focus_owner="btn-addr-edit"`；`AddrGo` 成功回 `main-list`、失败转 `btn-retry` |
 
-Esc 单一入口 `ClearSelFilter` 顺序（一次只退一层）：`paste_conflict_open`（不动作直接返回）→ `rename_open` → `new_modal_open` → `confirm_del_open` → `confirm_multi_open` → `more_open` → `ctx_id >= 0` → `addr_editing` → 无弹层时才 `ResetFilters`（有筛选）或 `ClearSel`（有批选）。11 处模态/输入守卫与 `OpenSelected` 均补了 `more_open`（`OpenSelected` 用 `!more_open`）防止扩展条打开时按键误触底层文件操作。
+Esc 物理键位与 `ClearSelFilter` 边界（首轮独立终审 F-01 实证修正）：
+
+- **物理键盘 Esc（Win32 `SendInput` 实测）**对三类非模态覆盖有效并归还焦点：「更多」扩展条（`more_open=False`、`focus_owner="btn-more"`）、地址路径编辑（`addr_editing=False`、`addr` 还原 `current_path`、`focus_owner="btn-addr-edit"`）与行右键菜单（复审员独立实测 `ctx_id` 归 -1、`focus_owner` 回 `main-list`、原行 `selected_id` 保持）。
+- **`alert-dialog` 模态不支持物理 Esc 关闭（框架捕获原因）**：框架 `composite.rs` 将 `alert-dialog` 生成为 `on_dismiss=None` 的 popover，`popover.rs` 在收到物理 Escape 时执行空 dismiss 并 `shell.capture_event()`，全局快捷键订阅（`subscriptions.rs`）随后跳过 `Captured` 事件，`Escape` action（`ClearSelFilter`）根本不会派发（实测 `NewFolderOpen`/`StartRename`/`DeleteSel` 后物理 Esc 分发 `ClearSelFilter` 0 次、模态保持打开；同场 `send:ClearSelFilter` 正控则立即关闭并归还焦点，证明 handler 分支正常、事件被框架截获）。因此模态退出合同明确为**常显「取消」按钮或完成按钮退出并归还焦点**（与 AC-03「弹层退出后焦点回原控件」一致；AC-03 未强制模态 Esc 退出），不在应用内伪造模态物理 Esc 承诺，也不在本计划越界改框架 `popover.rs`。
+- `ClearSelFilter` 保留模态分支供程序化调用（`send` 正控可用），其内部顺序为：`paste_conflict_open`（不提交默认项直接返回）→ `rename_open` → `new_modal_open` → `confirm_del_open` → `confirm_multi_open` → `more_open` → `ctx_id >= 0` → `addr_editing` → 无弹层时才 `ResetFilters` / `ClearSel`。
+- `more_open` 守卫：原 11 处模态/输入守卫（含 `Nav*`、`SelectResults`、`PreviewToggle`、`StartRenameSelected`）与 `OpenSelected` 之外，另对 `GoBack`/`GoForward`/`GoUp`/`DeleteSel`/`PasteInto` 补 `if .more_open { return }`（首轮复审 N-2），防止扩展条打开时 Backspace/Alt 方向/Delete/Ctrl+V 误触发底层操作；守卫本身带永久测试验证（关闭扩展条后同名按钮恢复正常导航的正控）。`ExecuteDelete`/`PasteFinish` 亦固定清理 `focus_row_path` 与 `focus_owner="main-list"`，空目标 `RetryLoad`/`ErrorBack` 立即 `SyncListPhase`（N-3）。
 
 ## 6. 快捷键与键位冲突裁定（含 PLAN-013 候选键位）
 
@@ -180,9 +185,9 @@ Esc 单一入口 `ClearSelFilter` 顺序（一次只退一层）：`paste_confli
 |---|---|---|
 | `Alt+P` | 预览开关（守卫含 `more_open`） | 保留 |
 | `Enter` | `OpenSelected` 打开选中项（守卫补了 `!more_open`）；输入框回车 `onenter` 提交路径/名称 | 输入框 `onenter` 优先；弹层/更多扩展条打开时不打开底层文件 |
-| `Esc` | `ClearSelFilter`（§5 分层顺序） | 一次关一层并归还焦点；模态/编辑/菜单优先于清筛选 |
-| `Backspace` / `Alt+Left` / `Alt+Right` | 上一级 / 后退 / 前进（保留原守卫） | 输入态守卫已具备 |
-| `F2` / `Delete` / `Ctrl+C/X/V` / `Ctrl+A` | 重命名 / 删除 / 复制剪切粘贴 / 全选（`StartRenameSelected` 守卫补了 `more_open`） | 保留原剪贴板键位；C 的专用跨面板命令**不得覆盖剪贴板** |
+| `Esc` | `ClearSelFilter`（物理键对扩展条/地址编辑/行右键菜单有效；`alert-dialog` 被框架 popover 捕获见 §5） | 非模态覆盖一次关一层并归还焦点；模态用「取消」钮退出归还焦点 |
+| `Backspace` / `Alt+Left` / `Alt+Right` | 上一级 / 后退 / 前进（输入态守卫 + `more_open` 守卫） | 输入态与扩展条打开态均不触发 |
+| `F2` / `Delete` / `Ctrl+C/X/V` / `Ctrl+A` | 重命名 / 删除 / 复制剪切粘贴 / 全选（`StartRenameSelected`/`DeleteSel`/`PasteInto` 等守卫含 `more_open`） | 保留原剪贴板键位；C 的专用跨面板命令**不得覆盖剪贴板** |
 | `Tab`（列表焦点时） | 本版：按钮与输入框均真实 `button`/`input` 可 Tab 到达 | 给 C 的裁定：**仅当焦点在文件列表内容区且无输入编辑/菜单/弹层时**，C 才拦截 `Tab` 切换活动面板（`Shift+Tab` 反向/循环）并保留原侧选择；输入框、按钮、菜单与弹层内 `Tab` 保持标准焦点遍历。C 实装 T-02 须真窗验证 `Tab` 事件可拦截性；若宿主不可拦截，退用 `Ctrl+Tab`/`F6` 并在 C 文档同步，不在 B 预写未证绑定 |
 | `F5` / `F6` / `F7`（C 候选：复制到另一侧 / 移动到另一侧 / 新建） | 当前 `actions` 均未占用（B 提供独立刷新按钮 `ReloadCurrent` 与扩展条「刷新当前目录」） | B 不绑。给 C：可采用 TC 惯例 `F5` 复制、`F6` 移动、`F7` 新建文件夹（需加全部输入/弹层守卫，并在按钮/菜单与 README 披露刷新改用工具栏钮而非 F5）；若保留 F5 刷新的桌面直觉则改用其他组合并在 C 键位表锁定——二选一由 C T-02 真窗定稿 |
 | `Ctrl+U`（C 交换两侧） | 未占用 | B 不绑；C 绑定时保持 `panel_id` 稳定（位置映射交换不改面板身份与任务目标），并加弹层守卫 |
@@ -196,12 +201,12 @@ PLAN-013 接入直接读取的模型/组件接口约定：
 
 ## 7. 实测回填（T-03 · 最终源码指纹）
 
-最终 `src/front/app.at` SHA-256：`4db1efd2e92cfb337d8545b137efc9f3524aa5c4c8aba093505fec64f865ef30`。
+最终 `src/front/app.at` SHA-256（首轮修复 F-01/N-2/N-3 后）：`c531d4502ca7a7eb115e013596c9bb4e07be0689bdaf1ef5527916aabc62e0aa`。
 工具：`D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`（SHA-256 `13E77F3A210671B408CA428909FBA1F975E190958431BD04FD726EAAF7BDACC6`，与 PLAN-010 记录工具一致；auto-ui `9263a5d`、auto-lang `6766cd8`、Windows x64 debug、Python 3.14）。缓存预热均为测试体外显式准备阶段。
 
 ### 7.1 三档双主题与缩放等效实窗矩阵（Windows ACE 真窗）
 
-以下矩阵在最终源码上 14/14 全部满足断言（进程 `rc=0`、`errors=[]`、非拆除 `PrintWindow` 帧方差达标、模型状态与标签断言一致）。深路径样本 `AUTO_EXPLORER_ROOT` 直接指向 6 层中文/英文混合深目录（>5 段触发 `...` 坍缩），再用真实搜索输入 `设计规范`（1 个匹配长文件名 `.md`）选中首项并开预览：
+以下矩阵在首轮修复后源码（`c531d450…`）上重跑 14/14 全部满足断言（外层总墙钟 `47.177s`）（进程 `rc=0`、`errors=[]`、非拆除 `PrintWindow` 帧方差达标、模型状态与标签断言一致）。深路径样本 `AUTO_EXPLORER_ROOT` 直接指向 6 层中文/英文混合深目录（>5 段触发 `...` 坍缩），再用真实搜索输入 `设计规范`（1 个匹配长文件名 `.md`）选中首项并开预览：
 
 | 用例 | 逻辑尺寸（PNG 物理像素） | 主题背景像素实测 | 侧栏 / 预览宽 | 类型列 / 日期列 | 内联星标 / 更多入口 | 核心断言结果 | 场景耗时(s) |
 |---|---|---|---|---|---|---|---|
@@ -224,9 +229,11 @@ PLAN-013 接入直接读取的模型/组件接口约定：
 
 ### 7.2 自动化测试、真实键盘与主题/焦点核验汇总
 
-- 新增 `tests/test_explorer_layout.py`（8 个新用例，`await-click`/`await-type` 驱动真实按钮与输入，另含 Win32 `SendInput` 真实 Esc 用例）：最终正式运行 **8/8 通过**，测试体累计 `35.216s`、外层命令墙钟 `35.458s`；逐例含 setup/cleanup 实测墙钟：`test_controls_execute_core_flows 4.703s`、`test_empty_nomatch_loading_and_reset_button 4.104s`、`test_error_retry_and_back_buttons 3.802s`、`test_light_theme_real_window_selection 2.845s`、`test_more_strip_visible_and_closes_back_to_button 5.256s`、`test_narrow_800_controls_present_and_working 3.029s`、`test_overlay_close_restores_focus_model 5.212s`、`test_real_keyboard_esc_closes_overlays 6.265s`——全部 `<= 6.27s < 10s`。准备阶段 `test_explorer_layout.py --prepare` 实测 `80.092s`（内层 `79.866s` 一次零补漏通过；早期轮次曾有 `Overloaded` 自动补漏至零错误）。用例体内无 Cargo/编译命令，缺/旧缓存由 `cache_ready()` 前置拒绝。发现与清理未单独拆表（unittest 内含于各例与套件总时间中，未观测项不虚构拆时）。
-- 真实键盘：`test_real_keyboard_esc_closes_overlays` 用 Win32 `SendInput` 注入两次物理键盘队列 `Esc`（脚本本身不发 `ClearSelFilter`），`dispatch_log` 恰好新增 2 条 `ClearSelFilter`：第 1 次关闭「更多」且 `focus_owner=btn-more`，第 2 次取消地址编辑、`addr` 还原 `current_path` 且 `focus_owner=btn-addr-edit`。各用例的 `await-click`/`await-type` 覆盖地址输入→跳转、名称输入筛选、收藏、隐藏开关、预览、下载面板开合、模态取消钮与「收起」钮。
+- 新增 `tests/test_explorer_layout.py`（首轮修复后共 **10 个新用例**，`await-click`/`await-type` 驱动真实按钮与输入，另含 Win32 `SendInput` 真实 Esc 用例）：最终正式运行 **10/10 通过**，测试体累计 `41.286s`、外层命令墙钟 `41.496s`；逐例含 setup/cleanup 实测墙钟：`test_controls_execute_core_flows 4.656s`、`test_empty_nomatch_loading_and_reset_button 4.008s`、`test_error_retry_and_back_buttons 3.289s`、`test_light_theme_real_window_selection 2.760s`、`test_modal_cancel_buttons_return_focus 3.455s`（F-01 新增：右键→重命名取消与右键→删除取消的真实「取消」钮归还焦点）、`test_more_strip_blocks_navigation_until_closed 4.455s`（N-2 新增：扩展条打开时 GoUp/GoBack/GoForward 不导航、关闭后 GoUp 恢复导航正控）、`test_more_strip_visible_and_closes_back_to_button 4.868s`、`test_narrow_800_controls_present_and_working 2.919s`、`test_overlay_close_restores_focus_model 4.719s`、`test_real_keyboard_esc_closes_overlays 6.157s`——全部 `<= 6.16s < 10s`。准备阶段 `test_explorer_layout.py --prepare` 实测 `86.196s`（内层 `85.964s` 一次零补漏通过；早期轮次曾有 `Overloaded` 自动补漏至零错误）。用例体内无 Cargo/编译命令，缺/旧缓存由 `cache_ready()` 前置拒绝。发现与清理未单独拆表（含于各例与套件总时间，未观测项不虚构拆时）。
+- 真实键盘：`test_real_keyboard_esc_closes_overlays` 用 Win32 `SendInput` 注入两次物理键盘队列 `Esc`（脚本本身不发 `ClearSelFilter`），`dispatch_log` 恰好新增 2 条 `ClearSelFilter`：第 1 次关闭「更多」且 `focus_owner=btn-more`，第 2 次取消地址编辑、`addr` 还原 `current_path` 且 `focus_owner=btn-addr-edit`。模态取消/重命名取消/删除取消走「取消」按钮真点击测试（`test_modal_cancel_buttons_return_focus`），行右键菜单物理 Esc 关闭由首轮复审员独立实测通过。各用例的 `await-click`/`await-type` 覆盖地址输入→跳转、名称输入筛选、收藏、隐藏开关、预览、下载面板开合、模态取消钮与「收起」钮。
 - 主题与选择：`AUTO_UI_THEME=dark` 与 `light` 真窗均渲染出完整浅色/深色语义 token 界面（背景像素分别为约 `[9,14,26]` 与 `[255,255,255]`）且选择/筛选/预览在各自主题内正常；早期模型层 `dark_mode` 翻转探针实测 `selected_name`、`sel_count=1` 与预览字段保持不变。限制如实记录：独立 ACE 车道无运行时宿主 `SetTheme` 推送入口，应用内改 `dark_mode` 不重染原生 token，故未交付自换肤按钮，「运行时宿主切换主题瞬间」需在带 `NativeThemeCarrier` 的 AutoOS 宿主环境联验（独立 ACE 内验证的是两套宿主启动主题下的完整功能与选择正确性）。
 - 既有回归 `test_quick_filters.py`（严格 §6 命令，未改其断言、`hold_ms=8100` 或样本）：全新私有缓存 `--prepare` 通过（`62.23s`）后，第 1 跑 `2/3`（外层 `16.73s`：`test_filter_intersection_and_navigation 4.12s` ok、`test_preview_follows_path 3.40s` ok、`test_selection_over_window 8.99s` FAIL，`script_settled=false` deadline）；相同源码/条件第 2 跑 **`3/3 OK`**（`Ran 3 tests in 16.807s`，外层 `17.01s`，三例墙钟 `4.387 / 4.187 / 8.231s`）。同一固定 8.1s 超时在**未改动基线 `app.at`** 上亦复现（基线正式套件 4 跑 1 过 3 败，失败签名完全相同 `script_settled=false`）；单独 A/B 对照显示 5 个目标 handler 在基线与候选上均全部 `Ok` 完成（`InvertSel` 于 ~5.1–5.6s 结算，最终 `sel_count=122` 正确）而宿主 `script_settled` 间歇不收敛；候选在放宽到诊断 `hold_ms=16000` 的回放中逐项通过原测试全部 5 组断言。结论：`test_selection_over_window` 存在**基线同现的框架测试宿主 `script_settled` 收敛抖动**，不作为本计划功能失败隐藏，首败与复跑结果均完整保留。
 - Vue 生成：`auto-ui-tool gen-vue .` 候选 `rc=1`（`18.79s`）与基线 `rc=1`（`13.90s`）报**完全相同**的已知错误 `source.module-missing: module fpack::fp_download_list: unknown module back.api`（AutoOS DEBTS `EXPLORER-010-VUE`，open）。Vue 生成与运行态验证按路线纪律**单列阻断，不标通过**；未改 AutoGet 或生成器。
 - Linux A2R 实窗：未执行。`tests/a2r_window_flow.py` 走 `spark-arm64-dev` ARM64 包与固定工具链树的独立显式构建，本计划 AC-01..03 未将 A2R 列为硬门（参照 PLAN-010 边界处理）；此处如实列为未覆盖平台范围，不在未跑平台上声称通过。`tests/ace_acceptance.py` 亦未作为本计划新增通过门运行（§6 未要求，且存在已登记 `EXPLORER-010-ACE` 首回放抖动）。
+
+补充观察边界（首轮复审 N-4）：`534×400` 逻辑宽低于本设计正式三档下限（最低 800×600），在更多扩展条同时展开时极窄压力会出现「更多」文字收窄与扩展条末端「收起」被裁的挤压；正式三档（800/1024/1440）与三档缩放等效中 800 对应的逻辑核验均通过。该 534 场景仅作为超规格压力记录，不计入 AC-02 三档通过，也不声称在 534 下扩展条完整不折行。

@@ -223,12 +223,23 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `focus_origin == "row-menu"` 时另记 `focus_row_path` 并在 `FocusReturn`
   中按路径找回当前行恢复 `selected_id`（免疫排序 id 漂移），`focus_owner`
   置 `main-list`；按钮来源则归还 `focus_owner = focus_origin`。覆盖路径：
-  模态取消/完成、地址编辑取消、菜单项执行或关闭。Esc 唯一入口在
-  `ClearSelFilter`，按层优先级一次只关一层：粘贴冲突（不自动提交默认项）
-  → 重命名 → 新建 → 删除确认 → 多选删除确认 → 更多扩展条 → 行右键菜单 →
-  地址编辑 → 无弹层才清筛选或清选择。`more_open` 纳入导航/打开/重命名/
-  预览等全局快捷键守卫。桌面 `ui.focus` 请求槽在框架侧尚无消费者，故焦点
-  以模型 `focus_owner` + 可见焦点环 + 行选择归还三重承载。
+  模态取消/完成、地址编辑取消、菜单项执行或关闭。
+- Esc 键盘边界与 `ClearSelFilter`（PLAN-012 复审 F-01 校准）：经 Win32
+  `SendInput` 真键盘实测，物理 Esc 对「更多」扩展条、地址路径编辑与行右键
+  菜单（`ondismiss`/`ClearSelFilter`）有效并归还焦点；`alert-dialog` 在框架
+  内部生成 `on_dismiss=None` 的 popover（`composite.rs`），其 popover 对物理
+  Escape 执行空 dismiss 并 `capture_event()`（`popover.rs`），随后全局快捷键
+  订阅跳过 `Captured` 事件，故**物理 Esc 在当前框架下不会触发 `Escape` action
+  关闭 `alert-dialog` 模态**——模态退出走常显的「取消」按钮（`NewModalClose`/
+  `CancelRename`/`CancelDelete`/`CancelDeleteSel`，均已验证焦点归还），不在
+  应用中伪造物理 Esc 模态关闭承诺。`ClearSelFilter` 仍保留模态分支供程序化
+  调用（脚本/测试 send 已证可用），其内部层序为：粘贴冲突（不提交默认项）→
+  重命名 → 新建 → 删除确认 → 多选删除确认 → 更多扩展条 → 行右键菜单 → 地址
+  编辑 → 无弹层才清筛选或清选择。`more_open` 守卫已覆盖 `GoBack`/`GoForward`/
+  `GoUp`/`Nav*`/`SelectResults`/`OpenSelected`/`StartRenameSelected`/
+  `PreviewToggle`/`DeleteSel`/`PasteInto` 等路径（扩展条打开时不误导航/删/贴）。
+  桌面 `ui.focus` 请求槽在框架侧尚无消费者，故焦点以模型 `focus_owner` +
+  可见焦点环 + 行选择归还三重承载。
 
 ## 4. 文件操作（T-06；D-4 口径）
 

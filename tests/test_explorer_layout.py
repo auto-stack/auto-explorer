@@ -49,7 +49,7 @@ PREP_MESSAGES = [
     "SetViewMode:grid", "SetViewMode:list", "ReloadCurrent", "RetryLoad", "ErrorBack",
     "AddrEdit", "AddrCancel", "AddrGo", "SetAddr:x",
     "NewFolderOpen", "NewFileOpen", "NewModalClose", "CancelRename", "CancelDelete",
-    "ItemCtx:0", "CtxClose", "CtxCopy", "CtxCut", "ClearSelFilter", "CrumbsExpand", "GoBack", "GoUp",
+    "ItemCtx:0", "CtxClose", "CtxCopy", "CtxCut", "CtxRename", "CtxDelete", "ClearSelFilter", "CrumbsExpand", "GoBack", "GoForward", "GoUp",
 ]
 
 BOOT_STEPS = [f"{i}:send:0:Tick" for i in range(1, 5)]
@@ -586,6 +586,68 @@ class ExplorerLayout(unittest.TestCase):
         self.assertFalse(ps2["more_open"])
         self.assertEqual(ps2["focus_owner"], "btn-more")
         self.assertTrue(self.dispatch_rows(ev2, "MoreClose"))
+        self.assert_under_10s()
+
+    def test_modal_cancel_buttons_return_focus(self):
+        (self.root / "item1.txt").write_text("one\n", encoding="utf-8")
+        (self.root / "item2.txt").write_text("two\n", encoding="utf-8")
+
+        ev = self.run_await([
+            ("await-click", "ItemCtx"),
+            ("await-click", "CtxRename"),
+            ("await-click", "CancelRename"),
+            ("await-click", "ItemCtx"),
+            ("await-click", "CtxDelete"),
+            ("await-click", "CancelDelete"),
+        ])
+        ps = self.read_states(ev)
+        self.assertFalse(ps["rename_open"])
+        self.assertFalse(ps["confirm_del_open"])
+        self.assertEqual(int(ps["ctx_id"]), -1)
+        self.assertEqual(ps["focus_owner"], "main-list")
+        self.assertEqual(ps["selected_name"], "item1.txt")
+        self.assertEqual(int(ps["selected_id"]), 0)
+
+        ctx_ren = self.dispatch_rows(ev, "CtxRename")
+        self.assertTrue(ctx_ren and ctx_ren[0]["rename_open"] == "true")
+        can_ren = self.dispatch_rows(ev, "CancelRename")
+        self.assertTrue(can_ren and can_ren[0]["rename_open"] == "false")
+        self.assertEqual(can_ren[0]["focus_owner"], "main-list")
+        ctx_del = self.dispatch_rows(ev, "CtxDelete")
+        self.assertTrue(ctx_del and ctx_del[0]["confirm_del_open"] == "true")
+        can_del = self.dispatch_rows(ev, "CancelDelete")
+        self.assertTrue(can_del and can_del[0]["confirm_del_open"] == "false")
+        self.assertEqual(can_del[0]["focus_owner"], "main-list")
+        self.assert_under_10s()
+
+    def test_more_strip_blocks_navigation_until_closed(self):
+        (self.root / "sub").mkdir()
+        sub_s = (self.root / "sub").as_posix()
+
+        ev = self.run_await([
+            ("await-click", "AddrEdit"),
+            ("await-type", f"SetAddr:{sub_s}"),
+            ("await-click", "AddrGo"),
+            ("await-click", "MoreToggle"),
+            ("await-click", "GoUp"),
+            ("await-click", "GoBack"),
+            ("await-click", "GoForward"),
+            ("await-click", "MoreClose"),
+            ("await-click", "GoUp"),
+        ])
+        ps = self.read_states(ev)
+        # After strip closed, control GoUp navigated to parent root.
+        self.assertEqual(Path(ps["current_path"]), self.root)
+        self.assertFalse(ps["more_open"])
+
+        go_up = self.dispatch_rows(ev, "GoUp")
+        self.assertEqual(len(go_up), 2)
+        self.assertEqual(Path(go_up[0]["current_path"]), self.root / "sub")
+        self.assertEqual(go_up[0]["more_open"], "true")
+        self.assertEqual(Path(go_up[1]["current_path"]), self.root)
+        self.assertEqual(go_up[1]["more_open"], "false")
+        go_back = self.dispatch_rows(ev, "GoBack")
+        self.assertTrue(go_back and Path(go_back[0]["current_path"]) == self.root / "sub")
         self.assert_under_10s()
 
     def test_real_keyboard_esc_closes_overlays(self):
