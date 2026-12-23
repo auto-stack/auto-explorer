@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-014
-status: drafting
+status: execution_done
 feature_name: "大目录加载与交互性能"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -73,10 +73,10 @@ PLAN-011 给出测量方法及能力证据，PLAN-013 定义面板身份和状�
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [ ] T-01 · work · 接收 A 的能力表与 C 的面板模型后，核对 `src/back/api.at` 的 impl_list、前端 NavTo 和预算，确定真实分批方案及失败路径（AC-01、02）。
-- [ ] T-02 · work · T-01 后实现数据批次、失效、重试及客户端兼容，核对所有消费者（AC-01、02）。
-- [ ] T-03 · work · T-02 后拆分 RefreshView、GrowRender、ToggleSel 与 SelectResults，验证有界行数、排序缓存及媒体排队（AC-03）。
-- [ ] T-04 · work · T-03 后新增 `tests/test_large_directory.py`，仅测大目录加载时的双侧响应并与基线对比，回写 §5 规范（AC-01 至 AC-04）。
+- [x] T-01 · work · 接收 A 的能力表与 C 的面板模型后，核对 `src/back/api.at` 的 impl_list、前端 NavTo 和预算，确定真实分批方案及失败路径（AC-01、02）。
+- [x] T-02 · work · T-01 后实现数据批次、失效、重试及客户端兼容，核对所有消费者（AC-01、02）。
+- [x] T-03 · work · T-02 后拆分 RefreshView、GrowRender、ToggleSel 与 SelectResults，验证有界行数、排序缓存及媒体排队（AC-03）。
+- [x] T-04 · work · T-03 后新增 `tests/test_large_directory.py`，仅测大目录加载时的双侧响应并与基线对比，回写 §5 规范（AC-01 至 AC-04）。
 - [ ] T-05 · review · T-04 后冻结候选，独立核对 §6、AC-01 至 AC-04，结论写入 §9（AC-05）。
 - [ ] T-06 · merge · T-05 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-06）。
 
@@ -84,6 +84,24 @@ PLAN-011 给出测量方法及能力证据，PLAN-013 定义面板身份和状�
 
 - 2026-12-22 · stage: new · PLAN-014 r1 · outcome: pass · next: 待启动 work，先核对 A 的能力表和 C 的面板接口。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-014 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
+- 2026-12-22 · stage: work · PLAN-014 r2 · outcome: executing_started / T-01 done · worktree `D:/autostack/auto-explorer`（`main`，起点/HEAD `0b3152a91e4352aff3161cf5fb189e30bcf3e291` = `origin/main`，启动前工作区干净）· 依赖回执：A=PLAN-011 已归档（`docs/reports/plan-011.md`，500 项基线 navigate p50=3735.29ms、sort p50=1255.33ms、5000+ 因后端 1M `InstrSteps` 失败）；C=PLAN-013 已归档合并（`docs/plans/archive/013-dual-pane.md`、`0b3152a`），沿用其 `l_*`/`r_*` 槽位镜像 + 工作字段与 `req_seq`/`panel_id` 防串写接口。AutoOS 起点本地 pin `c99c246`（`origin/main` 含 `2ca8661` PLAN-013 pin，本地 main 落后 8 领先 2，merge 阶段按组合流程处理）· T-01 探针实测（debug `--internal-vm-exec-ace`，`Time.now_ms()` 进程内计时）：后端单 `Route` 预算为 `MAX_AV_INSTR_STEPS=1_000_000`、wall=2s、slot=8MiB；后端 `.at` 循环全量拷贝 10k 名即超 1M 步；`fs_list_batch` 无状态游标分页（`json.parse` 后直接下标、前缀拼接代替 `fs.join`）在 limit≤120（含 meta）单批实测内部 ~90–180ms（10k 项含 meta ~155ms）；无状态后端禁模块级 `var`（profile 拒绝）；`fs.dir_names` 原生跳过 dot 文件不可用；AV 无原生列表排序，纯 `.at` `sort_indices` 500 项 ~1.1s、2000 项 ~8.1s（debug checked AV 每循环迭代 ~7µs），故派生必须缓存索引+线性名序快路径+窗口物化（120 预计算串行记录物化 ~18ms；模型整列表 `=` 深拷贝 ~12ms/个，模型列表原地 `push`/`[j]=v` 微秒级，镜像尾须避免每拍深拷 10 项 `d_*` 大列表）；`Time.now_ms()` 在 ACE handler 可用，`time.now_ms` 仅 VM 分支可用；`fs_list_batch` 对 ACL 拒读目录实测返回 `error_kind="denied"`、不存在路径返回 `"not_found"`。方案定稿：无状态偏移游标 `fs_list_batch` + 空格分隔下标串 `fs_meta_batch`（避开 fixture 逗号裸切参数）+ 前端 `NavTo` 首批 120 含 meta 同步首批、Tick 活跃槽有预算续批与可见优先元数据补齐（`.wait` 段间让出 owner 队列）、派生键缓存（JSON 存索引避免大列表深拷）+ name 严格单调快照零归并线性目录优先扫描 + 元数据补齐期不重排完成后一次收敛保 `scroll_anchor_path` 焦点路径。
+
+- 2026-12-23 · stage: work · PLAN-014 r2 · outcome: execution_done · worktree/检出：`D:/autostack/auto-explorer`（`main`，按 Plan §8 指定同一主检出顺序 work/review，起点/基线 `0b3152a91e4352aff3161cf5fb189e30bcf3e291` = `origin/main`）· 实现提交 `a22765f75fe483d628a08a59a883c7dc107ac80f`（本 Plan 文档提交在其上为复审候选 HEAD；代码/测试/规范与该提交一致）· 依赖身份：A 基线报告 `docs/reports/plan-011.md`（A 当时工具 SHA `13e77f3a…` 与本次 `3b63eeac…` 不同已注明）、C 面板接口 PLAN-013 已归档（`0b3152a`）；当前依赖仓源码 HEAD 参考 `auto-ui@22d5f4143b43226b8a11c10a39caa090f1276887`、`auto-lang@6a814b4e0eee0b491728795e4dd335bd0047e735`（工具二进制未在 work 重编）· 任务 T-01..T-04 完成（T-05 review、T-06 merge 待办），`current_step=4`、`total_steps=6`。
+  - 正式准备与缓存：`--prepare` 最终正式回执 `prepare_wall_s=698.115s`（首轮懒编译 39、owner_fail=0；第二轮 lazy=0、owner_fail=0、wall=117.939s），`cache_ready=true`、`converged_lazy_zero=true`、预热 39 个根消息（含 20 个 `Scen*` 与 `BenchDerive`）、`boundary_unreadable_verified=true`、60s 占用等待片数 6；工具 SHA-256 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`（debug `D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`，mtime 2026-12-22 17:43:53，未重编）。
+  - 正式套件命令 `python -B tests/test_large_directory.py -v`（仅本计划专项，未重跑其他计划套件；PLAN-011–017 全套回归按 ROADMAP 留待七项全归档后）：正式 `-v` 连跑两轮全绿。第 1 轮（`10000_filter` 参数 `(3,3)` 版本）`Ran 35 tests in 158.886s`、`OK`、35 例全 `lazy=0`/`owner_fails=0`/≤10s、最大 8.705s；随后仅将 `10000_filter` 参数调为 `(2,3)` 增大余量（纯 Python 测试字面量，`.at` 源未变），第 2 轮（最终候选）`Ran 35 tests in 163.911s`、`OK`（0 fail/0 error/0 skipped），逐例预算门实测墙钟 min=2.175s、中位 4.165s、max=8.527s（最大例 `test_ac02_left_paused_right_nav_search_and_select_isolated`），35/35 `lazy_compiles=0`、`owner_fails=0`、`ok_before_budget=true`，`cache_ready` 前后均 `true`。两轮处于低外部负载窗口（第 2 轮前/后 CPU LoadPercentage 约 10–17%、build 进程 0，无并发其他套件；早前外部 ~52 个他方 `auto-ui-tool` 窗口满载时单帧外部提交波动显著更大）。原始计时留存 `D:/autostack/plan-artifacts/plan-014/explorer/work-evidence/test_large_directory_timings.json` 与 `timings_full_run_v1.json`、`formal-run-full-v2.log`（仓外证据目录）。
+  - 墙钟最高的前 5 例（第 2 轮，秒）：test_ac02_left_paused_right_nav_search_and_select_isolated=8.527、test_ac04_10000_sort_cold_hot=8.199、test_ac04_10000_filter_cold_hot=7.668、test_ac02_paused_left_resume_progress_and_no_cross_write=6.851、test_ac01_tail_10000_search_and_select=6.767；其余 30 例均 ≤5.972s（全部 35 行见证据 JSON，复审亲跑为准）。
+  - AC-01..AC-03 实测概要：500/5000/8000/8001/10000 五规模 `d_name` 长度/唯一性/manifest 集合/字典序、`d_trunc=false` 与首窗真实 `size_str` 全非 `--` 全过；首批提交 `load_active=true`、`0<d_total<d_real_total`、`ms_enum_done=-1`（首批可见早于受控慢枚举完成），五规模 `ms_first_meta`（ms）为 complete:384ms, complete:286ms, complete:206ms, complete:350ms, complete:355ms，`enum_calls=1`（名称首包一次获取，`Tick`/`EnrichChunk` 不重枚举）。暂停/恢复、`RetryLoad`、`not_found`/`not_dir`/`denied`（ACL 目录先经 `os.listdir` 实测 `PermissionError`）/异常游标通用 `read`（详情含「通用」）通过；`ScenDualRight`（L=800/R=600 独立前缀目录）验证左暂停右导航/搜索/选择且 L 的 `d_total`/`req_seq`/`search_q`/`sel_count`/`load_paused` 隔离；A→B→A 与 B→A→B（小目录序列）无跨写、`load_req==req_seq`、0.4s 空闲 `req_seq` 稳定；扩窗/单次勾选 `sort_runs`/`filter_runs`/`enum_calls` 增量 0 且缓存命中数增加；`SetKind` 过滤后勾选缓存命中且计数不增；10000 加载中 `SelectAll` 与 `HeaderSelToggle` 均拒绝（`sel_count=0`、toast 含已加载/总数），500 完成后 `SelectAll` 只选非隐藏匹配项（>12 窗口行且 ≤200 匹配）并保留 `view_total=5001` 上限拒绝（文档化标量注入）；500 语料 `meta_ready=500` 后 size asc/desc、date asc 全序与 `os.stat` 预计算 Python oracle（目录优先+稳定 tie）一致且 `scroll_anchor_path` 不变；缩略图队列去重、≤120、切目无旧路径残留。
+  - AC-04 冷/热实测对照（`BenchDerive` loop 模式，在满发布 `d_total == n` 上测 `RefreshView` 进程内 `last_derive_ms`；冷每次清 `dc_keys` 断言 `flow_i4=0` 零缓存命中，热固定键断言 `flow_i6=nh` 全缓存命中，`w=0` 额外预热因为冷循环末次已缓存目标键；最近秩 `ceil(p*n)` 1 基，`targets_met` 含 p50/p95 布尔项，下列判定列按 p95）：
+    - 10000 filter（目标 100ms）：冷 `nc=2` p50/p95=1147/1342ms（raw [1147, 1342]，p95 判定 **未达**，p95-目标=1242.0ms）；热 `nh=3` p50/p95=10/12ms（raw [12, 10, 6]，p95 判定 **达**，p95-目标=-88.0ms）；真实 `NavTo` `ms_first_meta`=385ms；A 外部基线对照 `"无同规模 A 基线（A 10000 可达数 0）"`。
+    - 10000 sort（目标 100ms）：冷 `nc=1` p50/p95=3356/3356ms（raw [3356]，p95 判定 **未达**，p95-目标=3256.0ms）；热 `nh=4` p50/p95=6/8ms（raw [7, 8, 6, 6]，p95 判定 **达**，p95-目标=-92.0ms）；真实 `NavTo` `ms_first_meta`=376ms；A 外部基线对照 `"无同规模 A 基线（A 10000 可达数 0）"`。
+    - 5000 filter（目标 80ms）：冷 `nc=3` p50/p95=464/474ms（raw [474, 464, 447]，p95 判定 **未达**，p95-目标=394.0ms）；热 `nh=3` p50/p95=6/7ms（raw [7, 6, 6]，p95 判定 **达**，p95-目标=-73.0ms）；真实 `NavTo` `ms_first_meta`=287ms；A 外部基线对照 `{"filter_500_p50_ms": 1294.7518, "filter_500_p95_ms": 80919.1666}`。
+    - 5000 first（目标 400ms）：冷 `nc=3` p50/p95=445/460ms（raw [430, 445, 460]，p95 判定 **未达**，p95-目标=60.0ms）；热 `nh=3` p50/p95=6/6ms（raw [6, 6, 5]，p95 判定 **达**，p95-目标=-394.0ms）；真实 `NavTo` `ms_first_meta`=283ms；A 外部基线对照 `"无同规模 A 基线（A 10000 可达数 0）"`。
+    - 5000 hidden（目标 80ms）：冷 `nc=3` p50/p95=241/251ms（raw [241, 240, 251]，p95 判定 **未达**，p95-目标=171.0ms）；热 `nh=3` p50/p95=7/8ms（raw [7, 8, 6]，p95 判定 **达**，p95-目标=-72.0ms）；真实 `NavTo` `ms_first_meta`=291ms；A 外部基线对照 `{"hidden_500_p50_ms": 1336.2946, "hidden_500_p95_ms": 1543.2904}`。
+    - 5000 sort（目标 80ms）：冷 `nc=1` p50/p95=1281/1281ms（raw [1281]，p95 判定 **未达**，p95-目标=1201.0ms）；热 `nh=2` p50/p95=6/6ms（raw [6, 6]，p95 判定 **达**，p95-目标=-74.0ms）；真实 `NavTo` `ms_first_meta`=277ms；A 外部基线对照 `{"sort_500_p50_ms": 1255.3309, "sort_500_p95_ms": 1427.5774}`。
+    - 500 first（目标 150ms）：冷 `nc=6` p50/p95=60/63ms（raw [59, 58, 60, 62, 63, 63]，p95 判定 **达**，p95-目标=-87.0ms）；热 `nh=6` p50/p95=6/6ms（raw [6, 6, 6, 6, 6, 6]，p95 判定 **达**，p95-目标=-144.0ms）；真实 `NavTo` `ms_first_meta`=205ms；A 外部基线对照 `{"cold_500_process_metadata_ms": 6010.6332}`。
+  - AC-04 口径与 A 规程差异（显式披露）：① `last_derive_ms` 为进程内 `RefreshView` 派生+窗口物化计时（不含 `PANE_SYNC` 尾），A 基线（sort_500 p50/p95=1255.33/1427.58ms、hidden=1336.29/1543.29ms、filter=1294.75/80919.17ms、cold 500 进程元数据=6010.63ms、nav_500=3735.29/4060.57ms）为外部点击到截图帧上界，口径不同并列对照；热定义为固定 `ck` 键缓存命中重复，冷定义为清 `dc_keys` 强制未命中。② 样本数受 ≤10s 纪律与冷 AV 归并排序成本约束：上述各组 `(nc, nh)` 分别为 `(6,6)/(3,3)/(1,2)/(3,3)/(3,3)/(1,4)/(2,3)`（与 A 外部 n=20 不同已逐组给 `nc`/`nh` 与 raw）。③ `first` 组 `cold_ms` 是名称已加载后的满量 `RefreshView` 窗口派生计时（500 冷 60/63ms 达 150，5000 冷 445/460ms 未达 400），而真实含后端首包的 `NavTo` `ms_first_meta` 另记（500 为 205ms 未达 150 → `nav_first_meta_internal_le_target=false`；5000 为 283ms 达 400）。全部 7 组 `all_targets_met` 均为 `false`（热序列各项均达标，未达项全部如实标 false 无一项冒充通过）。
+  - 实现与测试钩子等价/偏差说明（供独立 review 裁定是否接受）：宿主非 VM `uses_http` 每次 handler 提交执行 `session.package_view` 并发布一帧，外部 CPU 满载时单帧外部墙钟 1.5–4s，若多步测试每例发 3–5 条外部消息会频繁突破 ≤10s 纪律。因此多步功能场景由测试专用直线型 `Scen*` 在单次 handler（单帧提交）内顺序调用真实生产 handler 并写普通标量检查点（`flow_*`）供一次零帧 `autoui_state` 读回（`ScenLoad`/`ScenTail` 等另用标量写推进 `d_total` 计数或注入异常游标，非产品 UI 路径）。非 VM `running` 恒 `false` 关闭自动定时 `Tick` 防后台帧抢占；`Tick` 纯计数 +1000 不改 `view_total`；`EnrichChunk(meta_limit)` 尾部只重物化窗口不做全表 `RefreshView`；`render_cap`/`render_step` 定为 12（有界窗口合同保持）。
+  - 已知边界、验证缺口与未测项（交 review 核对，拟登记 AutoOS `DEBTS.md`）：(1) 外部并发注入两条同时 `.wait` 的根 `NavTo` 实测第 2 条挂起 >11s 不结算（宿主多实例并发 park 限制），故过期回包 `lp_tok != req_seq`/`stale_dropped_total` 分支做了代码核对与顺序最新导航/ABA 不串写验证，**未做并发乱序到达的动态触发测试**；(2) >480 项属性不做自动后台全量补齐，需显式 `EnrichChunk(meta_limit>0)` 分页（500 由 `EnrichChunk(240)` 一次补齐），未覆盖下标 `size_str` 暂为 `--`、展示 `is_dir` 占位 `false`；(3) `name` 快路径为字典序目录优先非数字段自然序；`fk==0` 极简过滤分支不累计 `total_bytes`；`d_path`/`d_ext`/`d_type`/`d_nkey` 平行大数组不维护内容（行路径/扩展名/类型/隐藏由窗口与 `SelectResults` 按 `current_path` 前缀现算）；(4) `d_total` 发布计数与 `meta_ready` 属性游标分离（`ScenLoad` 用标量置 `d_total=d_real_total` 验全名发布）；(5) 未重测物理 `SendInput`/真实像素点击抓帧（使用 MCP `autoui_fixture` + `autoui_state` 车道，符合纪律不抢前台）；(6) Vue `fpack` 轨未测，A2R/Linux ARM64 A2R 包未出（既有阻断 `OS108-EXPLORER-A2R-EMITTER-GAPS`）；(7) PLAN-011–017 统一全套 Explorer 回归按 ROADMAP 留待七项全部归档后独立执行一次。
 
 ## 10. 待澄清事项
 
