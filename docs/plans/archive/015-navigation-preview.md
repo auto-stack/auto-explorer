@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-015
-status: reviewed
+status: archived
 feature_name: "导航现场恢复与快速预览"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-[浏览器优化路线 · E](../ROADMAP.md) · 本版 P1。返回目录时找回刚才浏览的位置。预览跟随活动面板，用户主动请求时再统计整个文件夹。
+[浏览器优化路线 · E](../../ROADMAP.md) · 本版 P1。返回目录时找回刚才浏览的位置。预览跟随活动面板，用户主动请求时再统计整个文件夹。
 
 ## 1. 目标
 
@@ -34,7 +34,7 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 
 ## 4. 需求分析与背景调查
 
-以 `auto-explorer@fb6e71a` 和 2026-12-22 用户确认的 A–G 范围为立项依据。[需求 F1、F6](../REQUIREMENTS.md)、[设计 §8–9](../DESIGN.md)、[SPEC §1.7–1.9、2.5](../../SPEC.md) 和 [PLAN-010](archive/010-quick-filters-preview.md) 是连续预览基线。`src/front/app.at` 的 GoBack、GoForward 取路径，PreviewRun 支持文本头和信息卡，VM 路径可启动目录统计。借鉴 [Arke 逐目录记忆](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L41-L47)、[按需计算](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L88-L89) 和 [快速查看](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L115-L130)。
+以 `auto-explorer@fb6e71a` 和 2026-12-22 用户确认的 A–G 范围为立项依据。[需求 F1、F6](../../REQUIREMENTS.md)、[设计 §8–9](../../DESIGN.md)、[SPEC §1.7–1.9、2.5](../../../SPEC.md) 和 [PLAN-010](010-quick-filters-preview.md) 是连续预览基线。`src/front/app.at` 的 GoBack、GoForward 取路径，PreviewRun 支持文本头和信息卡，VM 路径可启动目录统计。借鉴 [Arke 逐目录记忆](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L41-L47)、[按需计算](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L88-L89) 和 [快速查看](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L115-L130)。
 
 依赖 PLAN-013 活动侧与 PLAN-014 路径定位、窗口及失效信号。PLAN-012 给出预览覆盖层与键盘规则。 本次授权仅立项。PLAN-007 继续负责下载集成，不改其交付边界。
 
@@ -56,7 +56,7 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 
 ## 6. 测试设计
 
-**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
 
 仅执行新增 `python -B tests/test_navigation_preview.py -v` 中的历史锚点、目录偏好、按需统计和快速查看用例。在 5000 项目录定位到第 3200 项，进出子目录、删除锚点、变更排序、切换面板、重启并注入损坏偏好。让慢图片与左侧统计延迟返回，核对右侧内容、枚举次数、关闭后的焦点和过期回包。文本与二进制样本仅用于新增预览路径。
 
@@ -78,11 +78,13 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 - [x] T-03 · work · T-01 后调整 PreviewToggle、PreviewRun 与 Tick，加入快速查看和按需统计（AC-03、04）。
 - [x] T-04 · work · T-02、03 后新增 `tests/test_navigation_preview.py`，回放迟到事件和重启，更新 §5 规范（AC-01 至 AC-04）。
 - [x] T-05 · review · T-04 后冻结候选，独立核对 §6、AC-01 至 AC-04，结论写入 §9（AC-05）。
-- [ ] T-06 · merge · T-05 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-06）。
+- [x] T-06 · merge · T-05 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-06）。
 
 ## 9. 复审记录
 
-- 2026-12-23 · stage: review · review_scope: final · PLAN-015 r2 · outcome: pass（Round 1 一次通过）· status: reviewed · current_step: 5/6（T-01..T-05 `[x]`，T-06 待 merge）· `reviewed_commit` `f01356f009ad162265fb3bdb4fe07701d95ae292`（实现 `impl` `b70429304479871c83cda67da1e01b91748fe91a`，`impl..reviewed_commit` 仅 Plan 文档；立项 base `5fe3934ae86addcd37312502787aeda78bd5a3cd`，rebase 集成基线 `02d8886b3f6b41d9ef6dea77b3c30d1a276f9a9a`）· Review 文档 docs-only 提交 `92c80ef1e9a4bef1204719508f32553a78ee3c09` · 独立终审子代理（未参与本计划设计/实现/测试/计划编写，全程无 git 写命令、未杀外部进程）在同一检出冻结核对，文件与工具 SHA-256 与 work 登记一致，`cache_ready` 各轮及探针前后均 true、复用 `--prepare` 未重跑未改缓存 · 独立评审员亲跑默认完整 `python -B tests/test_navigation_preview.py -v` 三轮：R1 `Ran 24 tests in 122.825s` OK（逐例 min/median/max = 2.850780/5.386174/6.989919s，outer 123.063995s）、R2 `Ran 24 tests in 124.608s` OK（2.865663/5.407663/7.482524s，outer 124.775793s）、R3 `Ran 24 tests in 128.336s` OK（2.854041/5.461615/7.525088s，outer 128.640683s；R3 开测占用门捕获外部瞬时 rustc 后做 20.001s 单列等待再开跑），三轮 72/72 用例执行全部 `le_10s=true`、`lazy=0`、`owner_fails=0`、`ok=True`（全局 min/max 2.850780/7.525088s），机器负载采样 8–43% · AC-05 独立探针（均 `lazy=0`/`owner_fails=0`）：①跨进程/跨窗口隔离与回退（窗口 2 写偏好窗口 1 不被实时推挤、新窗口 3 恢复偏好；目录真删后外部 `NavTo` 走 `not_found` 错误态不应用坏目录偏好）；②同目录两侧 `grid/136` 与 `list/90` 往返切换各自保持；③预览竞态补充错 `path`/`preview_kind`/`preview_on=false`/错 `root`/错 `pid` 拒收且严格正控匹配包接受；④无显式计算时 `PreviewSizeStep`/双面板/切侧导航聚焦文件夹 `pv_dir_reads` 零增量；另补充前进截断与三组 `SwapPanes` 交换块镜像静态核对 · 非阻断 SPEC 文字精度备注 N-1（`PreviewToggle` 关快速查看时 `preview_on=false`/`focus_owner="btn-preview"` 描述）、N-2（`dirs_json`→`dirs_join` 笔误）、N-3（非 VM 链接 `c2==""` 入队计部分失败口径）交 merge docs-only 按代码事实精确修订并披露；VM/A2R/Vue 车道、物理 `SendInput`、像素滚动模型事实源、列宽手柄、8KB ASCII 样本、基线 `ClearSelFilter` 缓存批次边界如实保留于 Review §5 与 merge 报告/AutoOS DEBTS 台账候选 · affected: AC-01~AC-05 pass，AC-06 留 merge · next: merge（T-06：SPEC N-1..N-3 纯文档措辞闭合与产品/测试不变核对、Report、归档与相对链接修正、ROADMAP/README/Review 链接、推送 origin/main 核对、AutoOS gitlink pin 与 DEBTS/健康门、具名清理与 retention），PLAN-011–017 统一全套回归按 ROADMAP 待七项全归档后独立执行 · 详见 [plan-015 终审](../reviews/plan-015.md)。
+- 2026-12-23 · stage: merge · checkpoint: archived · outcome: prepared/archived_pending_remote_pin_and_cleaned_receipt · `reviewed_commit` `f01356f009ad162265fb3bdb4fe07701d95ae292`（独立终审 `pass` 绑定候选；`src/` 与 `tests/` 自 `reviewed_commit` 至本归档提交 diff 为 0）· 实现 `impl` `b70429304479871c83cda67da1e01b91748fe91a` · Review 文档 docs-only 提交 `92c80ef1e9a4bef1204719508f32553a78ee3c09`，`reviewed` 状态提交 `e20c0b50832a6e9043b60981227988944ee63580`（均已普通快进推送）· 已 `git mv` 至 `docs/plans/archive/015-navigation-preview.md`，frontmatter `status: archived`、`current_step: 6`、`total_steps: 6`、T-01..T-06 全部 `[x]`（6/6）· [交付报告](../../reports/plan-015.md) 已发布；`README.md`、`docs/ROADMAP.md` E 行已更新归档与复审/报告链接；SPEC 按终审 N-1/N-2/N-3 建议做 3 处纯措辞闭合并补 `fs_dir_size_page` 端点字段清单（产品/测试代码字节与 `reviewed_commit` 完全一致，Review 记录的历史 SPEC 哈希 `251bc7f...` 属修订前快照）· 归档内相对链接已按 `archive/` 深度机械改写并脚本验证全部目标文件存在 · 远端推送核对、AutoOS gitlink pin 提交/DEBTS 提交与健康门、具名清理与 retention 的实际 SHA 与回执见随后 `cleaned` 回执。
+
+- 2026-12-23 · stage: review · review_scope: final · PLAN-015 r2 · outcome: pass（Round 1 一次通过）· status: reviewed · current_step: 5/6（T-01..T-05 `[x]`，T-06 待 merge）· `reviewed_commit` `f01356f009ad162265fb3bdb4fe07701d95ae292`（实现 `impl` `b70429304479871c83cda67da1e01b91748fe91a`，`impl..reviewed_commit` 仅 Plan 文档；立项 base `5fe3934ae86addcd37312502787aeda78bd5a3cd`，rebase 集成基线 `02d8886b3f6b41d9ef6dea77b3c30d1a276f9a9a`）· Review 文档 docs-only 提交 `92c80ef1e9a4bef1204719508f32553a78ee3c09` · 独立终审子代理（未参与本计划设计/实现/测试/计划编写，全程无 git 写命令、未杀外部进程）在同一检出冻结核对，文件与工具 SHA-256 与 work 登记一致，`cache_ready` 各轮及探针前后均 true、复用 `--prepare` 未重跑未改缓存 · 独立评审员亲跑默认完整 `python -B tests/test_navigation_preview.py -v` 三轮：R1 `Ran 24 tests in 122.825s` OK（逐例 min/median/max = 2.850780/5.386174/6.989919s，outer 123.063995s）、R2 `Ran 24 tests in 124.608s` OK（2.865663/5.407663/7.482524s，outer 124.775793s）、R3 `Ran 24 tests in 128.336s` OK（2.854041/5.461615/7.525088s，outer 128.640683s；R3 开测占用门捕获外部瞬时 rustc 后做 20.001s 单列等待再开跑），三轮 72/72 用例执行全部 `le_10s=true`、`lazy=0`、`owner_fails=0`、`ok=True`（全局 min/max 2.850780/7.525088s），机器负载采样 8–43% · AC-05 独立探针（均 `lazy=0`/`owner_fails=0`）：①跨进程/跨窗口隔离与回退（窗口 2 写偏好窗口 1 不被实时推挤、新窗口 3 恢复偏好；目录真删后外部 `NavTo` 走 `not_found` 错误态不应用坏目录偏好）；②同目录两侧 `grid/136` 与 `list/90` 往返切换各自保持；③预览竞态补充错 `path`/`preview_kind`/`preview_on=false`/错 `root`/错 `pid` 拒收且严格正控匹配包接受；④无显式计算时 `PreviewSizeStep`/双面板/切侧导航聚焦文件夹 `pv_dir_reads` 零增量；另补充前进截断与三组 `SwapPanes` 交换块镜像静态核对 · 非阻断 SPEC 文字精度备注 N-1（`PreviewToggle` 关快速查看时 `preview_on=false`/`focus_owner="btn-preview"` 描述）、N-2（`dirs_json`→`dirs_join` 笔误）、N-3（非 VM 链接 `c2==""` 入队计部分失败口径）交 merge docs-only 按代码事实精确修订并披露；VM/A2R/Vue 车道、物理 `SendInput`、像素滚动模型事实源、列宽手柄、8KB ASCII 样本、基线 `ClearSelFilter` 缓存批次边界如实保留于 Review §5 与 merge 报告/AutoOS DEBTS 台账候选 · affected: AC-01~AC-05 pass，AC-06 留 merge · next: merge（T-06：SPEC N-1..N-3 纯文档措辞闭合与产品/测试不变核对、Report、归档与相对链接修正、ROADMAP/README/Review 链接、推送 origin/main 核对、AutoOS gitlink pin 与 DEBTS/健康门、具名清理与 retention），PLAN-011–017 统一全套回归按 ROADMAP 待七项全归档后独立执行 · 详见 [plan-015 终审](../../reviews/plan-015.md)。
 - 2026-12-23 · stage: work · PLAN-015 r2 · outcome: execution_done · 检出/分支 `D:/autostack/auto-explorer` `main`（按 §8 同一检出未建 worktree） · 立项起点 base `5fe3934ae86addcd37312502787aeda78bd5a3cd` · 实现交付提交 `impl` **`b70429304479871c83cda67da1e01b91748fe91a`**（前置检查点 `e062797a1adbec20f015f16ba93837211d76cef2`）；紧随其后的纯 Plan 回执提交（本文件最后一条 `execution_done` 提交）即 `reviewed_commit` 候选，`git diff impl..reviewed_commit` 仅本 Plan 文件。外部同步/rebase 追溯：work 本地提交期间外部同步曾把 `e062797` 推上远端，随后 PLAN-018 在远端 `main` 交付 5 个提交推进到 `02d8886b3f6b41d9ef6dea77b3c30d1a276f9a9a`；本地仅对**未推送**的 2 个提交 `git rebase origin/main`（`git range-diff e062797..e4632e4 02d8886..impl` 实测 `1: e4632e4 = 1: b704293` 补丁完全等价、零冲突），未强推/未改写远端已推提交；因 rebase 使 `app.at` 合入 PLAN-018 源码变更，已重新跑体外 `--prepare` 与正式全套刷新全部证据（PLAN-018 对本文件的交叉仅为 `PvCommitText` 读取段补显式 `let total int`/`let body str` 类型局部量，语义等价且已包含在 `impl` 内）。依赖身份：A=PLAN-011（归档 `docs/plans/archive/011-measurement-baseline.md`、报告 `docs/reports/plan-011.md`）、B=PLAN-012（归档 `012-explorer-layout.md`）、C=PLAN-013（归档 `013-dual-pane.md`）、D=PLAN-014（归档 `014-large-directories.md`，交付 pin `2a1dc5d` 已进入主线）；PLAN-018 交付基座为 `02d8886`。完成可执行任务 T-01..T-04（4/4，`current_step: 4`/`total_steps: 6`，T-05/T-06 留 review/merge）；AC-01~AC-04 work 证据齐备，AC-05（独立复审）/AC-06（merge 远端与 AutoOS pin）及 PLAN-011–017 七项后统一全套回归（按 ROADMAP 统一验证安排非本项前置）为待办门。
   - 实现要点（均在 `impl` 内）：①每侧会话锚点平行数组（键 `panel_id+U+001E+dir`，每侧上限 48 条）+ `view_win_start` 有界窗口物化（`RefreshView` 循环改 `view_indices[ws_f+f2]`、行 `id`/`selected_id` 仍为 `files_view` 内下标，单窗物化钳 ≤48 行；`l_/r_` 镜像与 `sw_`/`sw_cl_` 交换块全部脚本同步核对）；`ResetDirectory` 清空旧预览与递增 `pv_seq`/`pv_scan_seq`；锚点删除走相邻项 `neighbor` / 空视图 `start` 回退，批选由 `ResetDirectory→ResetSelection` 清空不复活。②跨会话逐目录偏好 `storage` 键 `fileman.dir_prefs`（全轨道读写）上限 24 条 + 总长 ≤12000 字符 LRU 清退，严格字段/数字范围校验与 `NavTo` 成功分支应用（不同步推挤同目录另一槽位）；损坏 `storage.json`/坏字段回退实测通过。③共享预览 `preview_w`（180..520px）可调、`preview_style` 像素绑定；快速查看浮层共享 `preview_*` 状态，`F3`（`bind`）+ 双按钮入口，关闭回 `focus_owner="main-list"` 且 `sel_count` 不变；文本 `PvCommitText` / 图片 `PvImgApply` 提交校验 `preview_on`+`tok(pv_seq)`+`pid`+`dir_load_seq`+`path` 五元组，图片 URI VM 生成后经 `PvImgApply` 守卫。④目录选中 `idle` 零递归读取（`pv_dir_reads=0`、`enum_calls` 增量 0），点击 `PreviewCalcSize` 才置 `running` 状态并开启宿主定时器门 `running=true`（完成/停止/取消恢复 `load_active && !load_paused` 自动停表）；非 VM `Tick`/`PreviewSizeStep` 每次一步一个后端单层 `fs_dir_size_page`（`pv_step_busy` 防并发 `.wait`，`pv_dir_reads` 精确计数），链接判定仅在 canonical 非空且与词法路径不同时跳过（ACL 拒绝目录 `canonical` 空不误判链接、如实计入部分失败），1500 项单层上限标不完整；部分/停止/取消标签明确「部分大小/非完整总值」。附带等价优化：非 VM `NavTo` 的 `d_size/d_mtime/d_isdir` 占位改局部列表收集后一次赋值（消除每 5000 项 15,000 次模型字段 `.push` 开销）。
   - 体外 `--prepare` 回执（rebase 后刷新、未在测试体内编译）：`formal/prepare_receipt.json` `prepare_wall_s=649.695`，`cache_ready=true`、`converged_lazy_zero=true`、`warmed_messages=72`，passes `lazy_compiles/owner_fail_lines` 为 `[(72, 0), (0, 0)]`，`occupancy_waits_5s_slices=4`，`tool_sha256=3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`（debug `auto-ui-tool.exe` 全程未重编、未跑 `--release`/cargo/rustc）。`ClearSelFilter` 基线 handler 懒批次 ~4.2MB 超本工具 8MiB 瞬时 CAS 双缓冲预算属既有框架边界（非本计划引入），本套件未调用它且预热列表不含它，缓存零 `cache save warning` 收敛。

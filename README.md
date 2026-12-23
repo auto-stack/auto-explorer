@@ -6,7 +6,7 @@
 
 ## 浏览器优化计划
 
-[本版路线与验收分工](docs/ROADMAP.md)覆盖性能、布局、[双文件面板](docs/plans/archive/013-dual-pane.md)、大目录、预览、搜索与文件任务。PLAN-011 至 016 为本版计划，PLAN-017 仅评估后续版本方向。当前处于立项阶段。
+[本版路线与验收分工](docs/ROADMAP.md)覆盖性能、布局、[双文件面板](docs/plans/archive/013-dual-pane.md)、大目录、[导航现场恢复与快速预览](docs/plans/archive/015-navigation-preview.md)（[交付报告](docs/reports/plan-015.md)）、搜索与文件任务。PLAN-011 至 016 为本版计划，PLAN-017 仅评估后续版本方向。当前处于立项阶段。
 
 ## 运行
 

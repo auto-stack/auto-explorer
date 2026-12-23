@@ -256,9 +256,11 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `preview_*` 共享状态与来源徽标）。快捷键经 `bind { "F3" -> .QuickViewToggle }` 绑定
   （裸空格在 `component_shortcut_key` 归一为 `" "` 且与按钮/勾选激活及多选语义冲突，故不绑空格）；
   保留工具栏「快看」与预览头「快速查看」按钮入口。输入聚焦、地址编辑、右键菜单、更多菜单或
-  模态打开时 F3/打开入口直接拒绝。浮层打开期间 `focus_owner = "quick-view"`；关闭（按钮、F3
-  再次切换或关闭预览 `PreviewToggle`）只关浮层并令 `focus_owner = "main-list"`、
+  模态打开时 F3/打开入口直接拒绝。浮层打开期间 `focus_owner = "quick-view"`；关闭按钮或 F3
+  再次切换（`QuickViewClose`/`QuickViewToggle`）只关浮层并令 `focus_owner = "main-list"`、
   `focus_return_count` 递增、必要时恢复有效行焦点，**不清除批量选择**（`sel_count` 不变）。
+  按 `Alt+P`/`PreviewToggle` 则同时切换 `preview_on=false` 收起预览与浮层、`focus_owner="btn-preview"`、
+  `focus_return_count` 不增，同样保留 `selected_id` 与 `sel_count`（`focus_owner` 仅驱动按钮高亮样式环）。
   `Esc` 保持既有 `ClearSelFilter` 多选/筛选/弹层语义不被抢占（基线 `ClearSelFilter` 懒批次约
   4.2MB 超出本工具 8MiB 瞬时 CAS 双缓冲存盘预算、每会话必然重编译，故本计划不将其拉入
   测试/预热调用集，也不在 `ClearSelFilter` 内追加分支）。
@@ -291,8 +293,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
     panel_id)`（`src/back/api.at` `POST /api/fs/dir-size-page`）一次单层读取（`pv_dir_reads` 精确
     计一次；`pv_step_busy` 守卫保证同时至多一个在途大小 `.wait`，绝不并发堆叠 `.wait`）。后端
     不递归、每目录最多处理 1500 项（超出置 `trunc=true` 计入部分失败/不完整标记），仅累加当前层
-    普通文件 `bytes`/`files` 并返回非链接子目录列表 `dirs_json`；**不跟随目录符号链接或 Windows
-    联接点**（以 `fs.canonical(child)` 与词法子路径归一比较判定，异常/不等则跳过并计 `link_dirs`）。
+    普通文件 `bytes`/`files`，返回以 `\u001e` 分隔的非链接子目录路径串 `dirs_join`；**不跟随目录符号链接或 Windows
+    联接点**：非 VM 后端以 `fs.canonical(child)` 非空且与词法子路径归一不等判定为链接并计 `link_dirs` 跳过，
+    `canonical` 失败（如 ACL 拒绝）的子目录仍入队读取、读取失败计入 `pv_dir_errors` 触发部分失败而不静默跳过。
   - VM 轨每步同步处理最多 8 个目录（同样经 canonical 比较跳过链接并记录 `pv_link_skipped`、
     失败目录计 `pv_dir_errors`）。
   - 步进回包统一经 `PreviewSizeApply`（面板、扫描序号、根路径与标量统计字段/分隔串子目录直传）提交：核对 `preview_on`、
@@ -349,8 +352,9 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   - `POST /api/fs/first-batch`（首包主用）：`fs_first_batch(path, req_seq, meta_limit) -> FirstBatch`。`FirstBatch` 字段按声明序：`ok`、`path`（后端 `fs.canonical` 规范化目录身份）、`req_seq`、`total`（全名表总数）、`meta_count`（本次实际返回的首页属性项数）、`error_kind`、`names_json`（`fs.read_dir` 原生全局字典序全名表 JSON 数组原样串，含 dot 名）、`sizes_json`/`mtimes_json`/`isdirs_json`（首页三列 JSON，长度 `meta_count`）。后端一次 `fs.read_dir` + 一次三列属性循环（`meta_limit` 后端钳 `1..700`），单次路由同包返回全名表与首窗属性，后端无模块级 `var`、无句柄表。
   - `POST /api/fs/names-all`：`fs_names_all(path, req_seq) -> DirNamesAll`（`ok/path/req_seq/total/error_kind/names_json`），后端零 `.at` 逐条循环返回全名表，保留供只读全名或调试方使用。
   - `POST /api/fs/meta-page`：`fs_meta_page(path, cursor, limit, req_seq, batch) -> MetaPage`（`ok/path/req_seq/batch/cursor/next_cursor/total/done/error_kind` 与 `sizes_json/mtimes_json/isdirs_json`），顺序区间补齐页，`limit` 钳 `1..700`（实测独立 3 列路由 `limit=700` 稳定过后端 1M 步预算、`limit=1000` 超 1M 步）。
-  - `src/back/api.ts` 同步提供 `FirstBatch`、`DirNamesAll`、`MetaPage` 接口与 `fs_first_batch`、`fs_names_all`、`fs_meta_page` 函数（POST JSON 字段/参数名与 `api.at` 一致）；原 `fs_list`/`DirListing` 等导出不变。
-  - **宿主选型与预算依据**：checked `av_backend` 单路由预算 1M `InstrSteps` / 2s wall / 8MiB 槽字节；带 10k 全名表 `names_json` 大字符串的 `FirstBatch` 返回在 `meta_limit=520/600/700` 实测超后端步数预算（HTTP 500，前端 `.wait` 会抛出），`meta_limit=480` 稳定通过。宿主每次 handler 提交都会执行一次 `session.package_view` 建帧并在 UI 线程发布（单帧外部墙钟在重负载机器上约 1–2.5s）；`resume_parked_event` 在多实例并发 park 且段间夹大列表操作时恢复慢。因此非 VM 车道采取：(a) 首包合并为 `NavTo` **根 handler 内联单次 `.wait`**（前端 `meta_limit=480`）；(b) 非 VM `Tick` **纯同步零 `.wait`**；(c) 初始有界窗口 `render_cap=12`、`render_step=12`；(d) 平行占位三列数组在 `NavTo` 内按 `total_n` 循环 `push` 精确预填（长度为 `total_n`，不再解析 120KB 常量 JSON 字面量，避免大字符串 `json.parse` 指令开销）；(e) 派生缓存命中零过滤/排序循环；(f) 非 VM 自动定时 `Tick` 用 `running` 门控按需启用、末片完成自动停表，避免常驻后台帧风暴（见下）。
+  - `POST /api/fs/dir-size-page`：`fs_dir_size_page(path, req_seq, scan_seq, panel_id) -> DirSizePage`（`ok/req_seq/scan_seq/panel_id/files/bytes/err_kind/dirs_join/link_dirs/file_errs/trunc`）。PLAN-015 按需目录大小单层步进端点：只枚举一个目录当前层（最多处理 1500 项，超出置 `trunc=true`），不递归、不跟随目录符号链接/联接点（仅 canonical 非空且与词法路径不等才判链接跳过，canonical 失败的目录按读取失败返回 `ok=false`），`dirs_join` 为 `\u001e` 分隔的非链接子目录路径串。详见 §1.8 SD-02。
+  - `src/back/api.ts` 同步提供 `FirstBatch`、`DirNamesAll`、`MetaPage`、`DirSizePage` 接口与 `fs_first_batch`、`fs_names_all`、`fs_meta_page`、`fs_dir_size_page` 函数（POST JSON 字段/参数名与 `api.at` 一致）；原 `fs_list`/`DirListing` 等导出不变。
+  - **宿主选型与预算依据**：checked `av_backend` 单路由预算 1M `InstrSteps` / 2s wall / 8MiB 槽字节；带 10k 全名表 `names_json` 大字符串的 `FirstBatch` 返回在 `meta_limit=520/600/700` 实测超后端步数预算（HTTP 500，前端 `.wait` 会抛出），`meta_limit=480` 稳定通过。宿主每次 handler 提交都会执行一次 `session.package_view` 建帧并在 UI 线程发布（单帧外部墙钟在重负载机器上约 1–2.5s）；`resume_parked_event` 在多实例并发 park 且段间夹大列表操作时恢复慢。因此非 VM 车道采取：(a) 首包合并为 `NavTo` **根 handler 内联单次 `.wait`**（前端 `meta_limit=480`）；(b) 非 VM `Tick` **纯同步零 `.wait`**；(c) 初始有界窗口 `render_cap=12`、`render_step=12`；(d) 平行占位三列数组在 `NavTo` 内按 `total_n` 用局部列表收集 `-1` 后一次赋值预填（长度为 `total_n`；PLAN-015 起由模型字段逐次 `.push` 改为局部列表一次赋值，避免逐次模型字段方法调用开销且不解析 120KB 常量 JSON 字面量）；(e) 派生缓存命中零过滤/排序循环；(f) 非 VM 自动定时 `Tick` 用 `running` 门控按需启用、末片完成自动停表，避免常驻后台帧风暴（见下）。
 - **前端推进、暂停与按面板隔离（非 VM ACE 轨）**：
   - **非 VM 自动定时器 `running` 按需门控（非恒定关闭）**：包模型含 `var running bool`（初值 `false`），宿主 legacy `.Tick` + `var interval int = 250` 定时器把 `timer_enabled` 绑定到 `self.running`，定时周期 250ms（外层桌面 `BridgeTick` 轮询周期由 `AUTO_UI_TICK_INTERVAL_MS` 环境变量给定，默认测试会话设 `600000` 使手动 `Tick` 测试序列完全确定）。非 VM `NavTo` 首批提交成功时写 `.running = .load_active` 自动启用根定时器后台推进 `Tick`；`Tick` 在加载中维持 `.running = (.load_active && !.load_paused)`，末片使 `load_active=false` 后自动停表；`SetLoadPaused(paused)` 写 `.running = (.load_active && !.load_paused)` 实现暂停停表、恢复续表。`EnrichChunk` 在 `.wait` 挂起期间临时置 `.running=false` 防挂起期定时重入，并在过期丢弃返回与正常结束时都恢复 `.running = (.load_active && !.load_paused)`。测量消息 `BenchDerive` 在测量循环前置 `.running=false` 防定时帧干扰。
   - 非 VM `NavTo` **根 handler 内联单次 `.wait`**（非 VM `NavTo` 恰好 1 个 `.wait`）：
