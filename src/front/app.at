@@ -1254,7 +1254,13 @@ widget App {
                 }
 
                 if !.dual_on {
-                col (onkeydown.up: .NavUp, onkeydown.down: .NavDown, onkeydown.home: .NavHome, onkeydown.end: .NavEnd, onkeydown.pageup: .NavPgUp, onkeydown.pagedown: .NavPgDn, onkeydown.shift.up: .NavSelUp, onkeydown.shift.down: .NavSelDown, onfocus: .FocusPaneLeft) {
+                col (onkeydown.up: .NavUp, onkeydown.down: .NavDown, onkeydown.home: .NavHome, onkeydown.end: .NavEnd, onkeydown.pageup: .NavPgUp, onkeydown.pagedown: .NavPgDn, onkeydown.shift.up: .NavSelUp, onkeydown.shift.down: .NavSelDown, onfocus: .FocusPaneLeft,
+                      // PLAN-018：Enter 打开选中项。全局 action 快捷键只在 AV 轨生效，
+                      // 打包的 A2R 轨需要容器自己的按键事件（OpenSelected 自带弹层守卫）。
+                      // 发射器只认方向、Home/End/Page、Enter、Escape、Delete、Backspace 等键名，
+                      // Ctrl+C/X/V 等字母键无法在此声明（EXPLORER-018-A2R-SHORTCUT），仍只有 AV 轨的全局快捷键。
+                      onkeydown.enter: .OpenSelected, onkeydown.delete: .DeleteSel,
+                      onkeydown.backspace: .GoUp, onkeydown.alt.left: .GoBack, onkeydown.alt.right: .GoForward) {
                     style: .l_frame_style
 
                     row {
@@ -1755,7 +1761,9 @@ widget App {
                         mouse-area (coords: "1000x600", onmousemove: .SplitMove, onmouseleave: .SplitLeave, style: "flex-1 min-w-0 flex") {
                             row {
                                 style: "flex-1 min-w-0 flex min-h-0"
-                col (onkeydown.up: .NavUp, onkeydown.down: .NavDown, onkeydown.home: .NavHome, onkeydown.end: .NavEnd, onkeydown.pageup: .NavPgUp, onkeydown.pagedown: .NavPgDn, onkeydown.shift.up: .NavSelUp, onkeydown.shift.down: .NavSelDown, onfocus: .FocusPaneLeft) {
+                col (onkeydown.up: .NavUp, onkeydown.down: .NavDown, onkeydown.home: .NavHome, onkeydown.end: .NavEnd, onkeydown.pageup: .NavPgUp, onkeydown.pagedown: .NavPgDn, onkeydown.shift.up: .NavSelUp, onkeydown.shift.down: .NavSelDown, onfocus: .FocusPaneLeft,
+                      onkeydown.enter: .OpenSelected, onkeydown.delete: .DeleteSel,
+                      onkeydown.backspace: .GoUp, onkeydown.alt.left: .GoBack, onkeydown.alt.right: .GoForward) {
                     style: .l_frame_style
 
                     row {
@@ -2253,7 +2261,9 @@ widget App {
                                 mouse-area (title: "点击抓取/放下分隔条（再点或 Esc 结束）", onclick: .SplitToggle, style: "w-2 shrink-0 h-full bg-border hover:bg-primary") {
                                     col { style: "w-full h-full" }
                                 }
-                col (onkeydown.up: .NavUp, onkeydown.down: .NavDown, onkeydown.home: .NavHome, onkeydown.end: .NavEnd, onkeydown.pageup: .NavPgUp, onkeydown.pagedown: .NavPgDn, onkeydown.shift.up: .NavSelUp, onkeydown.shift.down: .NavSelDown, onfocus: .FocusPaneRight) {
+                col (onkeydown.up: .NavUp, onkeydown.down: .NavDown, onkeydown.home: .NavHome, onkeydown.end: .NavEnd, onkeydown.pageup: .NavPgUp, onkeydown.pagedown: .NavPgDn, onkeydown.shift.up: .NavSelUp, onkeydown.shift.down: .NavSelDown, onfocus: .FocusPaneRight,
+                      onkeydown.enter: .OpenSelected, onkeydown.delete: .DeleteSel,
+                      onkeydown.backspace: .GoUp, onkeydown.alt.left: .GoBack, onkeydown.alt.right: .GoForward) {
                     style: .r_frame_style
 
                     row {
@@ -8214,9 +8224,12 @@ if !target_path.contains("demo://") {
                 var p_tot int = -1
                 if raw_t != "" && raw_t.starts_with("{") {
                     let chunk = json.parse(raw_t)
-                    if chunk.total >= 0 {
-                        p_txt = "" + chunk.text
-                        p_tot = chunk.total
+                    // PLAN-018：rust-ui 发射器按成员用途推型，先读入带类型局部量避免误推串。
+                    let total int = chunk.total
+                    let body str = chunk.text
+                    if total >= 0 {
+                        p_txt = body
+                        p_tot = total
                     }
                 }
                 .PvCommitText(p_pid, p_seq, p_dseq, pth, p_txt, p_tot)
@@ -11001,22 +11014,52 @@ if !target_path.contains("demo://") {
                 if r.is_dir {
                     .NavTo(r.path)
                 } else {
+                    if Env.track() == "ace" {
+                        // PLAN-018：ACE/AV 轨的应用代码与后端宿主操作表都没有进程启动能力
+                        // （EXPLORER-018-AV-OPEN），打开保持未接线，只如实提示。
+                        .toast_kind = "info"
+                        .toast_msg = "此运行环境尚不支持打开文件"
+                        return
+                    }
                     if Env.track() != "vm" {
                         .toast_kind = "info"
                         .toast_msg = "文件打开仅在 VM 轨可用 — 请使用 auto run -r vm"
+                        return
                     }
                     if Env.track() == "vm" {
-                        // PLAN-016 T-09：文件 → 桌面 open_with 关联打开
-                        let app str = app_for_ext(r.file_ext)
-                        if app != "" && .in_desktop {
-                            .__desktop_cmd = "open_with	" + app + "	" + r.path
-                            .toast_kind = "success"
-                            .toast_msg = "正在打开: " + r.name
+                        if .in_desktop {
+                            // PLAN-016 T-09：文件 → 桌面 open_with 关联打开
+                            let app str = app_for_ext(r.file_ext)
+                            if app != "" {
+                                .__desktop_cmd = "open_with	" + app + "	" + r.path
+                                .toast_kind = "success"
+                                .toast_msg = "正在打开: " + r.name
+                                return
+                            }
+                        }
+                        // 独立窗口或桌面内无关联：交给系统默认程序。目标先于启动核对；
+                        // 启动成功只说明请求已交给系统，无关联或接收方退出码在本轨
+                        // 不可见，故不报“已打开”。
+                        let target str = r.path
+                        let exists bool = file.exists(target)
+                        if !exists {
+                            .toast_kind = "error"
+                            .toast_msg = "无法打开，目标已不存在: " + r.name
+                            return
+                        }
+                        // Windows 沿用 cmd start，其余平台经 xdg-open；路径只作为单个
+                        // 参数传递，不拼 shell 命令。
+                        let os str = Env.get("OS")
+                        var argv List = ["xdg-open", target]
+                        if os == "Windows_NT" {
+                            argv = ["cmd", "/c", "start", "", target]
+                        }
+                        if process.spawn(argv) != 0 {
+                            .toast_kind = "error"
+                            .toast_msg = "打开失败，找不到系统打开程序: " + r.name
                         } else {
-                            // R5：无关联 → 系统默认程序（cmd start 关联 verb）
-                            process.spawn(["cmd", "/c", "start", "", r.path])
                             .toast_kind = "info"
-                            .toast_msg = "已调用系统默认程序打开: " + r.name
+                            .toast_msg = "已请求系统默认程序打开: " + r.name
                         }
                     }
                 }

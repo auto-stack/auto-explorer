@@ -15,6 +15,7 @@ else. Each step is judged by what is on disk and by the application's state.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import hashlib
 import json
 import os
@@ -25,6 +26,7 @@ import signal
 import socket
 import subprocess
 import sys
+import traceback
 import time
 import urllib.request
 from typing import Any, Callable
@@ -38,6 +40,11 @@ PACKAGE_TARGET = "spark-arm64-dev"
 BIN = "autonix-explorer"
 PRIVATE_SCREEN = "2800x1800x24"
 RQ_WINDOW = "2560x1600"
+
+
+def project_root() -> pathlib.Path:
+    """The Explorer project under test: the checkout that owns this file, or EXPLORER_PROJECT."""
+    return pathlib.Path(os.environ.get("EXPLORER_PROJECT") or pathlib.Path(__file__).resolve().parent.parent)
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -54,6 +61,8 @@ def paths(root: pathlib.Path) -> dict[str, pathlib.Path]:
         "maker": pathlib.Path(os.environ.get("A2R_MAKER_BIN") or root / "host" / "debug" / "emit-aunix-a2r-app"),
         # auto-get's hosted downloads-service, built from the pinned auto-get revision.
         "service": pathlib.Path(os.environ.get("A2R_SERVICE_BIN") or root / "host" / "downloads-service"),
+        # PLAN-018: the `auto` CLI that runs the AV RQ window.
+        "auto": pathlib.Path(os.environ.get("AUTO_BIN") or root / "host" / "debug" / "auto"),
     }
 
 
@@ -355,11 +364,20 @@ class Session:
             env.pop(drop, None)
         env["HOME"] = str(home)
         env.update(extra_env or {})
+        self.env = env
         self.endpoint = f"x9-{rdir.name[:8]}-{mode}" if mode == "rq" else None
         self.host: subprocess.Popen[Any] | None = None
         self.facts: dict[str, Any] = {"mode": mode, "launcher": launcher, "endpoint": self.endpoint}
         self.window: x11.X11Window | None = None
+        self.steps: list[dict[str, Any]] = []
+        self.path = home  # the current directory as a blind (RQ) case believes it to be
+        self.shifted = False  # a blind case's belief that a toast row is showing
         self.paste_clicks: list[int] = []
+        self.menu_clicks: list[int] = []
+        self.nav_clicks: list[int] = []
+        self.crumbs: dict[str, bytes] = {}  # "<path>|<toast row 0/1>" → breadcrumb as drawn
+        self.up_clicks: list[int] = []
+        self.enter_how: list[str] = []
         self.t0 = time.monotonic_ns()
         if self.endpoint:
             env.update(AUTO_RQHOST_WELLKNOWN=self.endpoint, AUTO_VM_WINDOW=RQ_WINDOW)
@@ -370,7 +388,27 @@ class Session:
                 assert self.host.poll() is None, "rqhost exited before serving"
                 time.sleep(0.1)
             self.facts["host_serving"] = "[rqhost] serving on" in (rdir / "rqhost.log").read_text(errors="replace")
-        if launcher == "direct":
+        cwd = str(root)
+        if launcher in ("av", "av-rq"):
+            # PLAN-018: the AV (checked ACE) track of the same source. Independent: the tool itself. RQ: the `auto`
+            # CLI with its RQ window, so the adoption is the product's own. AutoLang/auto-web come from the pinned exports.
+            tool = paths(root)["tool"]
+            project = project_root()
+            lang = pathlib.Path(os.environ.get("A2R_LANG_ROOT") or root / "src" / "auto-lang")
+            env.update(AUTO_UI_ENGINE="ace", AUTO_EXPLORER_ROOT=str(home), AUTO_LANG_ROOT=str(lang), AUTO_WEB_ROOT=str(os.environ.get("A2R_WEB_ROOT") or root / "src" / "auto-web"),
+                       AUTO_UI_ROOT=str(pathlib.Path(prep["ui"]) if prep.get("ui") else tool.parent))
+            env.pop("AUTO_UI_SCRIPT", None)
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                self.mcp_port = probe.getsockname()[1]
+            env["AUTOUI_MCP_PORT"] = str(self.mcp_port)
+            cwd = str(project)
+            if launcher == "av":
+                argv = [str(tool), "--internal-vm-exec-ace", str(project / "src" / "front" / "app.at")]
+            else:
+                env["AUTO_BIN"] = str(paths(root)["auto"])
+                argv = [str(paths(root)["auto"]), "run", "-r", "av", "--av-window", "rq"]
+        elif launcher == "direct":
             # The launcher disables the diagnostic server. Reading state needs it, so file-operation cases run the
             # released ELF itself (same bytes, read-only package) and keep every action on real input.
             with socket.socket() as probe:
@@ -381,7 +419,7 @@ class Session:
         else:
             argv = [str(paths(root)["maker"]), "launch-dev", "--package-target", PACKAGE_TARGET, "--pkg", prep["pkg"],
                     "--release", prep["release"], "--render-mode", mode]
-        self.proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, cwd=str(root),
+        self.proc = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, cwd=cwd,
                                      stdout=(rdir / "client.log").open("w", encoding="utf-8"), stderr=subprocess.STDOUT, start_new_session=True)
         self.launcher_pid = self.proc.pid
 
@@ -397,6 +435,7 @@ class Session:
                 self.facts["first_window_ms"] = round((time.monotonic_ns() - self.t0) / 1e6)
                 self.facts["windows"] = [hex(win)]
                 self.window = x11.X11Window(win)
+                self.steps = self.window.steps
                 # A private display has no window manager to focus the new window. On a real
                 # session the focus belongs to the person at the desk and is never taken.
                 if self.private:
@@ -407,6 +446,122 @@ class Session:
                 break
             time.sleep(0.05)
         raise AssertionError(f"no window for the launched app; client log: {(self.rdir / 'client.log').read_text(errors='replace')[-600:]}")
+
+    # ---- blind mode (RQ window) -----------------------------------------------
+    # The diagnostic server of an app in an RQ window answers nothing and the host
+    # draws the app a frame at a time, so a case there reads neither state nor
+    # pixels. It places rows from the layout it knows (a toast row, once shown,
+    # stays and moves everything below the toolbar down by 28 px), keeps its own
+    # idea of the current directory, copies with Ctrl+C / Ctrl+V on a checked row,
+    # and judges every step by what is on disk.
+
+    @property
+    def blind(self) -> bool:
+        return self.mode == "rq"
+
+    def _blind_listing(self) -> list[str]:
+        names = sorted((p.name for p in self.path.iterdir() if not p.name.startswith(".")), key=lambda n: (0 if (self.path / n).is_dir() else 1, n))
+        return names
+
+    def _blind_index(self, name: str) -> int:
+        names = self._blind_listing()
+        assert name in names, f"{name!r} is not in the seeded listing of {self.path.name!r}: {names}"
+        return names.index(name)
+
+    def check(self, name: str) -> None:
+        """Tick the row's checkbox: that is what Ctrl+C and Delete act on."""
+        self.click(self.CHECK_X, self.row_y(self.index_of(name)))
+        time.sleep(0.8)
+
+    def toast_bytes(self) -> bytes:
+        """The toast row as drawn: a paste is known to have reached the app only when it changed."""
+        self.still()
+        frame = self.grab()
+        return bytes(v for x in range(10, 900, 3) for y in range(54, 76, 2) for v in frame.pixel(x, y))
+
+    def popover_open(self) -> bool:
+        """A stray grey popover sometimes covers the window's top-left corner (sidebar, up button, toast row).
+
+        Seen in RQ frames after a context-menu step; with it up, clicks there are swallowed and the
+        toast row it covers would read as an answer. Drawn as flat (38, 38, 38).
+        """
+        frame = self.grab()
+        return all(abs(v - 38) <= 4 for v in frame.pixel(100, 100)[:3]) and all(abs(v - 38) <= 4 for v in frame.pixel(400, 300)[:3])
+
+    def dismiss_popover(self) -> bool:
+        if not self.popover_open():
+            return False
+        self.key("Escape")
+        time.sleep(1.0)
+        return True
+
+    def crumb_bytes(self) -> bytes:
+        """The path text of the breadcrumb as drawn (a toast row moves it 28 px down).
+
+        Only the text: the search box beside it changes with focus and the toast row above it
+        with every message, and neither says where the window is.
+        """
+        self.still()
+        frame = self.grab()
+        top = 62 + (self.TOAST_SHIFT if self.shifted else 0)
+        return bytes(v for x in range(340, 640, 2) for y in range(top, top + 18, 2) for v in frame.pixel(x, y))
+
+    def steady_crumb(self, timeout: float = 20.0) -> bytes:
+        """The breadcrumb once the window has drawn it and two grabs in a row agree (blank right after boot)."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            first = self.crumb_bytes()
+            time.sleep(0.5)
+            second = self.crumb_bytes()
+            if first == second and len(set(first)) > 8:
+                return first
+        raise AssertionError("the window never showed a settled breadcrumb")
+
+    def navigated(self, go: Callable[[], None], what: str, path: pathlib.Path | None = None) -> None:
+        """In an RQ window a click is known to have opened a folder only when the breadcrumb shows it.
+
+        Input there registers late now and then: a click repeated because nothing seemed to
+        happen arrives on top of the first one and goes one folder too far. So a folder
+        already visited is recognised by its breadcrumb as drawn, and only that ends the step.
+        """
+        key = f"{path}|{int(self.shifted)}"  # the row a toast adds moves the breadcrumb
+        expected = self.crumbs.get(key) if path is not None else None
+        for clicks in range(1, 5):
+            self.dismiss_popover()
+            before = self.crumb_bytes()
+            go()
+            deadline = time.monotonic() + 4.0
+            while time.monotonic() < deadline:
+                time.sleep(0.5)
+                now = self.crumb_bytes()
+                if now == expected or (expected is None and now != before):
+                    self.nav_clicks.append(clicks)
+                    if path is not None:
+                        self.crumbs[key] = now
+                    self.settled()
+                    return
+        self.shot(f"nav-lost-{re.sub(r'[^0-9A-Za-z]+', '_', what)}")  # kept for review
+        raise AssertionError(f"{what} never showed {path if path is not None else 'another directory'} after {clicks} clicks")
+
+    def shortcut(self, letter: str) -> None:
+        """Ctrl+<letter>: a global action shortcut, honoured by the AV build only."""
+        self.key(letter, "Control_L")
+        self.shifted = True
+        time.sleep(1.2)
+
+    def toolbar(self, what: str) -> None:
+        """The toolbar's copy, cut or paste button.
+
+        Ctrl+C/X/V are global action shortcuts that only the AV build honours
+        (EXPLORER-018-A2R-SHORTCUT); the buttons act on the checked rows in both builds.
+        """
+        if self.launcher == "direct":  # the packaged build draws no icons and its buttons sit closer together
+            at = {"copy": (138, 24), "cut": (172, 24), "paste": (206, 24)}[what]
+        else:
+            at = {"copy": (203, 24), "cut": (234, 24), "paste": (264, 24)}[what]
+        self.click(*at)
+        self.shifted = True
+        time.sleep(1.5)
 
     # ---- observation ----------------------------------------------------------
 
@@ -419,7 +574,7 @@ class Session:
 
     def raw_state(self, *fields: str) -> str:
         """The diagnostic server's text for the listed state fields."""
-        assert self.launcher == "direct", "state is only readable when the released ELF is run directly"
+        assert self.launcher in ("direct", "av", "av-rq"), "state is only readable with the diagnostic server enabled"
         req = urllib.request.Request(f"http://127.0.0.1:{self.mcp_port}/mcp", data=json.dumps(
             {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "autoui_state", "arguments": {"fields": list(fields)}}, "id": 1}).encode(),
             headers={"Content-Type": "application/json"})
@@ -439,13 +594,27 @@ class Session:
         return {m.group(1): m.group(2) for m in re.finditer(r"(\w+): (.+?) \((?:int|str|bool|val|float|unknown)\)", text)}
 
     def text(self, field: str) -> str:
-        return self.state(field)[field].strip('"')
+        raw = self.state(field)[field]
+        if raw.startswith('"'):
+            # A string value is printed as JSON: inner quotes are escaped.
+            try:
+                return str(json.loads(raw)
+                           )
+            except ValueError:
+                pass
+        return raw.strip('"')
 
     def wait_state(self, field: str, wanted: str, timeout: float = 8.0) -> dict[str, str]:
+        """Wait until `field` reads `wanted`; a wanted value in quotes is a string compared decoded."""
+        if self.blind:
+            time.sleep(1.0)
+            return {}
         deadline = time.monotonic() + timeout
         while True:
             now = self.state(field)
-            if now.get(field) == wanted:
+            raw = now.get(field)
+            actual = self.text(field) if raw and raw.startswith('"') else raw
+            if actual == wanted.strip('"'):
                 return now
             if time.monotonic() > deadline:
                 raise AssertionError(f"{field} is {now.get(field)!r}, expected {wanted!r}")
@@ -453,14 +622,20 @@ class Session:
 
     def wait_boot(self, timeout: float = 20.0) -> None:
         """Wait until the home directory has been listed and drawn."""
+        if self.blind:
+            time.sleep(3.0)  # the host is still drawing the first frames; input sent sooner is lost
+            return
         deadline = time.monotonic() + timeout
-        if self.launcher == "direct":
+        if self.launcher in ("direct", "av", "av-rq"):
             while time.monotonic() < deadline:
                 now = self.state("booted", "current_path")
                 if now.get("booted") == "true" and now.get("current_path", "").strip('"') == os.environ.get("EXPLORER_CASE_HOME", ""):
                     return
                 time.sleep(0.05)
-            raise AssertionError(f"the app did not finish booting into the home directory: {now}")
+            # The listing is drawn some frames after the state says booted; wait for its header.
+            self.first_row_y(timeout=15)  # the listing is drawn some frames after the state says booted
+            if self.launcher in ("av", "av-rq"):
+                time.sleep(1.5)  # the AV window still drops input sent inside the frames right after the first listing
         # Without the diagnostic server the drawn breadcrumb row is compared until it stops changing.
         previous, stable_since = None, time.monotonic()
         while time.monotonic() < deadline:
@@ -478,7 +653,14 @@ class Session:
     # ---- real input -----------------------------------------------------------
 
     def key(self, name: str, *mods: str) -> None:
-        self.window.key(name, *mods)
+        try:
+            self.window.key(name, *mods)
+        except x11.InputLost:
+            # A popup of the host took the keyboard focus; on a private display it is given back.
+            if not self.private:
+                raise
+            self.window.take_focus()
+            self.window.key(name, *mods)
         self.still()
 
     def type_text(self, text: str) -> None:
@@ -524,36 +706,77 @@ class Session:
 
     # ---- Explorer layout ------------------------------------------------------
 
-    ROW_X, ROW_PITCH = 150, 44
-    MENU = {"open": 40, "rename": 73, "copy": 105, "cut": 137, "delete": 296}
+    # Rows, the anchored context menu and the centred dialogs sit at the same place in
+    # both tracks (PLAN-012 layout: toolbar 48 px, breadcrumb, search, header, first row at 195).
+    ROW_X, ROW_PITCH = 500, 43
+    FIRST_ROW = 195
+    TOAST_SHIFT = 28
+    HEADER_BG = (9, 14, 26)
+    MENU = {"open": 41, "rename": 73, "copy": 105, "cut": 137, "delete": 297}
 
     def set_layout(self) -> None:
         """Where the controls are, from the window's own size.
 
-        The toolbar is anchored left and right, dialogs are centred, and an RQ
-        host window of another process needs slower input than the app's own.
+        The toolbar is anchored left and right and its buttons keep their size, so
+        each is at a fixed offset from its edge. The AV build draws icons that the
+        packaged A2R build does not (EXPLORER-018-A2R-ICONS), which moves every
+        icon-bearing button: the offsets differ per track. An RQ host window of
+        another process needs slower input than the app's own; so does the AV window.
         """
         g = self.window.geometry()
         width, height, centre = g["w"], g["h"], g["w"] // 2
-        self.UP = (108, 29)
-        self.ADDR_EMPTY, self.ADDR_INPUT = (centre + 60, 29), (centre - 240, 29)
-        self.DOWNLOADS, self.NEW_FOLDER, self.NEW_FILE = (width - 308, 29), (width - 68, 29), (width - 28, 29)
-        self.PASTE_HERE = (width - 190, height - 22)
-        self.MODAL_INPUT, self.MODAL_CANCEL, self.MODAL_OK = (centre - 40, height // 2 + 3), (centre + 57, height // 2 + 59), (centre + 130, height // 2 + 59)
+        if self.launcher in ("av", "av-rq"):
+            self.NEW_FOLDER, self.NEW_FILE = (82, 24), (138, 24)
+            self.UP = (313, 69)  # its row moves down with a toast; see up()
+            self.DOWNLOADS, self.MORE = (width - 116, 24), (width - 45, 24)
+        else:
+            self.NEW_FOLDER, self.NEW_FILE = (58, 24), (103, 24)
+            self.UP = (313, 69)
+            self.DOWNLOADS, self.MORE = (width - 82, 24), (width - 32, 24)
+        self.ADDR_INPUT, self.SEARCH = (centre, 69), (420, 111)
+        # The name field sits lower in the packaged build than in the AV build.
+        field_y = height // 2 - 20 if self.launcher in ("av", "av-rq") else height // 2
+        self.MODAL_INPUT, self.MODAL_CANCEL, self.MODAL_OK = (centre - 40, field_y), (centre + 68, height // 2 + 59), (centre + 137, height // 2 + 59)
         self.CONFIRM_CANCEL, self.CONFIRM_OK = (centre + 42, height // 2 + 32), (centre + 122, height // 2 + 32)
         self.MENU_X = width - 170
         if self.mode == "rq":
-            self.window.HOLD, self.window.REST, self.window.DOUBLE = 0.15, 0.25, 0.12
+            # The wide RQ host window narrows the sidebar; the rows and the breadcrumb buttons move left with it.
+            self.UP = (262, 69)
+            self.CHECK_X = 193
+        else:
+            self.CHECK_X = 242
+        if self.mode == "rq" or self.launcher in ("av", "av-rq"):
+            self.window.HOLD, self.window.REST, self.window.DOUBLE = 0.2, 0.2, 0.15
+        if self.mode == "rq" or self.launcher in ("av", "av-rq"):
             self.window.KEY_HOLD, self.window.KEY_REST, self.window.TYPE_REST = 0.12, 0.4, 0.4
-
-    HEADER = (11, 16, 30)
-
-    def first_row_y(self) -> int:
-        """Where the first list row is: a toast row (28 px) above the header pushes the list down."""
-        return 144 if self.grab().pixel(600, 64) != self.HEADER else 116
 
     def row_y(self, index: int, first: int | None = None) -> int:
         return (self.first_row_y() if first is None else first) + self.ROW_PITCH * index
+
+
+    def first_row_y(self, timeout: float = 8.0) -> int:
+        """Where the first list row is: a toast row above the list pushes it down.
+
+        The list header is a 41 px band with its top edge 61 px above the first row,
+        plain background in its right half. With a toast the band is 28 px lower, so
+        the upper probe point is background. While a listing is being (re)drawn the
+        band is nowhere; the frame is read again until it appears.
+        """
+        if self.blind:
+            return self.FIRST_ROW + (self.TOAST_SHIFT if self.shifted else 0)
+        deadline = time.monotonic() + timeout
+        while True:
+            frame = self.grab()
+
+            def band(y: int) -> bool:
+                return frame.pixel(600, y) not in (self.HEADER_BG, (0, 0, 0))
+
+            drawn, shifted = band(self.FIRST_ROW - 27), not band(self.FIRST_ROW - 59)
+            if drawn:
+                return self.FIRST_ROW + (self.TOAST_SHIFT if shifted else 0)
+            if time.monotonic() > deadline:
+                raise AssertionError("cannot find the list header: the listing is not drawn")
+            time.sleep(0.2)
 
     def walk(self) -> list[str]:
         """Names of the listed rows, read by moving the real keyboard selection from first to last."""
@@ -569,12 +792,18 @@ class Session:
         return names
 
     def index_of(self, name: str) -> int:
+        if self.blind:
+            return self._blind_index(name)
         names = self.walk()
         assert name in names, f"{name!r} is not listed in {names}"
         return names.index(name)
 
     def select(self, name: str) -> int:
         """Select the row named `name` with a real click and confirm what the app reports selected."""
+        if self.blind:
+            index = self.index_of(name)
+            self.click(self.ROW_X, self.row_y(index))
+            return index
         index = self.index_of(name)
         wanted = str(index)
         self.click(self.ROW_X, self.row_y(index))
@@ -584,6 +813,26 @@ class Session:
         return index
 
     def menu(self, name: str, item: str) -> None:
+        if self.blind:
+            # Nothing in this window can be read back, so the item click is confirmed the only way
+            # there is: the app answers a copy or a cut with a toast. A dropped click would otherwise
+            # only show up as a missing file much later, after a paste that answers with some other toast.
+            y = self.row_y(self.index_of(name))
+            for clicks in range(1, 5):
+                self.dismiss_popover()
+                before = self.toast_bytes()
+                self.right_click(self.ROW_X, y)
+                time.sleep(1.5)
+                self.click(self.MENU_X, y + self.MENU[item])
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline:
+                    time.sleep(0.5)
+                    if self.toast_bytes() != before and not self.popover_open():
+                        self.menu_clicks.append(clicks)
+                        self.shifted = True  # copy and cut announce themselves
+                        time.sleep(1.0)
+                        return
+            raise AssertionError(f"the {item} menu item never got an answer from the app")
         first = self.first_row_y()
         index = self.select(name)
         y = self.row_y(index, first)
@@ -592,26 +841,74 @@ class Session:
         self.click(self.MENU_X, y + self.MENU[item])
 
     def enter(self, name: str) -> None:
+        """Open the folder `name`: by double click, or, when that does not navigate, by Enter.
+
+        The AV build (checked ACE track) does not open a folder on a double click
+        that arrives through XTEST (EXPLORER-018-AV-DBLCLICK); Enter on the selected
+        row is the same product entry. The case records which one it took.
+        """
         index = self.index_of(name)
+        if self.blind:
+            # The RQ host hands the app one frame at a time and a double click does not
+            # reach it as one (EXPLORER-018-RQ-DBLCLICK): select the row and press Enter.
+            # The RQ host hands the app one frame at a time and a double click does not
+            # reach it as one (EXPLORER-018-RQ-DBLCLICK): select the row and press Enter.
+            def open_it() -> None:
+                self.click(self.ROW_X, self.row_y(index))
+                time.sleep(1.0)
+                self.key("Return")
+
+            self.navigated(open_it, f"Enter on {name!r}", self.path / name)
+            self.path = self.path / name
+            return
         before = self.text("current_path")
         self.double_click(self.ROW_X, self.row_y(index))
-        deadline = time.monotonic() + 5
-        while self.text("current_path") == before and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert self.text("current_path") != before, f"double-clicking {name!r} did not enter it"
+        if self.wait_path_change(before, 2.5):
+            self.enter_how.append("double-click")
+        else:
+            self.click(self.ROW_X, self.row_y(index))
+            self.wait_state("selected_id", str(index))
+            self.key("Return")
+            assert self.wait_path_change(before, 5.0), f"neither double click nor Enter opened {name!r}"
+            self.enter_how.append("Enter")
         self.settled(ticks=3)
 
-    def up(self) -> None:
-        before = self.text("current_path")
-        self.click(*self.UP)
-        deadline = time.monotonic() + 5
-        while self.text("current_path") == before and time.monotonic() < deadline:
+    def wait_path_change(self, before: str, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.text("current_path") != before:
+                return True
             time.sleep(0.05)
-        assert self.text("current_path") != before, "the up button did not leave the directory"
+        return False
+
+    def up(self) -> None:
+        """Leave the directory with the toolbar's up button.
+
+        A click sent while the frames after an action are still being drawn is
+        dropped, so the button is pressed again until the path changes.
+        """
+        if self.blind:
+            self.navigated(lambda: self.click(self.UP[0], self.UP[1] + (self.TOAST_SHIFT if self.shifted else 0)), "the up button", self.path.parent)
+            self.path = self.path.parent
+            return
+        before = self.text("current_path")
+        for clicks in range(1, 4):
+            # A toast row is inserted above the breadcrumb row and moves the button down.
+            self.click(self.UP[0], self.UP[1] + self.first_row_y() - self.FIRST_ROW)
+            deadline = time.monotonic() + 2.5
+            while self.text("current_path") == before and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if self.text("current_path") != before:
+                self.up_clicks.append(clicks)
+                break
+        assert self.text("current_path") != before, f"the up button did not leave the directory after {clicks} clicks"
         self.settled()
 
     def settled(self, ticks: int = 0) -> None:
         """Navigation lists the directory on a later tick; a click sent before that is dropped."""
+        if self.blind:
+            time.sleep(1.5)
+            return
         start = int(self.text("tick_count"))
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
@@ -622,15 +919,53 @@ class Session:
         # The list is redrawn over the following frames; a click that lands inside one is dropped.
         time.sleep(0.6)
 
+    def paste_button(self) -> tuple[int, int] | None:
+        """The status bar's paste button: the one wide run of the status bar's own
+        highlighted colour right of the clipboard label."""
+        info = self.window.grab()
+        h = info.height
+        y = h - 20
+        bg = info.pixel(300, y)
+        xs = [x for x in range(300, info.width - 200) if info.pixel(x, y) != bg]
+        runs: list[list[int]] = []
+        for x in xs:
+            if runs and x == runs[-1][-1] + 1:
+                runs[-1].append(x)
+            else:
+                runs.append([x])
+        wide = [r for r in runs if len(r) > 50]
+        return (wide[-1][0] + 30, y) if wide else None
+
     def paste_here(self) -> int:
         """Press the status-bar paste button until the app reacts; return the clicks it took.
 
         The first click on this button is dropped now and then while the frames
         after a navigation are still being drawn. The case keeps count of it.
         """
+        if self.blind:
+            # With the context menu's copy the status bar offers "粘贴到此处" right of its
+            # label; the group sits at a fixed offset from the window's centre. A click
+            # there is lost now and then, so the button is pressed until the toast row
+            # shows the app's answer.
+            g = self.window.geometry()
+            before = self.toast_bytes()
+            for clicks in range(1, 6):
+                if self.launcher == "av-rq":
+                    self.shortcut("v")
+                else:
+                    self.click(g["w"] // 2 + 100, g["h"] - 20)
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    time.sleep(0.5)
+                    if self.toast_bytes() != before:
+                        self.paste_clicks.append(clicks)
+                        return clicks
+            raise AssertionError("the paste button never got an answer from the app")
         before = self.text("toast_msg")
         for clicks in range(1, 4):
-            self.click(*self.PASTE_HERE)
+            at = self.paste_button()
+            assert at is not None, "the status bar shows no paste button"
+            self.click(*at)
             deadline = time.monotonic() + 1.5
             while time.monotonic() < deadline:
                 if self.text("toast_msg") != before or self.text("x_active") == "true":
@@ -662,6 +997,7 @@ class Session:
     def close(self) -> dict[str, Any]:
         if self.window is not None:
             self.window.close()
+            self.window = None
         for proc in (self.proc, self.host):
             if proc is not None and proc.poll() is None:
                 try:
@@ -687,49 +1023,185 @@ class Session:
             line.strip() for line in subprocess.run(["ps", "-eo", "args="], capture_output=True, text=True).stdout.splitlines()
             if str(self.rdir) in line and "ps " not in line and "verify_spark_files" not in line)
         self.facts["paste_clicks"] = self.paste_clicks
-        if self.window is not None and self.window.steps:
-            (self.rdir / "input-steps.json").write_text(json.dumps(self.window.steps, ensure_ascii=False), encoding="utf-8")
-        self.facts["input_steps"] = len(self.window.steps) if self.window is not None else 0
+        self.facts["menu_clicks"] = self.menu_clicks
+        self.facts["nav_clicks"] = self.nav_clicks
+        self.facts["up_clicks"] = self.up_clicks
+        self.facts["enter_how"] = self.enter_how
+        if self.steps:
+            (self.rdir / "input-steps.json").write_text(json.dumps(self.steps, ensure_ascii=False), encoding="utf-8")
+        self.facts["input_steps"] = len(self.steps)
         return self.facts
 
 
+# libX11's default error handler ends the whole Python process when a window it asks about is gone
+# (a host that was killed on purpose, a decoy). Keep the error as a fact instead and let the case's own
+# checks decide.
+X_ERRORS: list[str] = []
+
+
+@ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+def _record_x_error(_dpy: int, event: int) -> int:
+    X_ERRORS.append(f"X error {ctypes.c_ubyte.from_address(event + 32).value} on request {ctypes.c_ubyte.from_address(event + 33).value}")
+    return 0
+
+
+ctypes.CDLL("libX11.so.6").XSetErrorHandler(_record_x_error)
+
+TRACKS = {"a2r": "direct", "av": "av"}
+
+
 def run_case(root: pathlib.Path, name: str, mode: str, body: Callable[[Session, pathlib.Path], dict[str, Any]],
-             seed: Callable[[pathlib.Path], dict[str, Any]] | None = None) -> dict[str, Any]:
-    """One window case: a private display, a fresh home, one app, real input, then disk and exit checks."""
-    prep = load_prepared(root)
-    rdir = root / f"{name}-{mode}"
+             seed: Callable[[pathlib.Path], dict[str, Any]] | None = None, track: str = "a2r",
+             setup: Callable[[pathlib.Path], dict[str, str]] | None = None, decoy: bool = False,
+             drop_rq: bool = False) -> dict[str, Any]:
+    """One window case: a private display, a fresh home, one app, real input, then disk and exit checks.
+
+    `track` picks the build under test: `a2r` the packaged ELF, `av` the checked ACE track of the source.
+    """
+    assert track in TRACKS, f"unknown track {track!r}"
+    launcher = "av-rq" if track == "av" and mode == "rq" else TRACKS[track]
+    # The AV track needs no package; its one prepared input is the tool's auto-ui workspace.
+    prep = load_prepared(root) if track == "a2r" else {"ui": str(paths(root)["ui"])}
+    rdir = root / f"{name}-{track}-{mode}"
     if rdir.exists():
         restore_perms(rdir)
         shutil.rmtree(rdir)
     home = rdir / "home"
     home.mkdir(parents=True)
-    facts: dict[str, Any] = {"mode": name, "render_mode": mode}
+    facts: dict[str, Any] = {"mode": name, "track": track, "render_mode": mode, "home": str(home)}
     t0 = time.monotonic_ns()
+    X_ERRORS.clear()
     try:
         # The sample tree exists before the app starts: a listing that changes underneath a booting app is not a test input.
         if seed:
             facts["seed"] = seed(home)
+        extra = dict((setup or SETUPS.get(name))(rdir)) if (setup or name in SETUPS) else {}
+        if track == "av":
+            # The AV track compiles widgets into its cache: share one warm cache; the cold delay is not a test input.
+            extra["XDG_CACHE_HOME"] = str(root.parent / "_shared_cache")
         os.environ[HOME_KEY] = str(home)
         with PrivateDisplay(rdir) as display:
-            session = Session(root, prep, rdir, home, display, mode)
+            session = Session(root, prep, rdir, home, display, mode, launcher=launcher, extra_env=extra or None)
             try:
                 session.wait_window()
                 session.wait_boot()
+                if session.blind:
+                    session.crumbs[f"{home}|0"] = session.steady_crumb()
+                if decoy:
+                    # Negative control: every real input goes to another window of this display, not to the app.
+                    session.window = decoy_window(rdir, display)
+                if drop_rq:
+                    # Negative control: the RQ host disappears once the window is up and before any input.
+                    assert session.host is not None, "the RQ host never started"
+                    os.killpg(session.host.pid, signal.SIGKILL)
+                    session.host.wait(timeout=10)
+                    time.sleep(1.0)
+                    facts["rq_dropped"] = {"host_rc": session.host.returncode, "client_alive": session.proc.poll() is None}
+                facts["tree_before"] = sorted(tree_hashes(home))
                 facts.update(body(session, home))
                 facts["exit"] = session.close()
             finally:
+                reap_decoys()  # also on a failed case: the decoy is this harness's own process, not the app's
                 if "exit" not in facts:
                     facts["exit"] = session.close()
-        facts["tree_after"] = sorted(tree_hashes(home))
+                # taken even when the case body raised: a control's "disk unchanged" claim must rest on both ends
+                facts["tree_after"] = sorted(tree_hashes(home))
+        facts["audit"] = audit_case(name, facts, rdir, home)
     except AssertionError as exc:
-        facts.update(status="fail", reason=str(exc))
+        facts.update(status="fail", reason=str(exc), where=traceback.format_exc()[-900:])
     except Exception as exc:  # a broken harness is a failed case too, never a silent skip
-        import traceback
-
         facts.update(status="fail", reason=repr(exc), traceback=traceback.format_exc()[-1800:])
     facts["elapsed_ms"] = round((time.monotonic_ns() - t0) / 1e6, 1)
+    facts["x_errors"] = list(X_ERRORS)
+    if decoy or drop_rq:
+        # A control passes only when the case failed and nothing reached the disk.
+        what = "input sent to another window" if decoy else "the RQ host was killed before any input"
+        facts["control"] = f"{what}: the case must fail and the disk must not change"
+        case_failed, unchanged = facts.get("status") == "fail", facts.get("tree_after") == facts.get("tree_before")
+        facts["case_status"] = facts["status"]
+        clean = not facts.get("exit", {}).get("leftover_processes")
+        facts["status"] = "pass" if case_failed and unchanged and clean else "fail"
+        return facts
     facts.setdefault("status", "pass")
+    if facts["status"] == "pass" and facts["audit"].get("ok") is not True:
+        facts["status"] = "fail"
+        facts["reason"] = "audit: " + str(facts["audit"].get("error"))
     return facts
+
+
+DECOY_SOURCE = r"""
+import ctypes, time
+x = ctypes.CDLL("libX11.so.6")
+x.XOpenDisplay.restype = ctypes.c_void_p
+x.XCreateSimpleWindow.restype = ctypes.c_ulong
+x.XCreateSimpleWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_ulong]
+x.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x.XFlush.argtypes = [ctypes.c_void_p]
+d = x.XOpenDisplay(None)
+w = x.XCreateSimpleWindow(d, x.XDefaultRootWindow(d), 0, 0, 1280, 800, 0, 0, 0x303040)
+x.XMapWindow(d, w)
+x.XFlush(d)
+while True:
+    time.sleep(3600)
+"""
+decoys: list[subprocess.Popen[Any]] = []
+
+
+def decoy_window(rdir: pathlib.Path, display: str) -> x11.X11Window:
+    """A plain window of another process on the same display, for the wrong-window control."""
+    (rdir / "decoy.py").write_text(DECOY_SOURCE, encoding="utf-8")
+    before = set(x11.top_level_windows())
+    proc = subprocess.Popen([sys.executable, "-I", str(rdir / "decoy.py")], env={**os.environ, "DISPLAY": display},
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    decoys.append(proc)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        for wid in [w for w in x11.top_level_windows() if w not in before]:
+            win = x11.X11Window(wid)
+            if win.viewable():
+                return win
+            win.close()
+        assert proc.poll() is None, "the decoy window process exited"
+        time.sleep(0.1)
+    raise AssertionError("the decoy window never appeared")
+
+
+def reap_decoys() -> None:
+    for proc in decoys:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=10)
+    del decoys[:]
+
+
+def sink_lines(rdir: pathlib.Path) -> list[str]:
+    """What the isolated open handler received: one path per line."""
+    log = rdir / "open-sink.log"
+    return [ln for ln in log.read_text(encoding="utf-8", errors="replace").split("\0") if ln] if log.is_file() else []
+
+
+def audit_case(name: str, facts: dict[str, Any], rdir: pathlib.Path, home: pathlib.Path) -> dict[str, Any]:
+    """Recompute what a passing case claims from the disk and the handler's own record.
+
+    A toast, a backend answer or an idle frame proves nothing here: every claimed
+    open must be in the handler's log, every claimed file must have the claimed bytes.
+    """
+    try:
+        received = sink_lines(rdir)
+        claimed = sorted({claim["path"] for claim in facts.get("opens", [])})
+        # both directions: a claimed open the handler never got, or an open the handler got that the case does not report
+        assert claimed == sorted(set(received)), f"claimed opens {claimed} differ from the handler's record {received}"
+        for claim in facts.get("opens", []):
+            if claim["path"] not in [str(home / gone) for gone in facts.get("absent", [])]:
+                assert claim["bytes"] == sha256_file(pathlib.Path(claim["path"])), "the opened file changed"
+        for claim in facts.get("files", []):
+            path = home / claim["path"]
+            assert path.is_file() and sha256_file(path) == claim["sha256"], f"{claim['path']} is missing or differs"
+        for gone in facts.get("absent", []):
+            assert not (home / gone).exists(), f"{gone} exists"
+        return {"ok": True, "opens": len(facts.get("opens", [])), "files": len(facts.get("files", []))}
+    except AssertionError as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def tree_hashes(root: pathlib.Path) -> dict[str, str]:
@@ -795,7 +1267,8 @@ def _seed_new(home: pathlib.Path) -> dict[str, Any]:
 def case_new_folder(s: Session, home: pathlib.Path) -> dict[str, Any]:
     """V-02: a folder with a Chinese and spaced name is created from the toolbar dialog."""
     s.click(*s.NEW_FOLDER)
-    assert s.text("new_modal_open") == "true" and s.text("new_modal_type") == "folder"
+    s.wait_state("new_modal_open", "true")
+    assert s.text("new_modal_type") == "folder", s.text("new_modal_type")
     s.replace_modal_text("new_modal_name", "新建 目录")
     assert s.text("new_modal_name") == "新建 目录", s.text("new_modal_name")
     s.commit_modal("new_modal_open")
@@ -807,7 +1280,8 @@ def case_new_folder(s: Session, home: pathlib.Path) -> dict[str, Any]:
 def case_new_file(s: Session, home: pathlib.Path) -> dict[str, Any]:
     """V-02: an empty file with a Chinese name and extension is created from the toolbar dialog."""
     s.click(*s.NEW_FILE)
-    assert s.text("new_modal_type") == "file"
+    s.wait_state("new_modal_open", "true")
+    assert s.text("new_modal_type") == "file", s.text("new_modal_type")
     s.replace_modal_text("new_modal_name", "中文 文档.txt")
     assert s.text("new_modal_name") == "中文 文档.txt", s.text("new_modal_name")
     s.commit_modal("new_modal_open")
@@ -833,6 +1307,291 @@ def case_rename(s: Session, home: pathlib.Path) -> dict[str, Any]:
     assert (home / "文档" / "改名 文档.txt").read_bytes() == b"DEMO\n" and not (home / "文档" / "demo.txt").exists()
     assert s.text("toast_msg") == "已重命名为: 改名 文档.txt", s.text("toast_msg")
     return {"renamed_to": "改名 文档.txt"}
+
+
+# ---- RQ window (state-less): the same file business, judged by the disk and the toast row ----
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _seed_rq_files(home: pathlib.Path) -> dict[str, Any]:
+    src, dst, ro = home / "源", home / "目标", home / "ro"
+    for d in (src, dst, ro):
+        d.mkdir()
+    (src / "a.txt").write_bytes(b"KEEP-A\n")
+    (src / "same.txt").write_bytes(b"INCOMING\n")
+    (src / "move.txt").write_bytes(b"MOVE-ME\n")
+    (dst / "same.txt").write_bytes(b"EXISTING\n")
+    (ro / "existing.txt").write_bytes(b"OLD\n")
+    return {}
+
+
+def _seed_rq_open(home: pathlib.Path) -> dict[str, Any]:
+    return _seed_open018(home)
+
+
+def _wait_file(path: pathlib.Path, timeout: float = 10.0) -> bytes:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.is_file():
+            time.sleep(0.3)
+            return path.read_bytes()
+        time.sleep(0.1)
+    raise AssertionError(f"{path.name!r} did not appear")
+
+
+def case_rq_open_unwired(s: Session, home: pathlib.Path) -> dict[str, Any]:
+    """The AV track in an RQ window: Enter on a file asks no handler and leaves the file as it is.
+
+    The AV build has no way to start a program, so it only answers with a notice; the proof is the
+    handler's silence and the unchanged bytes. Nothing of the window can be read back there, so the
+    notice itself is known only as a change of the toast row.
+    """
+    work = home / "中文 目录"
+    a = work / OPEN_A
+    assert s.blind, "this case is written for the RQ window"
+    s.enter("中文 目录")
+    before = s.toast_bytes()
+    s.click(s.ROW_X, s.row_y(s.index_of(OPEN_A)))
+    time.sleep(1.0)
+    s.key("Return")
+    deadline = time.monotonic() + 8.0
+    while s.toast_bytes() == before and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert s.toast_bytes() != before, "the app gave no answer to Enter on the file"
+    time.sleep(2.0)
+    s.shot("unwired")
+    assert sink_lines(s.rdir) == [], sink_lines(s.rdir)
+    assert a.read_bytes() == BYTES_A, "the file changed"
+    return {"handler_records": [], "state_read": False, "toast_verified": False,
+            "files": [{"path": f"中文 目录/{OPEN_A}", "sha256": sha256_file(a)}]}
+
+
+def _home(s: Session) -> None:
+    """Back to the home directory through the sidebar's own entry."""
+    # The sidebar's home entry moves down with a toast row like everything below the toolbar.
+    home = pathlib.Path(os.environ[HOME_KEY])
+    s.navigated(lambda: s.click(58, 98 + (s.TOAST_SHIFT if s.shifted else 0)), "the sidebar's home entry", home)
+    s.path = home
+
+
+def _repeat(s: Session, step: Any, times: int) -> int:
+    """Run a step whose only sign of life is the toast row; repeat it while the app stays silent."""
+    for attempt in range(1, times + 1):
+        try:
+            step()
+            return attempt
+        except AssertionError:
+            if attempt == times:
+                raise
+            time.sleep(1.0)
+    raise AssertionError("unreachable")
+
+
+def _copy_to(s: Session, folder: str, name: str, cut: bool = False, expect: pathlib.Path | None = None, attempts: int = 1) -> int:
+    """From the home directory: copy or cut `name` of 源 and paste it into `folder`.
+
+    With `expect` the whole step is repeated until that file is on disk: an RQ
+    window loses input now and then, and nothing in it can be read back.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            _home(s)
+            s.enter("源")
+            if s.launcher == "av-rq":
+                # The AV build's context menu does not open for real input (EXPLORER-018-AV-CTXMENU);
+                # its global shortcuts work: check the row and use Ctrl+C / Ctrl+X.
+                s.check(name)
+                s.shortcut("x" if cut else "c")
+            else:
+                s.menu(name, "cut" if cut else "copy")
+            if s.blind:
+                _home(s)  # the sidebar's home entry: a repeated click stays there, where a repeated "up" overshoots
+            else:
+                s.up()
+            s.enter(folder)
+            s.paste_here()
+        except AssertionError:
+            s.shot(f"lost-{folder}-{attempt}")  # kept for review: where in the window the input stopped
+            continue  # lost input somewhere on the way: start over from the home directory
+        if expect is None or expect.is_file():
+            return attempt
+        s.shot(f"missing-{folder}-{attempt}")
+    raise AssertionError(f"{expect.name if expect else name!r} did not appear after {attempts} attempts")
+
+
+def case_rq_files(s: Session, home: pathlib.Path) -> dict[str, Any]:
+    """V-03 in an RQ window: copy, name conflict, write refusal, recovery and cut, each judged on disk.
+
+    Nothing of the app can be read there, so a refusal is shown by its outcome: the
+    input is the same one that copies in the other steps, the files are unchanged,
+    and the app keeps working afterwards. The frames are kept as PNG for review.
+    """
+    src, dst, ro = home / "源", home / "目标", home / "ro"
+    assert s.blind, "this case is written for the RQ window"
+
+    flaky = 4  # both RQ builds lose an input now and then; each step restarts from the home directory and the count is kept
+    attempts: dict[str, int] = {}
+
+    # 1. A plain copy lands with the same bytes.
+    attempts["copy"] = _copy_to(s, "目标", "a.txt", expect=dst / "a.txt", attempts=flaky)
+    assert _wait_file(dst / "a.txt") == b"KEEP-A\n"
+    assert (src / "a.txt").read_bytes() == b"KEEP-A\n"
+    s.shot("after-copy")
+
+    facts: dict[str, Any] = {"attempts": attempts}
+
+    # 2. A name conflict: the same paste onto an existing name is refused (same-name keeps the refusal).
+    #    A paste that never reached this folder would be "refused" all the same: the refusal is only
+    #    shown when the app answered and nothing anywhere changed.
+    before = tree_hashes(home)
+    try:
+        attempts["conflict"] = _repeat(s, lambda: _copy_to(s, "目标", "same.txt"), flaky)
+    except AssertionError as exc:
+        s.shot("conflict-failed")
+        facts["conflict"] = {"status": "unverified", "reason": str(exc), "tree_unchanged": tree_hashes(home) == before}
+    else:
+        time.sleep(2.0)
+        s.shot("conflict")  # kept for review: the refusal message is not readable by the case
+        unchanged = tree_hashes(home) == before
+        facts["conflict"] = {"status": "pass" if unchanged else "fail",
+                             "reason": "" if unchanged else "the refused paste changed: " + str(sorted(set(tree_hashes(home)) ^ set(before)))}
+
+    # 3. A read-only directory refuses the write; after chmod the same paste succeeds.
+    #    Reported on its own. In this window input registers late now and then: a paste can draw no
+    #    answer for 15 s and still arrive later, so "no answer" is not a refusal and a later file is
+    #    not a recovery. The outcome says which of the two was observed.
+    facts["write_refusal"] = _rq_refusal_and_recovery(s, home, src, ro, flaky)
+
+    # What is claimed on disk: only files that are there. A reopen of the destination is not readable
+    # in this window (nothing of the listing can be read back), so the file business here is proven by
+    # bytes and by untouched neighbours.
+    kept = {"目标/same.txt": b"EXISTING\n", "源/same.txt": b"INCOMING\n", "ro/existing.txt": b"OLD\n"}
+    on_disk = {"目标/a.txt": b"KEEP-A\n", "ro/a.txt": b"KEEP-A\n", **kept}
+    facts.update({"files": [{"path": k, "sha256": _digest(v)} for k, v in on_disk.items() if (home / k).is_file()],
+                  "state_read": False, "toast_verified": False,
+                  "paste_clicks": s.paste_clicks, "menu_clicks": s.menu_clicks, "nav_clicks": s.nav_clicks})
+
+    # Cut and paste is beyond this plan's V-03 list; reported on its own. The context menu does not
+    # always open where the row says (a click meant for 剪切 has chosen 打开), so a toast proves an
+    # item was chosen, not which.
+    try:
+        attempts["cut"] = _copy_to(s, "目标", "move.txt", cut=True, expect=dst / "move.txt", attempts=flaky)
+        assert _wait_file(dst / "move.txt") == b"MOVE-ME\n"
+        assert not (src / "move.txt").exists()
+        facts["cut"] = {"status": "pass"}
+        facts["files"].append({"path": "目标/move.txt", "sha256": _digest(b"MOVE-ME\n")})
+        facts["absent"] = ["源/move.txt"]
+    except AssertionError as exc:
+        s.shot("cut-failed")
+        facts["cut"] = {"status": "fail", "reason": str(exc)}
+    steps = [facts["conflict"]["status"], facts["write_refusal"]["refusal"]["status"], facts["write_refusal"]["recovery"]["status"]]
+    if "unverified" in steps:
+        raise AssertionError("not every step could be judged in this window: " + json.dumps({k: facts[k] for k in ("conflict", "write_refusal", "cut")}, ensure_ascii=False))
+    return facts
+
+
+def _rq_refusal_and_recovery(s: Session, home: pathlib.Path, src: pathlib.Path, ro: pathlib.Path, flaky: int) -> dict[str, Any]:
+    """The read-only directory step of an RQ window, judged on disk only."""
+    out: dict[str, Any] = {}
+    before = tree_hashes(home)
+    orig_mode = ro.stat().st_mode
+    os.chmod(ro, 0o555)
+    try:
+        try:
+            (ro / "probe").write_bytes(b"x")
+            (ro / "probe").unlink()
+            raise RuntimeError("this account can write into a 0o555 directory; the refusal cannot be shown")
+        except PermissionError:
+            out["uid_write_denied_verified"] = True
+        refused = None
+        try:
+            _repeat(s, lambda: _copy_to(s, "ro", "a.txt"), flaky)
+        except AssertionError as exc:
+            refused = str(exc)
+        time.sleep(1.5)
+        s.shot("denywrite")
+        landed = (ro / "a.txt").exists()
+        out["refusal"] = {"status": "fail" if landed else ("unverified" if refused else "pass"), "reason": refused or "",
+                          "paste_clicks": len(s.paste_clicks), "tree_unchanged": tree_hashes(home) == before}
+    finally:
+        os.chmod(ro, orig_mode)
+    if (ro / "a.txt").exists():
+        # Nothing may be claimed about a retry: the paste that reached the directory is not identified.
+        out["recovery"] = {"status": "unverified", "reason": "a file is already in the directory before the retry"}
+        return out
+    for tries in range(1, 4):
+        try:
+            s.paste_here()
+        except AssertionError:
+            pass
+        try:
+            assert _wait_file(ro / "a.txt", timeout=4.0) == b"KEEP-A\n", "the paste did not succeed after the directory became writable"
+            break
+        except AssertionError:
+            if tries == 3:
+                s.shot("recovery-failed")
+                out["recovery"] = {"status": "fail", "reason": "the paste did not land after the directory became writable"}
+                return out
+    s.shot("recovered")
+    out["recovery"] = {"status": "pass"}
+    return out
+
+
+def case_rq_open(s: Session, home: pathlib.Path) -> dict[str, Any]:
+    """V-02 in an RQ window: Enter brings the handler the same path; a refusal leaves no record.
+
+    A double click is not delivered as one by the RQ host, so Enter on the selected
+    row is the entry that is proven here; the double click is tried first and its
+    outcome recorded.
+    """
+    work = home / "中文 目录"
+    a, b, none = work / OPEN_A, work / OPEN_B, work / OPEN_NONE
+    assert s.blind, "this case is written for the RQ window"
+    s.enter("中文 目录")
+    opened_by: list[str] = []
+    for index, target, count in ((0, a, 1), (1, b, 2)):
+        done = False
+        for attempt in range(1, 5):  # a click in an RQ window is lost now and then
+            if attempt == 1 and index == 0:
+                s.double_click(s.ROW_X, s.row_y(index))
+            else:
+                s.click(s.ROW_X, s.row_y(index))
+                time.sleep(1.0)
+                s.key("Return")
+            try:
+                _wait_sink(s, target, count, timeout=5)
+                done = True
+                break
+            except AssertionError:
+                continue
+        assert done, f"the handler never received {target.name!r}"
+        opened_by.append("double-click" if attempt == 1 and index == 0 else f"Enter (attempt {attempt})")
+        s.shot(f"open-{count}")
+        s.shifted = True  # the open request is announced and stays as a toast row
+    records = sink_lines(s.rdir)
+    # A type without any handler, then a target that disappeared after the listing:
+    # neither may start a handler or change a file.
+    s.click(s.ROW_X, s.row_y(2))
+    time.sleep(1.0)
+    s.key("Return")
+    time.sleep(3.0)
+    s.shot("no-association")
+    os.unlink(a)
+    s.click(s.ROW_X, s.row_y(0))
+    time.sleep(1.0)
+    s.key("Return")
+    time.sleep(3.0)
+    s.shot("missing-target")
+    assert sink_lines(s.rdir) == records == [str(a), str(b)], sink_lines(s.rdir)
+    assert none.read_bytes() == b"NO HANDLER\n" and b.read_bytes() == BYTES_B
+    time.sleep(1.0)
+    assert _no_open_processes(s), "xdg-open or the handler is still running"
+    return {"opens": [{"path": str(a), "bytes": _digest(BYTES_A)}, {"path": str(b), "bytes": _digest(BYTES_B)}],
+            "files": [{"path": f"中文 目录/{OPEN_B}", "sha256": _digest(BYTES_B)}, {"path": f"中文 目录/{OPEN_NONE}", "sha256": _digest(b"NO HANDLER\n")}],
+            "absent": [f"中文 目录/{OPEN_A}"], "handler_records": records, "opened_by": opened_by, "state_read": False, "toast_verified": False}
+
 
 
 def _seed_transfer(home: pathlib.Path) -> dict[str, Any]:
@@ -896,7 +1655,8 @@ def case_rename_conflict(s: Session, home: pathlib.Path) -> dict[str, Any]:
     s.enter("源")
     s.menu("same.txt", "rename")
     s.replace_modal_text("edit_name", "../目标/same.txt")
-    s.commit_modal("rename_open")
+    s.click(*s.MODAL_OK)
+    s.wait_state("rename_open", "false")
     assert (home / "源" / "same.txt").read_bytes() == b"INCOMING\n" and (home / "目标" / "same.txt").read_bytes() == b"EXISTING\n", s.text("toast_msg")
     assert s.text("toast_kind") == "error" and s.text("toast_msg") == "已存在同名项目: ../目标/same.txt", s.text("toast_msg")
     return {"toast": s.text("toast_msg")}
@@ -974,7 +1734,10 @@ def case_denywrite(s: Session, home: pathlib.Path) -> dict[str, Any]:
     os.chmod(home / "ro", 0o755)
     s.paste_here()
     assert (home / "ro" / "keep.txt").read_bytes() == b"KEEP\n", "the paste did not succeed after the directory became writable"
-    return {"refused_toast": toast, "recovered": True}
+    recovered_toast = s.text("toast_msg")
+    _reopen(s, home, "ro", "keep.txt")  # PLAN-018: a fresh listing of the same directory shows the recovered file
+    return {"refused_toast": toast, "recovered": True, "recovered_toast": recovered_toast, "reopened": True,
+            "files": [{"path": "ro/keep.txt", "sha256": hashlib.sha256(b"KEEP\n").hexdigest()}], "absent": []}
 
 
 def _seed_bulk(home: pathlib.Path) -> dict[str, Any]:
@@ -1008,7 +1771,7 @@ def _seed_downloads(home: pathlib.Path) -> dict[str, Any]:
 def case_downloads(s: Session, home: pathlib.Path) -> dict[str, Any]:
     """V-03/V-04: with no download service configured the panel says so and a submit creates nothing."""
     s.click(*s.DOWNLOADS)
-    assert s.text("downloads_open") == "true"
+    s.wait_state("downloads_open", "true")
     assert s.text("downloads_error") == "未配置下载服务地址", f"no service, yet the panel reports {s.text('downloads_error')!r}"
     s.click(580, 86)  # the URL field of the panel
     s.type_text("http://127.0.0.1:9/never.txt")
@@ -1032,6 +1795,173 @@ def case_open(s: Session, home: pathlib.Path) -> dict[str, Any]:
     s.double_click(s.ROW_X, s.row_y(s.index_of("note.txt")))
     time.sleep(1.0)
     return {"toast_kind": s.text("toast_kind"), "toast_msg": s.text("toast_msg"), "file_kept": (home / "note.txt").read_bytes() == b"OPEN ME\n"}
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# PLAN-018: opening a file reaches a real receiver.
+# ════════════════════════════════════════════════════════════════════════════
+
+OPEN_A = "a 'q' \"x\".x018sink"
+OPEN_B = "b 换 名.x018sink"
+OPEN_NONE = "none.x018none"
+BYTES_A, BYTES_B = b"OPEN A\n", b"OPEN B\n"
+SINK_MIME = "application/x-expl018-sink"
+
+
+def install_open_sink(rdir: pathlib.Path) -> dict[str, str]:
+    """An isolated association: a handler of this case records what it receives.
+
+    Nothing of the user's defaults is touched: the MIME database, the desktop entry
+    and the default live in the case's own XDG data and config directories. A second
+    MIME type is registered without any handler for the no-association control.
+    """
+    for sub in ("bin", "data/applications", "data/mime/packages", "config"):
+        (rdir / sub).mkdir(parents=True, exist_ok=True)
+    log = rdir / "open-sink.log"
+    (rdir / "bin" / "open-sink").write_text(
+        "#!/usr/bin/env bash\n# Explorer 018 open handler: record every argument.\n"
+        f'printf \'%s\\0\' "$@" >> "{log}"\n', encoding="utf-8")
+    os.chmod(rdir / "bin" / "open-sink", 0o755)
+    (rdir / "data" / "applications" / "expl018-sink.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Explorer 018 open sink\n"
+        f"Exec={rdir / 'bin' / 'open-sink'} %f\nMimeType={SINK_MIME};\nNoDisplay=true\n", encoding="utf-8")
+    (rdir / "data" / "mime" / "packages" / "expl018.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+        '  <mime-type type="application/x-expl018-none"><glob pattern="*.x018none"/></mime-type>\n'
+        f'  <mime-type type="{SINK_MIME}"><glob pattern="*.x018sink"/></mime-type>\n'
+        '</mime-info>\n', encoding="utf-8")
+    (rdir / "config" / "mimeapps.list").write_text(
+        f"[Default Applications]\n{SINK_MIME}=expl018-sink.desktop;\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AUTO", "AUTOUI"))}
+    env.update(XDG_DATA_HOME=str(rdir / "data"), XDG_CONFIG_HOME=str(rdir / "config"))
+    for tool, args in (("update-mime-database", [str(rdir / "data" / "mime")]), ("update-desktop-database", [str(rdir / "data" / "applications")])):
+        subprocess.run([tool, *args], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False)
+    return {"SINK_LOG": str(log), "DBUS_SESSION_BUS_ADDRESS": ""}
+
+
+def _seed_open018(home: pathlib.Path) -> dict[str, Any]:
+    work = home / "中文 目录"
+    work.mkdir()
+    (work / OPEN_A).write_bytes(BYTES_A)
+    (work / OPEN_B).write_bytes(BYTES_B)
+    (work / OPEN_NONE).write_bytes(b"NO HANDLER\n")
+    return {}
+
+
+def _wait_sink(s: Session, path: pathlib.Path, count: int, timeout: float = 8.0) -> list[str]:
+    """Wait until the handler has `count` records and the last is `path`."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        lines = sink_lines(s.rdir)
+        if len(lines) >= count and lines[count - 1] == str(path):
+            return lines
+        time.sleep(0.1)
+    raise AssertionError(f"the handler did not receive {str(path)!r}: {sink_lines(s.rdir)}")
+
+
+def _no_open_processes(s: Session) -> bool:
+    out = subprocess.run(["ps", "-eo", "args="], capture_output=True, text=True).stdout
+    return not any(str(s.rdir) in line and ("xdg-open" in line or "open-sink" in line) for line in out.splitlines())
+
+
+def case_open018(s: Session, home: pathlib.Path) -> dict[str, Any]:
+    """V-02: double click and Enter each reach the handler with the same path; three refusals report no success."""
+    work = home / "中文 目录"
+    a, b, none = work / OPEN_A, work / OPEN_B, work / OPEN_NONE
+    s.enter("中文 目录")
+    opens: list[dict[str, str]] = []
+
+    # Double click.
+    s.double_click(s.ROW_X, s.row_y(s.index_of(OPEN_A)))
+    s.wait_state("toast_msg", f'"已请求系统默认程序打开: {OPEN_A}"')
+    assert s.text("toast_kind") == "info", s.text("toast_kind")
+    _wait_sink(s, a, 1)
+    opens.append({"path": str(a), "how": "double-click", "sha256": sha256_file(a)})
+
+    # Enter on the selected row.
+    index = s.index_of(OPEN_B)
+    s.click(s.ROW_X, s.row_y(index))
+    s.wait_state("selected_id", str(index))
+    s.key("Return")
+    s.wait_state("toast_msg", f'"已请求系统默认程序打开: {OPEN_B}"')
+    _wait_sink(s, b, 2)
+    opens.append({"path": str(b), "how": "Enter", "sha256": sha256_file(b)})
+
+    # No association for the type: xdg-open refuses; the app neither knows nor claims success.
+    index = s.index_of(OPEN_NONE)
+    s.click(s.ROW_X, s.row_y(index))
+    s.wait_state("selected_id", str(index))
+    s.key("Return")
+    deadline = time.monotonic() + 8
+    while s.text("toast_msg") != f'"已请求系统默认程序打开: {OPEN_NONE}"' and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(2.0)
+    kind = s.text("toast_kind")
+    assert kind != "success", kind
+    assert sink_lines(s.rdir) == [str(a), str(b)], sink_lines(s.rdir)
+    none_kind = kind
+
+    # The target disappeared after the listing: refused before anything starts.
+    os.unlink(a)
+    index = s.index_of(OPEN_A)
+    s.click(s.ROW_X, s.row_y(index))
+    s.key("Return")
+    s.wait_state("toast_kind", "error")
+    assert "目标已不存在" in s.text("toast_msg"), s.text("toast_msg")
+    assert sink_lines(s.rdir) == [str(a), str(b)], sink_lines(s.rdir)
+    gone_toast = s.text("toast_msg")
+
+    # A dialog holds the keyboard: Enter goes to the dialog, no open happens.
+    s.menu(OPEN_B, "rename")
+    s.wait_state("rename_open", "true")
+    s.key("Return")  # the list does not have the keyboard while the dialog is open
+    time.sleep(1.5)
+    assert s.text("rename_open") == "true", "Return closed the rename dialog without the name field"
+    assert sink_lines(s.rdir) == [str(a), str(b)], sink_lines(s.rdir)
+    s.click(*s.MODAL_INPUT)
+    s.key("Return")  # inside the name field Enter commits the dialog, with the unchanged name
+    s.wait_state("rename_open", "false")
+    time.sleep(1.5)
+    assert sink_lines(s.rdir) == [str(a), str(b)], sink_lines(s.rdir)
+    dialog_toast = s.text("toast_msg")
+    assert dialog_toast != f"已请求系统默认程序打开: {OPEN_B}", dialog_toast  # an older message may still be shown
+    assert b.read_bytes() == BYTES_B
+
+    # The handler and the launcher are gone once they have done their work.
+    time.sleep(1.0)
+    assert _no_open_processes(s), "xdg-open or the handler is still running"
+    return {"opens": [{"path": o["path"], "bytes": o["sha256"]} for o in opens], "files": [{"path": f"中文 目录/{OPEN_B}", "sha256": sha256_file(b)}],
+            "absent": [f"中文 目录/{OPEN_A}"], "no_association_toast_kind": none_kind, "missing_target_toast": gone_toast,
+            "dialog_held_enter": True, "dialog_toast": dialog_toast, "handler_records": sink_lines(s.rdir)}
+
+
+def _seed_open_av(home: pathlib.Path) -> dict[str, Any]:
+    _seed_open018(home)
+    return {}
+
+
+def case_open_unwired(s: Session, home: pathlib.Path) -> dict[str, Any]:
+    work = home / "中文 目录"
+    a = work / OPEN_A
+    s.enter("中文 目录")
+    s.double_click(s.ROW_X, s.row_y(s.index_of(OPEN_A)))
+    deadline = time.monotonic() + 8
+    while s.text("toast_msg") == "" and time.monotonic() < deadline:
+        time.sleep(0.1)
+    time.sleep(2.0)
+    assert s.text("toast_kind") != "success", s.text("toast_msg")
+    assert "不支持打开" in s.text("toast_msg"), s.text("toast_msg")
+    assert sink_lines(s.rdir) == [], sink_lines(s.rdir)
+    assert a.read_bytes() == BYTES_A
+    return {"toast": s.text("toast_msg"), "handler_records": [], "files": [{"path": f"中文 目录/{OPEN_A}", "sha256": sha256_file(a)}]}
+
+
+def _reopen(s: Session, home: pathlib.Path, folder: str, name: str) -> None:
+    """Leave the directory and come back: the file is listed by a fresh listing."""
+    s.up()
+    s.enter(folder)
+    assert name in s.walk(), f"{name!r} is not listed after reopening {folder!r}"
 
 
 def lifecycle(root: pathlib.Path, mode: str, display: str | None = None, session_id: str | None = None) -> dict[str, Any]:
@@ -1284,9 +2214,85 @@ CASES: dict[str, tuple[Callable[[pathlib.Path], dict[str, Any]] | None, Callable
     "a2r-bulk": (_seed_bulk, case_bulk),
     "a2r-downloads": (_seed_downloads, case_downloads),
     "a2r-open": (_seed_open, case_open),
+    # PLAN-018
+    "a2r-open-receiver": (_seed_open018, case_open018),
+    "a2r-open-unwired": (_seed_open_av, case_open_unwired),
+    "a2r-rq-files": (_seed_rq_files, case_rq_files),
+    "a2r-rq-open": (_seed_rq_open, case_rq_open),
+    "a2r-rq-open-unwired": (_seed_rq_open, case_rq_open_unwired),
 }
+SETUPS: dict[str, Callable[[pathlib.Path], dict[str, str]]] = {"a2r-open-receiver": install_open_sink, "a2r-open-unwired": install_open_sink,
+                                                             "a2r-rq-open": install_open_sink, "a2r-rq-open-unwired": install_open_sink}
 
 
-def run(root: pathlib.Path, name: str, render_mode: str) -> dict[str, Any]:
+def run(root: pathlib.Path, name: str, render_mode: str, track: str = "a2r") -> dict[str, Any]:
     seed, body = CASES[name]
-    return run_case(root, name, render_mode, body, seed)
+    return run_case(root, name, render_mode, body, seed, track=track, setup=SETUPS.get(name))
+
+
+def window_negatives(root: pathlib.Path, track: str, mode: str) -> dict[str, Any]:
+    """V-04: three controls on the window cases themselves.
+
+    A verifier that passes a case because a toast appeared, a frame went idle or a
+    window happened to be open would pass these too. Each control must end in a
+    failed case with an unchanged disk, and a forged result must be refused.
+    """
+    rdir = root / f"a2r-window-negatives-{track}-{mode}"
+    if rdir.exists():
+        restore_perms(rdir)
+        shutil.rmtree(rdir)
+    rdir.mkdir(parents=True)
+    results: dict[str, Any] = {"mode": "a2r-window-negatives", "track": track, "render_mode": mode}
+    passed = True
+    t0 = time.monotonic_ns()
+
+    # 1. Wrong window: the same copy case, every input aimed at another window.
+    seed, body = CASES["a2r-copy"]
+    wrong = run_case(root, "a2r-copy", mode, body, seed, track=track, decoy=True)
+    results["wrong_window"] = {k: wrong.get(k) for k in ("status", "control", "case_status", "reason")}
+    results["wrong_window"]["disk_unchanged"] = wrong.get("tree_after") == wrong.get("tree_before")
+    passed &= wrong["status"] == "pass" and results["wrong_window"]["disk_unchanged"] is True
+
+    # 2. The RQ host goes away before any input (independent windows: the app itself is killed).
+    if mode == "rq":
+        gone = run_case(root, "a2r-copy", mode, body, seed, track=track, drop_rq=True)
+        how = "the RQ host was killed before any input"
+    else:
+        gone = run_case(root, "a2r-copy", mode, body, seed, track=track, decoy=True)
+        how = "n/a for an independent window (the wrong-window control applies)"
+    results["host_gone"] = {"how": how, **{k: gone.get(k) for k in ("status", "case_status", "reason", "rq_dropped")},
+                            "disk_unchanged": gone.get("tree_after") == gone.get("tree_before"),
+                            "leftover_processes": gone.get("exit", {}).get("leftover_processes")}
+    passed &= gone["status"] == "pass" and results["host_gone"]["disk_unchanged"] is True
+
+    # 3. A forged success: a real passing case whose evidence is removed or invented.
+    seed, body = CASES["a2r-open-receiver"]
+    real = run_case(root, "a2r-open-receiver", mode, body, seed, track=track) if track == "a2r" else None
+    forged: dict[str, bool] = {}
+    if real is not None and real.get("status") == "pass":
+        home = pathlib.Path(real.get("home", ""))
+        home = rdir.parent / "a2r-open-receiver-a2r-independent" / "home" if mode == "independent" else rdir.parent / "a2r-open-receiver-a2r-rq" / "home"
+        case_dir = home.parent
+        facts = {k: v for k, v in real.items() if k in ("opens", "files", "absent")}
+        forged["audit_accepts_the_real_record"] = audit_case("a2r-open-receiver", facts, case_dir, home)["ok"] is True
+        lines = sink_lines(case_dir)
+        (case_dir / "open-sink.log").write_bytes(b"")
+        forged["audit_rejects_a_missing_handler_record"] = audit_case("a2r-open-receiver", facts, case_dir, home)["ok"] is False
+        (case_dir / "open-sink.log").write_bytes("\0".join(lines).encode() + b"\0")
+        forged["audit_rejects_a_changed_file"] = audit_case("a2r-open-receiver", {**facts, "files": [{"path": "中文 目录/missing.x018sink", "sha256": "0" * 64}]}, case_dir, home)["ok"] is False
+        forged["audit_rejects_an_invented_open"] = audit_case("a2r-open-receiver", {**facts, "opens": facts["opens"] + [{"path": str(home / "中文 目录" / "从未打开.x018sink"), "bytes": "0" * 64}]}, case_dir, home)["ok"] is False
+        forged["audit_rejects_an_unreported_open"] = audit_case("a2r-open-receiver", {**facts, "opens": facts["opens"][:-1]}, case_dir, home)["ok"] is False
+        seed2, body2 = CASES["a2r-copy"]
+        copy_dir = rdir.parent / "a2r-copy-a2r-independent"
+        forged["audit_rejects_a_copy_that_is_not_on_disk"] = audit_case("a2r-copy", {"files": [{"path": "目标/a.txt", "sha256": "0" * 64}]}, copy_dir, copy_dir / "home")["ok"] is False
+        passed &= all(forged.values())
+    else:
+        # The AV track cannot open: the record that only claims an open must be refused all the same.
+        forged["audit_rejects_an_open_without_a_handler_record"] = audit_case("x", {"opens": [{"path": "/nonexistent/x.x018sink", "bytes": "0" * 64}]}, rdir, rdir)["ok"] is False
+        passed &= all(forged.values())
+    results["forged_success"] = forged
+    restore_perms(rdir)
+    results["elapsed_ms"] = round((time.monotonic_ns() - t0) / 1e6, 1)
+    results["status"] = "pass" if passed else "fail"
+    results["note"] = "each control passes only when the case fails with an unchanged disk and every forged record is refused"
+    return results

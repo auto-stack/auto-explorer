@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-018
-status: drafting
+status: executing
 feature_name: "M3.5 S5b · Explorer 首发文件打开与 RQ 窗内业务"
-author: [Codex]
+author: [Codex, ZCode]
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 plan_revision: 1
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -72,16 +72,52 @@ SD-01 · 拟修订 `docs/specs/spark-file-operations.md` §3、§6。将 Linux �
 
 仅获后续执行授权后，按 AutoOS 应用仓规约在独立 `auto-explorer` 主检出 `main` 单写，禁用组合子模块开发。 登记 `$HOME/autostack/plan-artifacts/plan-018/auto-explorer/<round>/`，按仓隔离。涉及其他仓先确认写入者与各仓规则。按下列编号跟踪，在 §9 记实际结果。
 
-- [ ] T-01 · work · 接 OS-110 T-02，在 `tests/verify_spark_files.py` 复现差额，核版本、宿主能力与 013～017 写入分工。V-01，AC-01。
-- [ ] T-02 · work · 接 T-01，接通 `src/front/app.at` 选中项、打开及拒绝反馈，核 `src/back/api.at` 的路径边界。V-02，AC-02。
-- [ ] T-03 · work · 接 T-02，扩展 §5 两套验证器及真实输入，核落盘与恢复。V-02、03，AC-02、03。
-- [ ] T-04 · work · 接 T-03，按三行及第 68 行受影响部分跑实窗回归与错窗反控，交同版结果。V-01～04，AC-01～03。
+- [x] T-01 · work · 接 OS-110 T-02，在 `tests/verify_spark_files.py` 复现差额，核版本、宿主能力与 013～017 写入分工。V-01，AC-01。
+- [x] T-02 · work · 接 T-01，接通 `src/front/app.at` 选中项、打开及拒绝反馈，核 `src/back/api.at` 的路径边界。V-02，AC-02。
+- [x] T-03 · work · 接 T-02，扩展 §5 两套验证器及真实输入，核落盘与恢复。V-02、03，AC-02、03。
+- [x] T-04 · work · 接 T-03，按三行及第 68 行受影响部分跑实窗回归与错窗反控，交同版结果。V-01～04，AC-01～03。
 - [ ] T-05 · review · 接 T-01～04，独立复核 AC-01～03 与 §6 全部正反例，查遗漏、告警、回收及规范影响，填写 §9 与影响字段。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核冻结差额及必要复验，落实 §5，新增 `docs/reports/plan-018.md`，交接并归档至 `docs/plans/archive/`。核材料与进程归属，按仓规清理。AC-05。
 
 ## 9. 复审记录
 
 2026-12-22 · stage: new · PLAN-018 r1 · outcome: pass · 仅规划 · next: work（待执行授权）。以首次提交本案完整 r1 正文的 auto-explorer 主线版本 §1～8 为规划基准。所有任务和实测均未启动，无复审或签收结论。
+
+2026-12-23 · stage: work · PLAN-018 r1 · outcome: execution_done（含未验与缺口）· next: review。单写者 ZCode，基线 `33bdf18` + 本轮提交，工作树 `tests/a2r_window_flow.py`、`tests/verify_spark_files.py`、`src/front/app.at`。独占目录 `$HOME/autostack/plan-artifacts/plan-018/auto-explorer/r1/`（工具、源码、包、逐模式 JSON、帧与日志均在其中）。
+
+**版本与工具**　auto-explorer `33bdf18`（本轮改动未提交时的树：`app.at` sha256 `8435a468…`、`api.at` `e34a50b0…` 未改）。源码：auto-lang `bb56a414`、auto-web `41f490cd`、auto-ui `f68ca88e`、auto-get `0b49579e`、auto-down `48cd962f`、auto-man `9602e0`。工具为本轮重建（非可复现构建，摘要与 OS-110 记录不同、源提交相同）：`auto` `31b7c75b…`、`auto-ui-tool` `e62af606…`、`emit-aunix-a2r-app` `25a61090…`。A2R 包 r1d。
+
+**改动**　(1) `OpenItem`：AV 轨提示「此运行环境尚不支持打开文件」；VM/A2R 轨经 `xdg-open <路径>` 单参数请求系统打开，先验目标存在，`spawn` 非 0 报「打开失败，找不到系统打开程序」，成功只说「已请求」。(2) 列表容器补 Enter/Delete/Backspace/Alt+←/→ 键绑定（rust-ui 发射器只接受固定键集，字母快捷键不可用）。(3) 预览两处先落类型化局部变量，修 A2R 代码生成错误。后端 `api.at` 未改：加 `fs_open` 会使 ACE 后端绑定失败，AV 轨应用与后端均无进程能力。
+
+**实测（新旧对照）**　旧 `33bdf18`：manifest 通过；v01 时序首败；v02 时序首败；v03～05 通过；A2R 打开只核提示。新树：
+
+| 项 | 结果 | 耗时 |
+|---|---|---|
+| manifest-selftest | 通过 | — |
+| v01（放宽 tick 偏移后）、v02、v03、v05 | 通过 | 65 / 13 / 13 / 6 s（整模式） |
+| v04 | 首跑一次 `verification deadline reached`，复跑通过 | 42～66 s |
+| `ace_acceptance.py` | 4 项中 3 项；`test_02` 重命名后重启未落盘，**新旧提交相同**，既有问题 | 53 s |
+| AV 独立窗 / AV-RQ 生命周期 | 通过 | 3.5 / 5.3 s |
+| `av-rq-files`（第 66 行，脚本通道驱动，非真实输入） | 通过：复制落盘同字节、同名拒绝「已存在同名项目」、`0o555` 目录拒绝「复制失败（权限被拒绝）」、恢复后重试成功、重开可见、采纳/监听回收/无残留 | 203 s |
+| A2R 独立窗 / RQ 生命周期、a2r-negatives、rq-probe | 通过 | 3.7 / 5.8 / 1.5 / 8.3 s |
+| A2R 独立窗打开（第 68 行） | 通过：双击与 Enter 均送达隔离接收方，路径逐字相同；无关联、目标消失、弹窗占焦均无接收记录、文件不变 | 24.7 s |
+| A2R-RQ 打开（第 70 行） | 通过：Enter 送达接收方；双击在 RQ 未成一击（已记） | 46.1 s |
+| A2R-RQ 文件业务（第 70 行） | 通过 3/3：复制同字节、同名拒绝且应用有应答全树不变、同 UID 不可写目录拒绝（先证 `0o555` 确不可写）、恢复后重试落盘、剪切移动 | 394～423 s |
+| AV-RQ 打开未接线 | 通过：仅提示，无接收记录，文件不变 | 39.9 s |
+| AV 独立窗打开未接线 | **不稳**：3 次中 2 次真实输入未触发打开（无提示），文件不变 | 24 s |
+| V-04 反控（A2R 独立 / A2R-RQ / AV 独立 / AV-RQ） | 通过 4/4：输入打到别的窗口→用例失败且磁盘不变；先杀 RQ 宿主→输入层拒绝对已消失的窗口操作且磁盘不变；伪造记录（缺接收记录、改文件、凭空打开、漏报打开、不在盘上的副本）全部被审计拒收 | 28～91 s |
+
+新用例耗时均超 10 s 准则，按窗口型实测如实列出；RQ 用例慢在逐帧推进与输入重试。
+
+**未验与缺口（不计通过）**
+
+- EXPLORER-018-AV-OPEN：第 64、66 行的「打开」在 AV 轨无宿主进程能力，应用代码与 ACE 后端均绑定不到 `process`，按 §10 登记为缺口，打开项在 AV 轨保持未验；需 auto-ui/auto-lang 接线后补验。
+- EXPLORER-018-AV-INPUT：AV 构建对 XTEST 真实输入不稳（双击不开、右键菜单不出、打开偶发不触发），AV 独立窗与 AV-RQ 的真实输入文件业务未成；第 66 行以脚本通道取证，不满足「真实输入」口径。
+- EXPLORER-018-RQ-INPUT：打包 A2R 的 RQ 窗输入迟注册、首个事件需下一个事件冲刷，偶见灰色浮层盖住左上角；右键菜单相对行的位置不稳（一例点「剪切」落成「打开」）。本轮以面包屑到位确认、按落盘判定与重试才稳定，根因在 RQ 宿主输入通道。
+- EXPLORER-018-RQ-DBLCLICK、EXPLORER-018-A2R-ICONS、EXPLORER-018-A2R-SHORTCUT（Ctrl+C/X/V 等不可用）同前。
+- 第 64 行（AV 独立窗）与第 66 行的真实输入复验未完成；Windows 分支未在真机验证。
+
+**本轮自纠**　反控先揭出验证器自身三处缺陷：`a2r-window-negatives` 未进分派、落到通用生命周期分支 4 s 报通过；控制用例抛错后未取后置快照，「磁盘不变」形同虚设；审计只查「声称的打开在接收记录里」，不查反向。均已修并复跑。另清理了测试文件里因拼接编辑产生的重复定义（期间若干 RQ 运行跑的是旧代码，已作废不计）。
 
 ## 10. 待澄清事项
 

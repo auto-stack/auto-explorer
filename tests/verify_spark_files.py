@@ -11,7 +11,9 @@ Modes:
     A2R app (PLAN-009), each on a private Xvfb with real XTEST input:
     a2r-prepare (build stage: emit, check, link, finalize, verify), a2r-negatives,
     a2r-independent / a2r-rq (launch-dev lifecycle), and the a2r-* file cases in
-    tests/a2r_window_flow.py (--render-mode independent|rq)
+    tests/a2r_window_flow.py (--render-mode independent|rq). PLAN-018: --track av
+    runs the same window cases on the checked AV build; a2r-open-receiver proves a
+    real receiver for an open; a2r-window-negatives are the V-04 controls.
 """
 
 from __future__ import annotations
@@ -40,6 +42,32 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def identity(track_hint: str | None = None) -> dict[str, Any]:
+    """What a result was produced from: the Explorer source tree, the app and backend files, and the tools.
+
+    The source tree is the checkout that owns this file (or EXPLORER_PROJECT); a
+    commit alone does not describe it when the tree has uncommitted changes, so the
+    state of the tree and the digests of the two files under test are recorded too.
+    """
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(REPO_ROOT), *args], capture_output=True, text=True, check=False).stdout.strip()
+
+    def digest(name: str) -> str | None:
+        path = pathlib.Path(os.environ.get(name) or "")
+        return sha256_bytes(path.read_bytes()) if path.is_file() else None
+
+    head = git("rev-parse", "HEAD")
+    return {
+        "explorer_commit": head or None,
+        "explorer_tree": "dirty" if git("status", "--porcelain") else "clean",
+        "app_at_sha256": sha256_bytes((REPO_ROOT / "src" / "front" / "app.at").read_bytes()),
+        "api_at_sha256": sha256_bytes((REPO_ROOT / "src" / "back" / "api.at").read_bytes()),
+        "tools_sha256": {n: digest(e) for n, e in (("auto-ui-tool", "AUTO_UI_TOOL_BIN"), ("emit-aunix-a2r-app", "A2R_MAKER_BIN"), ("auto", "AUTO_BIN"))},
+        "auto_get_commit": (lambda p: subprocess.run(["git", "-C", p, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() if p else None)(os.environ.get("AUTO_GET_ROOT")),
+        "track": track_hint,
+    }
 
 
 def scan_tree(root: pathlib.Path) -> dict[str, dict[str, Any]]:
@@ -507,21 +535,22 @@ def run_v01(root: pathlib.Path) -> dict[str, Any]:
             "70:send:0:CtxCopy",
             f"74:send:0:NavTo:{op_dst.resolve()}",
             "90:send:0:CtxPaste",
-            "108:send:0:StartRename:0",
-            "110:send:0:SetEditName:demo_renamed.txt",
-            "112:send:0:CommitRename",
-            "128:send:0:ItemCtx:0",
-            "130:send:0:CtxCut",
-            f"134:send:0:NavTo:{move_dst.resolve()}",
-            "150:send:0:CtxPaste",
-            f"168:send:0:NavTo:{del_dir.resolve()}",
-            "184:send:0:ConfirmDelete:0",
-            "186:send:0:ExecuteDelete",
-            f"204:send:0:NavTo:{move_dst.resolve()}",
-            "220:send:0:OpenItem:0",
+            # PLAN-018：粘贴后的重列较慢才到达，紧接的重命名曾落在空列表上（T-01 首败记录）。
+            "140:send:0:StartRename:0",
+            "142:send:0:SetEditName:demo_renamed.txt",
+            "144:send:0:CommitRename",
+            "176:send:0:ItemCtx:0",
+            "178:send:0:CtxCut",
+            f"182:send:0:NavTo:{move_dst.resolve()}",
+            "198:send:0:CtxPaste",
+            f"232:send:0:NavTo:{del_dir.resolve()}",
+            "248:send:0:ConfirmDelete:0",
+            "250:send:0:ExecuteDelete",
+            f"268:send:0:NavTo:{move_dst.resolve()}",
+            "284:send:0:OpenItem:0",
         ]
     )
-    ev1, ps1 = run_scripted_ace(wdir / "s1", er, s1, hold_ms=120000, timeout=180)
+    ev1, ps1 = run_scripted_ace(wdir / "s1", er, s1, hold_ms=150000, timeout=220)
     post = scan_tree(er)
 
     # Check dispatch states for zh listing count, search filter, and OpenItem ACE toast.
@@ -936,8 +965,137 @@ def run_v05(root: pathlib.Path) -> dict[str, Any]:
     }
 
 
-def run_x11_mode(root: pathlib.Path, mode: str, render_mode: str = "independent") -> dict[str, Any]:
-    if mode == "a2r-prepare" or mode == "a2r-negatives" or mode in flow.CASES or mode in ("a2r-independent", "a2r-rq", "a2r-rq-probe", "a2r-download-service"):
+def run_av_rq_files(root: pathlib.Path, private_display: str) -> dict[str, Any]:
+    """PLAN-018 row 66: the file business inside an AV RQ window.
+
+    The window is the product's own (`auto run -r av --av-window rq`, adopted by a
+    private rqhost). It is driven through the AV script channel, not by real pointer
+    and keyboard input: real input into this window is lost too often to be evidence
+    (EXPLORER-018-AV-RQ-INPUT). Every step is judged by what is on disk.
+    """
+    tool = pathlib.Path(os.environ.get("AUTO_UI_TOOL_BIN") or (root / "host" / "debug" / "auto-ui-tool"))
+    auto_bin = pathlib.Path(os.environ.get("AUTO_BIN") or (root / "host" / "debug" / "auto"))
+    assert tool.is_file() and auto_bin.is_file(), f"missing tool {tool} or auto {auto_bin}"
+    rdir = root / "mode-av-rq-files"
+    if rdir.exists():
+        restore_tree_perms(rdir)
+        shutil.rmtree(rdir)
+    cache_dir = ensure_ace_cache_warm(root)
+    env = make_isolated_env(rdir, x11=True, cache_dir=cache_dir)
+    env["DISPLAY"] = private_display
+    er = rdir / "explorer-root"
+    src, dst, locked = er / "src", er / "dst", er / "locked_dst"
+    for d in (src, dst, locked):
+        d.mkdir(parents=True)
+    (src / "keep.txt").write_bytes(b"KEEP\n")
+    (src / "same.txt").write_bytes(b"INCOMING\n")
+    (dst / "same.txt").write_bytes(b"EXISTING\n")
+    (locked / "existing.txt").write_bytes(b"OLD\n")
+    env["AUTO_EXPLORER_ROOT"] = str(er)
+    ev_path = rdir / "av-ev.json"
+    env.update(AUTO_UI_EVIDENCE_PATH=str(ev_path), AUTO_UI_HOLD_MS="60000", AUTO_UI_MIN_FRAMES="2", AUTO_UI_TICK_INTERVAL_MS="150")
+    env.pop("AUTO_GET_DAEMON", None)
+    short_run = root / "r"
+    short_run.mkdir(parents=True, exist_ok=True)
+    os.chmod(short_run, 0o700)
+    env.update(XDG_RUNTIME_DIR=str(short_run), AUTO_RQHOST_WELLKNOWN="rq018", ICED_BACKEND="wgpu", AUTO_VM_WINDOW="1600x1000")
+    endpoint, adopted = "rq018", False
+    t0 = time.monotonic_ns()
+
+    def script(tick: int, *msgs: str) -> str:
+        return ",".join(f"{tick + i * 18}:send:0:{m}" for i, m in enumerate(msgs))
+
+    def states(ev: dict[str, Any], msg: str) -> list[dict[str, Any]]:
+        return [dict(e.get("states") or []) for e in (ev.get("dispatch_log") or []) if e.get("msg") == msg]
+
+    def dispatched(ev_path: Path, last: str) -> bool:
+        try:
+            return any(e.get("msg") == last for e in json.loads(ev_path.read_text(encoding="utf-8")).get("dispatch_log") or [])
+        except (OSError, ValueError):
+            return False
+
+    def run(name: str, body: str) -> dict[str, Any]:
+        env["AUTO_UI_SCRIPT"] = ",".join([*(f"{t}:send:0:Tick" for t in range(5, 10)), body])
+        log = rdir / f"{name}.log"
+        # `auto run --av-window rq` keeps serving after the script ends; the run is over once its last message was dispatched.
+        ev_path.unlink(missing_ok=True)
+        # the host daemon exits when its last window closes, so each launch gets a fresh one
+        nonlocal host_proc, host_log
+        h_log = rdir / f"rqhost-{name}.log"
+        with h_log.open("w", encoding="utf-8") as h_f:
+            host_proc = subprocess.Popen([str(tool), "rqhost", "--pipe", endpoint], env=env, stdin=subprocess.DEVNULL, stdout=h_f, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline and "[rqhost] serving on" not in h_log.read_text(encoding="utf-8", errors="replace"):
+            assert host_proc.poll() is None, "rqhost exited before serving"
+            time.sleep(0.1)
+        with log.open("w", encoding="utf-8") as fh:
+            proc = subprocess.Popen([str(auto_bin), "run", "-r", "av", "--av-window", "rq"], cwd=str(REPO_ROOT), env=env,
+                                    stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT)
+        deadline, done_since = time.monotonic() + 150.0, None
+        last = body.rsplit(":", 1)[-1]
+        while proc.poll() is None and time.monotonic() < deadline:
+            if dispatched(ev_path, last):
+                # let the last message's toast and listing settle before the evidence is read
+                done_since = done_since or time.monotonic()
+                if time.monotonic() - done_since > 3.0:
+                    break
+            time.sleep(0.25)
+        facts.setdefault("auto_run_exit", {})[name] = terminate_tree(proc, timeout=10.0) if proc.poll() is None else proc.returncode
+        return json.loads(ev_path.read_text(encoding="utf-8")) if ev_path.is_file() else {}
+
+    host_proc = None
+    host_log = ""
+    facts: dict[str, Any] = {"mode": "av-rq-files", "driven_by": "AV script channel (not real input)", "endpoint": endpoint}
+    try:
+        orig_mode = locked.stat().st_mode
+        os.chmod(locked, 0o555)
+        uid_denied = False
+        try:
+            (locked / ".probe").write_bytes(b"x")
+            (locked / ".probe").unlink()
+        except PermissionError:
+            uid_denied = True
+        assert uid_denied, "expected the current non-root UID to be denied write to a 0o555 directory"
+        pre = scan_tree(er)
+        ev1 = run("s1", script(20, f"NavTo:{src.resolve()}", "ItemCtx:0", "CtxCopy", f"NavTo:{dst.resolve()}", "CtxPaste", f"NavTo:{src.resolve()}",
+                              "ItemCtx:1", "CtxCopy", f"NavTo:{dst.resolve()}", "CtxPaste", f"NavTo:{src.resolve()}", "ItemCtx:0", "CtxCopy",
+                              f"NavTo:{locked.resolve()}", "CtxPaste"))
+        post1 = scan_tree(er)
+        paste_kinds = [st.get("toast_kind") for st in states(ev1, "CtxPaste")]
+        paste_msgs = [st.get("toast_msg") for st in states(ev1, "CtxPaste")]
+        assert paste_kinds == ["success", "error", "error"], (paste_kinds, paste_msgs)
+        assert post1["dst/keep.txt"]["sha256"] == pre["src/keep.txt"]["sha256"], "the copy did not land with the same bytes"
+        assert post1["dst/same.txt"] == pre["dst/same.txt"] and post1["src/same.txt"] == pre["src/same.txt"], "the conflict changed a file"
+        assert "locked_dst/keep.txt" not in post1 and post1["locked_dst/existing.txt"] == pre["locked_dst/existing.txt"], "the refused write changed the directory"
+        assert post1["src/keep.txt"] == pre["src/keep.txt"]
+        conflict_msg, denied_msg = paste_msgs[1], paste_msgs[2]
+        os.chmod(locked, orig_mode)
+        ev2 = run("s2", script(20, f"NavTo:{src.resolve()}", "ItemCtx:0", "CtxCopy", f"NavTo:{locked.resolve()}", "CtxPaste", f"NavTo:{dst.resolve()}", "SelectItem:0"))
+        post2 = scan_tree(er)
+        assert post2["locked_dst/keep.txt"]["sha256"] == pre["src/keep.txt"]["sha256"], "the paste did not succeed after the directory became writable"
+        selected = dict(ev2["sessions"][0]["package_states"][0]).get("selected_name") if ev2 else None
+        assert selected == "keep.txt", f"a new listing of the copy does not show it: {selected!r}"
+        adopted = all("adopt App" in (rdir / f"rqhost-{n}.log").read_text(encoding="utf-8", errors="replace") for n in ("s1", "s2"))
+        facts.update(status="pass", paste_kinds=paste_kinds, conflict_msg=conflict_msg, denied_msg=denied_msg, uid_write_denied_verified=uid_denied,
+                     copy_sha256=post2["locked_dst/keep.txt"]["sha256"], reopened_selected=selected, adopted=adopted)
+    except AssertionError as exc:
+        facts.update(status="fail", reason=str(exc))
+    finally:
+        restore_tree_perms(rdir)
+        terminate_tree(host_proc)
+        time.sleep(0.3)
+        unix_txt = pathlib.Path("/proc/net/unix").read_text(encoding="utf-8", errors="replace")
+        facts["listener_gone"] = endpoint not in unix_txt
+        facts["leftover_processes"] = any(str(rdir) in line and "verify_spark_files" not in line
+                                          for line in subprocess.run(["ps", "-eo", "args="], capture_output=True, text=True).stdout.splitlines())
+    facts["elapsed_ms"] = round((time.monotonic_ns() - t0) / 1e6, 1)
+    if facts.get("status") == "pass" and (not facts["adopted"] or not facts["listener_gone"] or facts["leftover_processes"]):
+        facts.update(status="fail", reason="the host did not adopt the window, or a listener or process of this run survived")
+    return facts
+
+
+def run_x11_mode(root: pathlib.Path, mode: str, render_mode: str = "independent", track: str = "a2r") -> dict[str, Any]:
+    if mode == "a2r-prepare" or mode == "a2r-negatives" or mode == "a2r-window-negatives" or mode in flow.CASES or mode in ("a2r-independent", "a2r-rq", "a2r-rq-probe", "a2r-download-service"):
         # PLAN-009: the A2R app is a real package with a real window (tests/a2r_window_flow.py).
         # The former branch returned a fixed "blocked" for these modes; see docs/specs for the history.
         if mode == "a2r-prepare":
@@ -950,8 +1108,18 @@ def run_x11_mode(root: pathlib.Path, mode: str, render_mode: str = "independent"
             return flow.download_service(root)
         if mode in ("a2r-independent", "a2r-rq"):
             native = os.environ.get("A2R_NATIVE_DISPLAY")
-            return flow.lifecycle(root, mode[len("a2r-"):], native, os.environ.get("A2R_NATIVE_SESSION") if native else None)
-        return flow.run(root, mode, render_mode)
+            res = flow.lifecycle(root, mode[len("a2r-"):], native, os.environ.get("A2R_NATIVE_SESSION") if native else None)
+        elif mode == "a2r-window-negatives":
+            res = flow.window_negatives(root, track, render_mode)
+        elif mode in flow.CASES:
+            res = flow.run(root, mode, render_mode, track)
+            # The open-receiver case is the A2R proof; on the AV track the same fixtures show the unwired notice.
+            if track == "av" and mode == "a2r-open-receiver":
+                res = flow.run(root, "a2r-open-unwired", render_mode, track)
+        else:
+            raise AssertionError(f"unknown mode {mode}")
+        res["identity"] = identity(track)
+        return res
 
     login = check_x11_unlocked()
     if not login.get("ok"):
@@ -1116,12 +1284,14 @@ def main() -> int:
             *flow.CASES,
             "a2r-rq-probe",
             "a2r-download-service",
-            "a2r-independent",
-            "a2r-rq",
+            "a2r-window-negatives",
+            "av-rq-files",
         ],
     )
     ap.add_argument("--render-mode", choices=("independent", "rq"), default="independent",
                     help="window of the a2r-* file-operation cases (default: independent)")
+    ap.add_argument("--track", choices=("a2r", "av"), default="a2r",
+                    help="build under test for the window cases: the packaged A2R ELF or the checked AV source (default: a2r)")
     args = ap.parse_args()
     root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -1137,14 +1307,27 @@ def main() -> int:
         res = run_v04(root)
     elif args.mode == "v05":
         res = run_v05(root)
+    elif args.mode == "av-rq-files":
+        rdir = root / "mode-av-rq-files-display"
+        rdir.mkdir(parents=True, exist_ok=True)
+        with flow.PrivateDisplay(rdir) as display:
+            res = run_av_rq_files(root, display)
     else:
-        res = run_x11_mode(root, args.mode, args.render_mode)
-    out = root / "logs" / f"verify-{args.mode}.json"
+        res = run_x11_mode(root, args.mode, args.render_mode, args.track)
+    if isinstance(res, dict) and "identity" not in res and res.get("mode", "").startswith("a2r"):
+        res["identity"] = identity(args.track)
+    out = root / "logs" / f"verify-{args.mode}{'' if args.track == 'a2r' or not res.get('mode', '').startswith('a2r') or args.mode in ('a2r-prepare', 'a2r-negatives', 'a2r-rq-probe') else '-' + args.track}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(res, ensure_ascii=False, indent=2))
     if res.get("status") == "pending_unlocked_x11":
         return 2
+    # A case that passed its body but whose claims are not on disk is a failure.
+    if isinstance(res, dict) and res.get("status") == "pass" and isinstance(res.get("audit"), dict) and res["audit"].get("ok") is not True:
+        res["status"] = "fail"
+        res["reason"] = "audit: " + str(res["audit"].get("error"))
+        out.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res.get("status") in ("pass", "blocked") else 1
 
 
