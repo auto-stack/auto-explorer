@@ -1113,9 +1113,6 @@ def run_x11_mode(root: pathlib.Path, mode: str, render_mode: str = "independent"
             res = flow.window_negatives(root, track, render_mode)
         elif mode in flow.CASES:
             res = flow.run(root, mode, render_mode, track)
-            # The open-receiver case is the A2R proof; on the AV track the same fixtures show the unwired notice.
-            if track == "av" and mode == "a2r-open-receiver":
-                res = flow.run(root, "a2r-open-unwired", render_mode, track)
         else:
             raise AssertionError(f"unknown mode {mode}")
         res["identity"] = identity(track)

@@ -18,7 +18,7 @@
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
 use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source, filter_group, same_path, volume_root_of, keepboth_candidate, conflict_decision, json_escape_str, split_ratio_pct, batch_err_fields, schedule_thumb_queue, sort_int_asc, sort_int_desc, packed_dir_size_sort
-use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch, fs_dir_size_page
+use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, fs_open, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch, fs_dir_size_page
 use fpack.fp_download_button: FpDownloadButton
 use fpack.fp_download_list: FpDownloadList
 
@@ -5672,7 +5672,8 @@ if !target_path.contains("demo://") {
                 .view_total = kept
                 .total_size_str = .dc_tsize[hit_k]
                 .filter_summary = .dc_fsum[hit_k]
-                let hit_l List = json.parse(.dc_idx_json[hit_k])
+                let idx_s str = .dc_idx_json[hit_k]
+                let hit_l List = json.parse(idx_s)
                 .view_indices = hit_l
                 .view_cache_key = ck
                 let fcs str = .dc_fcounts[hit_k]
@@ -5897,7 +5898,7 @@ if !target_path.contains("demo://") {
                     .dc_fsum = []
                     .dc_fcounts = []
                 }
-                let fc_join str = folders.str() + "," + docs.str() + "," + pictures.str() + "," + media.str() + "," + code.str() + "," + archives.str() + "," + others.str()
+                let fc_join str = all_count.str() + "," + folders.str() + "," + docs.str() + "," + pictures.str() + "," + media.str() + "," + code.str() + "," + archives.str() + "," + others.str()
                 .dc_keys.push(ck)
                 .dc_idx_json.push(sidx_json)
                 .dc_counts.push(kept)
@@ -11011,10 +11012,15 @@ if !target_path.contains("demo://") {
                     .NavTo(r.path)
                 } else {
                     if Env.track() == "ace" {
-                        // PLAN-018：ACE/AV 轨的应用代码与后端宿主操作表都没有进程启动能力
-                        // （EXPLORER-018-AV-OPEN），打开保持未接线，只如实提示。
-                        .toast_kind = "info"
-                        .toast_msg = "此运行环境尚不支持打开文件"
+                        let target str = r.path
+                        let res = fs_open(target).wait
+                        if res.ok {
+                            .toast_kind = "info"
+                            .toast_msg = "已请求系统默认程序打开: " + r.name
+                        } else {
+                            .toast_kind = "error"
+                            .toast_msg = res.error
+                        }
                         return
                     }
                     if Env.track() != "vm" {
@@ -11495,7 +11501,7 @@ if !target_path.contains("demo://") {
         }
 
         .OpenSelected -> {
-            if !.addr_editing && !.rename_open && !.new_modal_open && !.confirm_del_open && !.more_open && .selected_id >= 0 {
+            if !.addr_editing && !.rename_open && !.new_modal_open && !.confirm_del_open && !.confirm_multi_open && !.paste_conflict_open && !.quick_view_open && !.more_open && .ctx_id < 0 && .selected_id >= 0 {
                 .OpenItem(.selected_id)
             }
         
