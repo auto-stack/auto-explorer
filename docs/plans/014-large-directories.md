@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-014
-status: execution_done
+status: reviewed
 feature_name: "大目录加载与交互性能"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -77,7 +77,7 @@ PLAN-011 给出测量方法及能力证据，PLAN-013 定义面板身份和状�
 - [x] T-02 · work · T-01 后实现数据批次、失效、重试及客户端兼容，核对所有消费者（AC-01、02）。
 - [x] T-03 · work · T-02 后拆分 RefreshView、GrowRender、ToggleSel 与 SelectResults，验证有界行数、排序缓存及媒体排队（AC-03）。
 - [x] T-04 · work · T-03 后新增 `tests/test_large_directory.py`，仅测大目录加载时的双侧响应并与基线对比，回写 §5 规范（AC-01 至 AC-04）。
-- [ ] T-05 · review · T-04 后冻结候选，独立核对 §6、AC-01 至 AC-04，结论写入 §9（AC-05）。
+- [x] T-05 · review · T-04 后冻结候选，独立核对 §6、AC-01 至 AC-04，结论写入 §9（AC-05）。
 - [ ] T-06 · merge · T-05 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-06）。
 
 ## 9. 复审记录
@@ -149,6 +149,8 @@ PLAN-011 给出测量方法及能力证据，PLAN-013 定义面板身份和状�
 
   - **AC-04 诚实结论**：`all_targets_met` 为真的组数 0/7（为真组：无）；其余 7 组 `all_targets_met=false`（500 首屏含元数据、5000 首屏含元数据、5000 size 排序、5000 隐藏切换、5000 过滤、10000 排序（size）、10000 名称过滤），未达布尔项明细：500 首屏含元数据 未达布尔项 `['nav_first_meta_internal_le_target']`；5000 首屏含元数据 未达布尔项 `['cold_p50_le_target', 'cold_p95_le_target']`；5000 size 排序 未达布尔项 `['cold_p50_le_target', 'cold_p95_le_target']`；5000 隐藏切换 未达布尔项 `['cold_p50_le_target', 'cold_p95_le_target']`；5000 过滤 未达布尔项 `['cold_p50_le_target', 'cold_p95_le_target']`；10000 排序（size） 未达布尔项 `['cold_p50_le_target', 'cold_p95_le_target']`；10000 名称过滤 未达布尔项 `['cold_p50_le_target', 'cold_p95_le_target']`。**未达目标项一律记 `false`，绝无冒称通过**（含 500 `NavTo` 内部 `ms_first_meta` 若 >150ms 时 `nav_first_meta_internal_le_target=false`，及 5000/10000 冷全量 size 排序/名称过滤高于目标 ms 项）。样本 `(nc,nh)` 受 ≤10s 纪律约束小于 A 外部 n=20，已逐组字面量写死并给 raw 数组与 `view_total` 一致性证明；`A_baseline_external_ms` 在 `10000_*` 组为空对象（A 无 10000 可达基线）已如实保留，仅 `5000_*` 组引用 A 的 500 外部基线作参考对照。
   - **保留边界与未测清单（与 SPEC/DESIGN 一致，拟登记 AutoOS 债务台账）**：(1) 外部并发双 `.wait` 挂起超过 11s 不结算（宿主多实例并发 park 限制），`panel_id+req_seq` 双守卫与 `stale_dropped_total` 已静态+顺序/面板 ID 证据验证但并发乱序动态竞态未触发；(2) >480 未补齐属性非自动后台补齐（`EnrichChunk` 显式补齐），未覆盖下标 `size_str='--'`、`d_isdir=false` 占位还影响种类过滤与目录优先分类（补齐后需派生刷新恢复）；(3) `name` 快路径为字典序目录优先非数字自然序、`fk==0` 不累计 `total_bytes`；(4) `running` 自动推进按 250ms 定时器与外层宿主帧节奏推进，`Tick` 步长 2000；(5) 性能用例对机器外部并发编译/测试负载敏感（单次 AV 10k 派生循环为 CPU 密集），本报告同时给出各轮占用门等待与 CPU 占用记录，若复审遇外部突发构建按 test-discipline 有界等待后重跑；(6) Vue 轨与 Linux ARM64 A2R 包未测（既有阻断 `OS108-EXPLORER-A2R-EMITTER-GAPS`），物理 `SendInput` 未重测（MCP `autoui_state`/fixture/`msg` 车道）；(7) PLAN-011–017 统一全套 Explorer 回归按 ROADMAP 留待七项全部归档后独立执行一次，本轮未重跑他计划套件。
+
+- 2026-12-23 · stage: review · review_scope: final · PLAN-014 r2 · outcome: pass（Round 2）· status: reviewed · current_step: 5/6（T-01..T-05 勾，T-06 待 merge）· reviewed_commit `993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`（修复实现 `impl_fix` `878ceed801f00d0bef8cd767757549aaafb1c09a`，`impl_fix..993b9fe` 仅 Plan 文档；基线 `0b3152a91e4352aff3161cf5fb189e30bcf3e291`，Round 1 `6d99e2f` `needs_fix` 历史保留）· 独立复审两轮同一评审员、未改代码/测试/规范/Plan、无 git 变更命令 · 工具 debug `3b63eeac…7df4b` 未重编、未跑 `--prepare`、`cache_ready` 各轮与探针前后均 true、工具 SHA 与文件 SHA 一致 · 本人亲跑默认配置完整 `python -B tests/test_large_directory.py -v` 三轮：R1 `Ran 36 tests in 123.039s` OK（逐例 2.079572–5.768548s）、R2 `Ran 36 in 122.492s` OK（2.000231–5.811640s）、R3 `Ran 36 in 122.819s` OK（2.032503–5.991299s）；三轮 0 fail/0 error/0 skip，36/36 精确 ≤10s、`lazy_compiles=0`、`owner_fails=0`、`ok_before_budget=True`（F1 开测前经 60s 有界占用等待后仍有 2 个外部 rustc 但全部通过；F3 有界等待 10s）。另跑无亲和性诊断轮 `PLAN014_CPU_AFFINITY_MASK=0`：36/36 仍 ≤10s（max 9.507459s）但 `test_ac04_10000_sort_cold_hot` 在外部 rustc 窗口内层 `BenchDerive` 超时失败，已保留不隐藏，佐证亲和性仅降尾抖非藏超 10s · F-01..F-04 closure：自写预热潮根 handler 探针（全部 lazy=0/owner=0）在 8001 实测自然定时 4 次 Tick（+2000/次）完成至 8001 并自动停表（空闲 1s tick_count 冻结），F-03 原 `EnrichChunk(0)` 后陈旧 120 视图经 `SelectAll` 先刷新为 7734 并走 5000 上限拒绝（不再静默选 120）且过滤 `file-01` 精确选中 900 项集合一致；F-04 `lp_tok+nav_pid` 与 `m_tok+m_pid` 双守卫核对成立、`l_panel_id != r_panel_id`、`l_req_seq` 不变、左暂停下 R 搜索隔离实测通过 · `BenchDerive` 6 数组同步清空与 `view_total_verified` 全部核对相等；`packed_dir_size_sort` 负哨兵/0..510/511 回退与 20k 随机模型对拍零差异；CPU 亲和性 `0xF0` 披露充分裁定接受 · AC-04 最近秩复算一致、7 组 `all_targets_met` 全 false 无冒称通过（500 `ms_first_meta` 162–179ms 未达 150，5000 `ms_first_meta` 324–333ms 达 400，冷 sort/filter 多项未达；`nc/nh` 多处为 1 与内部派生口径已披露）· N-1..N-5 基本闭环，N-6 小样本/缩略图窗口与 >480 `d_isdir` 影响分类等边界接受并入 DEBTS · 并发乱序双挂起动态触发仍因宿主限制未测（双守卫已静态+面板 ID 证据覆盖）· next: merge（T-06 / AC-06），归档、报告（如实写 AC-04 未达与口径/样本局限）、ROADMAP 链接、推送 origin/main 核对、AutoOS pin 与 DEBTS、清理/retention，PLAN-011–017 统一回归按 ROADMAP 留待七项全归档后 · 详见 [plan-014 终审](../reviews/plan-014.md) §8。
 
 ## 10. 待澄清事项
 
