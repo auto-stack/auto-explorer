@@ -3,6 +3,7 @@
 - **来源计划**：[PLAN-008](../plans/archive/008-m35-spark-file-manager.md)（M3.5 S5b · C04）
 - **适用平台**：Linux AArch64（`spark-805f`，X11 解锁会话）
 - **来源计划（增补）**：[PLAN-009](../plans/archive/009-m3-explorer-a2r-file-flows.md)（A2R 真窗与失败保护，见 §6）
+- **来源计划（增补）**：[PLAN-018](../plans/archive/018-m35-spark-window-file-operations.md)（首发文件打开与 RQ 窗内业务，§3、§6）
 - **对应源码**：`src/front/app.at`、`src/front/components/fs_util.at`、`src/back/api.at`、`src/back/downloads.at`
 
 ## 1. 运行拓扑与隔离边界
@@ -26,7 +27,7 @@
 | 同名冲突 | `impl_copy` / `impl_move` / `impl_rename` 直接拒绝（`toast_kind="error"`，源与旧目的不变） | `PasteConflictResolve`（`overwrite` / `keepboth` / `skip` 弹窗；PLAN-013 起由 `conflict_decision` 先算路由，且同路径/自嵌在弹窗前拦截） |
 | 跨面板与批量复制/移动（PLAN-013） | 显式固定 `xfer_target_dir` + `job_queue`，按每批 80 项分块经 `json.stringify` 调后端 `fs_transfer_batch` → `impl_transfer_batch` 逐条走 `impl_copy`/`impl_move`（分块规避后端单入口 100 万指令步预算与前端二次方字符串拼接开销，前端聚合 ≤500 项逐项结果） | 同一 `job_queue` 与固定 `xfer_target_dir` 进入 VM `PasteLoop`/`PasteOne` 内联原生复制/移动；专用跨栏命令不写剪贴板 |
 | 大目录传输与取消 | 经 `impl_copy` 同步递归复制完成（`V-04` 205 项全量对账一致）；批量传输上限 500（超限整批拒绝不截断） | 200 项 `Tick` 分片 `xfer` 队列与 `XferCancel`；批量上限同为 500 |
-| 系统打开 / B06 原生对话框 | `OpenItem` 提示 `"文件打开仅在 VM 轨可用 — 请使用 auto run -r vm"` | 宿主打开路径 |
+| 系统打开 | AV 独立构建（`Env.track()=="ace"`）提示 `"此运行环境尚不支持打开文件"`：该轨应用与 ACE 后端都绑定不到 `process`，无宿主进程能力（EXPLORER-018-AV-OPEN，打开未验）；其他非 VM 轨保持 `"文件打开仅在 VM 轨可用 — 请使用 auto run -r vm"` | `OpenItem` 先验目标存在，再以单参数 `xdg-open <路径>`（Windows `cmd /c start "" <路径>`）请求系统默认程序；`spawn` 非 0 提示 `"打开失败，找不到系统打开程序: <名>"`，成功只提示 `"已请求系统默认程序打开: <名>"` |
 
 > 本文档严格按实际命中路径声明，不将 VM 轨分支能力记为 ACE 轨已实测。
 
@@ -73,10 +74,11 @@ A2R 轨取 `Env.track() == "vm"`（rust-ui 代码生成把 `Env.track()` 折叠�
 - **粘贴如实**：复制或移动后以目标是否存在为准。写入 `0o555` 目录失败时提示 `复制失败（权限被拒绝）: <名>`，源件保留，恢复权限后同一操作成功。旧包对拒写粘贴报 `已粘贴`。
 - **缺服务**：未配置 `AUTO_GET_DAEMON` 时，下载面板与提交都提示 `未配置下载服务地址`，不产生文件。
 - **真实下载链**：auto-get 的托管 `downloads-service`（`downloads.fpack/1`，`DOWNLOADS_HOSTED=1`，策略文件限定目录范围与凭据）监听回环时，Explorer 以 `DOWNLOADS_FP_CRED` 提交受控的回环文件，落盘字节与源一致。面板打开期间任务列表轮询，一旦有任务结束就重读当前目录，下载的文件不经离开再进入即出现在列表中。
-- **打开文件**：双击文件在 A2R 轨走到宿主打开分支，当前按 Windows `cmd /c start` 调用，Linux 开发包上只留提示，文件不变。真实文件关联未验，交 C06。
+- **打开文件（PLAN-018）**：A2R 轨双击与 Enter（列表容器的 `onkeydown.enter`）都走 §3 的系统打开分支。在 Linux 开发包的真实窗口里，用隔离的 XDG 关联接收方取证：中文、空格、引号路径逐字送达，接收方记录的路径与文件字节和磁盘一致；无关联类型、目标已消失、确认弹窗占焦时均无接收记录、文件不变。成功提示只说“已请求”，不代表接收方已打开。旧包在 Linux 上只留 `cmd /c start` 提示。真实发行包关联与菜单仍交 C04-A。AV 独立构建无进程能力，打开保持未验。
+- **RQ 窗业务（PLAN-018）**：打包 A2R 的 RQ 窗里，复制（字节一致）、同名拒绝（应用有应答且整树不变）、同 UID 不可写目录拒绝（先证目录确实不可写）、恢复权限后重试落盘、剪切移动，均以磁盘判定通过（3 次连跑，394～423 s）；Enter 打开同样送达接收方。AV 构建的 RQ 窗经脚本通道取得同一组结果（复制、`已存在同名项目`、`复制失败（权限被拒绝）`、恢复、重开可见）。RQ 窗读不回状态，判定只靠落盘、接收方记录与面包屑变化；其输入迟注册、首个事件需下一个事件冲刷、右键菜单位置不稳（EXPLORER-018-RQ-INPUT），所以这些用例慢且打开用例不稳。
 - **launch-dev 契约**：无效 ELF 与错包在任何进程启动前被拒绝。发射器对缺失的 FeaturePack 包不报错（`rc=0`），只在编译期失败，产品必须与 `auto-get` 并列。
-- **RQ 窗**：宿主 `rqhost` 采纳窗口、出首帧、退出后监听消失均成立。新建文件夹可经真实输入完成：工具栏按钮与键入到达应用，提交后目录落盘（连跑 5 次均成，8.3～9.3 s）。RQ 宿主逐帧转交输入，点击偶有丢失，其余文件操作在 RQ 窗保持待验。
-同包在 ACE 轨（`tests/ace_acceptance.py`、`v01`～`v05`、`av-independent`）复跑结果与各例耗时见 [PLAN-009 §9](../plans/archive/009-m3-explorer-a2r-file-flows.md)。§5 的“下载全链路不在本案范围”自本节起由真实下载链一条承接；`av-rq` 本机未跑。
+- **RQ 窗**：宿主 `rqhost` 采纳窗口、出首帧、退出后监听消失均成立；宿主在末窗关闭时自行退出，每次启动需新宿主。新建文件夹可经真实输入完成：工具栏按钮与键入到达应用，提交后目录落盘（连跑 5 次均成，8.3～9.3 s）。RQ 宿主逐帧转交输入，点击偶有丢失；文件业务见下条。
+同包在 ACE 轨（`tests/ace_acceptance.py`、`v01`～`v05`、`av-independent`、`av-rq`）复跑结果与各例耗时见 [PLAN-009 §9](../plans/archive/009-m3-explorer-a2r-file-flows.md) 与 [PLAN-018 §9](../plans/archive/018-m35-spark-window-file-operations.md)。§5 的“下载全链路不在本案范围”自本节起由真实下载链一条承接。错窗、断宿主与伪造记录的拒收由 `a2r-window-negatives` 反控覆盖。
 
 **PLAN-013 增补边界（2026-12-22）**：
 

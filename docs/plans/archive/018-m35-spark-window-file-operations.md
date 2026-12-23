@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-018
-status: reviewed
+status: archived
 feature_name: "M3.5 S5b · Explorer 首发文件打开与 RQ 窗内业务"
 author: [Codex, ZCode]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -18,7 +18,7 @@ total_steps: 6
 
 ## 0. 变更摘要
 
-补齐 027-file-manager 的第 64、66、70 行，保留已通过的独立窗操作，明确第 68 行打开仅提示的边界。 2026-12-22 用户仅授权规划，未授权开工。原 [OS-105](../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 保持归档，历史状态原样保存。
+补齐 027-file-manager 的第 64、66、70 行，保留已通过的独立窗操作，明确第 68 行打开仅提示的边界。 2026-12-22 用户仅授权规划，未授权开工。原 [OS-105](../../../../auto-os/docs/plans/archive/105-m35-spark-apps-acceptance.md) 保持归档，历史状态原样保存。
 
 ## 1. 目标
 
@@ -26,7 +26,7 @@ total_steps: 6
 
 ## 2. 架构方案
 
-沿用现有应用事件、文件服务和产品窗口驱动，按后端分别追到文件系统和打开接收方。用隔离的关联处理程序接收测试文档，不修改用户默认关联。共用工具消费 [OS-110](../../../auto-os/docs/plans/110-m35-spark-window-validation.md)。
+沿用现有应用事件、文件服务和产品窗口驱动，按后端分别追到文件系统和打开接收方。用隔离的关联处理程序接收测试文档，不修改用户默认关联。共用工具消费 [OS-110](../../../../auto-os/docs/plans/110-m35-spark-window-validation.md)。
 
 ## 3. 技术栈
 
@@ -34,10 +34,10 @@ Spark Linux/aarch64，AutoLang、AutoUI、AV、A2R、X11/Xvfb、RQ、Python 3。
 
 ## 4. 需求分析与背景调查
 
-- [M3.5 S5b](../../../auto-lang/docs/design/strategy/v06-m35-delivery-roadmap.md#s5b) · [联合排期](../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#spark) · [首发范围](../../../auto-os/docs/specs/release/m3-release-app-scope.md) · [OS-105 报告](../../../auto-os/docs/reports/plan-105.md)。
-- [原始台账](../../../auto-os/docs/reports/plan-105-spark-ledger.json) 绑定 auto-os `09a90ca8`。文中序号按 `rows` 从 1 起，复验按入口、后端、窗型、场景与采用版本匹配。非首发 89 行按 2026-12-22 裁定移交 [M8 完成后](../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#after-m8)，不扩大本案范围。
-- [Explorer-009 §3](../reports/plan-009.md)、[文件操作规范 §3～6](../specs/spark-file-operations.md)。旧版本 `b88dcdd1` 的 AV 独立窗打开只提示，AV-RQ 当轮缺 CLI，A2R-RQ 仅真实新建文件夹。第 68 行 A2R 独立窗的打开也只核过提示。旧主线与 `f01a2310` 之间布局、路径、过滤和焦点已有变化。
-- 对照 `src/front/app.at` 的 `OpenItem`、`OpenSelected` 与 `src/back/api.at`。T-01 先核 013～017 的布局、预览及传输改动，尤其 [016](016-search-transfers.md)。重合源文件只保留一个写入者。接 OS-110 T-02 样例后可与另外两款并行，不依赖 Launcher 业务计划。
+- [M3.5 S5b](../../../../auto-lang/docs/design/strategy/v06-m35-delivery-roadmap.md#s5b) · [联合排期](../../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#spark) · [首发范围](../../../../auto-os/docs/specs/release/m3-release-app-scope.md) · [OS-105 报告](../../../../auto-os/docs/reports/plan-105.md)。
+- [原始台账](../../../../auto-os/docs/reports/plan-105-spark-ledger.json) 绑定 auto-os `09a90ca8`。文中序号按 `rows` 从 1 起，复验按入口、后端、窗型、场景与采用版本匹配。非首发 89 行按 2026-12-22 裁定移交 [M8 完成后](../../../../auto-lang/docs/design/strategy/v06-m3-m35-execution.md#after-m8)，不扩大本案范围。
+- [Explorer-009 §3](../../reports/plan-009.md)、[文件操作规范 §3～6](../../specs/spark-file-operations.md)。旧版本 `b88dcdd1` 的 AV 独立窗打开只提示，AV-RQ 当轮缺 CLI，A2R-RQ 仅真实新建文件夹。第 68 行 A2R 独立窗的打开也只核过提示。旧主线与 `f01a2310` 之间布局、路径、过滤和焦点已有变化。
+- 对照 `src/front/app.at` 的 `OpenItem`、`OpenSelected` 与 `src/back/api.at`。T-01 先核 013～017 的布局、预览及传输改动，尤其 [016](../016-search-transfers.md)。重合源文件只保留一个写入者。接 OS-110 T-02 样例后可与另外两款并行，不依赖 Launcher 业务计划。
 
 ## 5. 详细设计
 
@@ -49,7 +49,7 @@ Spark Linux/aarch64，AutoLang、AutoUI、AV、A2R、X11/Xvfb、RQ、Python 3。
 
 SD-01 · 拟修订 `docs/specs/spark-file-operations.md` §3、§6。将 Linux 开发包仅提示的边界更新为实际支持的文件打开与失败保护，记录两种 RQ 的业务依据和覆盖范围。关联 AC-02、03。
 
-**路线交接**　交 [OS-111](../../../auto-os/docs/plans/111-m35-aunix-arm64-first-apps.md) 与 1420 三行对应的文件、接收方和回收证据。真实发行包关联与菜单仍走 C04-A。 由排期维护者更新 S5b 分工与采用版本，产品计划不并发改联合排期。Windows/x86-64 与 Aunix/x86-64 均由 Win 集中验收，不作为本案归档条件。
+**路线交接**　交 [OS-111](../../../../auto-os/docs/plans/111-m35-aunix-arm64-first-apps.md) 与 1420 三行对应的文件、接收方和回收证据。真实发行包关联与菜单仍走 C04-A。 由排期维护者更新 S5b 分工与采用版本，产品计划不并发改联合排期。Windows/x86-64 与 Aunix/x86-64 均由 Win 集中验收，不作为本案归档条件。
 
 ## 6. 测试设计
 
@@ -77,7 +77,7 @@ SD-01 · 拟修订 `docs/specs/spark-file-operations.md` §3、§6。将 Linux �
 - [x] T-03 · work · 接 T-02，扩展 §5 两套验证器及真实输入，核落盘与恢复。V-02、03，AC-02、03。
 - [x] T-04 · work · 接 T-03，按三行及第 68 行受影响部分跑实窗回归与错窗反控，交同版结果。V-01～04，AC-01～03。
 - [x] T-05 · review · 接 T-01～04，独立复核 AC-01～03 与 §6 全部正反例，查遗漏、告警、回收及规范影响，填写 §9 与影响字段。AC-04。
-- [ ] T-06 · merge · 接 T-05 通过，核冻结差额及必要复验，落实 §5，新增 `docs/reports/plan-018.md`，交接并归档至 `docs/plans/archive/`。核材料与进程归属，按仓规清理。AC-05。
+- [x] T-06 · merge · 接 T-05 通过，核冻结差额及必要复验，落实 §5，新增 `docs/reports/plan-018.md`，交接并归档至 `docs/plans/archive/`。核材料与进程归属，按仓规清理。AC-05。
 
 ## 9. 复审记录
 
@@ -119,13 +119,17 @@ SD-01 · 拟修订 `docs/specs/spark-file-operations.md` §3、§6。将 Linux �
 
 **本轮自纠**　反控先揭出验证器自身三处缺陷：`a2r-window-negatives` 未进分派、落到通用生命周期分支 4 s 报通过；控制用例抛错后未取后置快照，「磁盘不变」形同虚设；审计只查「声称的打开在接收记录里」，不查反向。均已修并复跑。另清理了测试文件里因拼接编辑产生的重复定义（期间若干 RQ 运行跑的是旧代码，已作废不计）。
 
-2026-12-23 · stage: review · PLAN-018 r1 · outcome: `needs_fix` → 整改完成待复审 · 绑定 `reviewed_commit` `ab06af1`（基线 `33bdf18`）· 独立复审 `review018`（separate subagent，只读＋私有显示复跑）· [正式复审](../reviews/plan-018.md)。阻断两项：F-1 新增用例超 10 秒门禁；F-2 V-04 伪造记录组只在 A2R 独立窗跑全，其余组合内嵌真实用例失败后落到 AV 分支、§9 误记 4/4。另更正 §9 五处记录（旧 v02、RQ 双击口径、`ace_acceptance` 为间歇、auto-man 哈希、错名 JSON）。
+2026-12-23 · stage: review · PLAN-018 r1 · outcome: `needs_fix` → 整改完成待复审 · 绑定 `reviewed_commit` `ab06af1`（基线 `33bdf18`）· 独立复审 `review018`（separate subagent，只读＋私有显示复跑）· [正式复审](../../reviews/plan-018.md)。阻断两项：F-1 新增用例超 10 秒门禁；F-2 V-04 伪造记录组只在 A2R 独立窗跑全，其余组合内嵌真实用例失败后落到 AV 分支、§9 误记 4/4。另更正 §9 五处记录（旧 v02、RQ 双击口径、`ace_acceptance` 为间歇、auto-man 哈希、错名 JSON）。
 
 **F-1 裁决**　2026-12-23 用户（zhaopuming，经本会话答复）书面豁免本案新增真窗与 RQ 用例的 10 秒上限：`a2r-open-receiver`、`a2r-rq-open`、`a2r-rq-open-unwired`、`a2r-open-unwired`、`a2r-rq-files`、`a2r-window-negatives`、`av-rq-files`。理由：RQ 窗口逐帧推进、输入迟注册需重试，压不进 10 秒；耗时已按实测逐项披露，豁免不免除披露义务。v01 为既有用例、本案只放宽拍点，按既有义务如实报告，不在豁免内。
 
 **F-2 整改**　`window_negatives` 不再回退：A2R 轨按窗型选真实用例（独立窗 `a2r-open-receiver`、RQ `a2r-rq-open`），真实用例未通过即控制失败；允许一次重试并记录每次结果；伪造组六项在两种窗型各跑一遍。AV 轨明确标注只做合成记录检查。修复后复跑：A2R 独立窗、A2R-RQ 全组通过；AV 两种窗型通过（合成）。A2R-RQ 的内嵌真实打开在修复前一次复跑中失败（接收方未收到第二个文件），即 RQ 打开用例本身不稳（复跑 6 次中 2 败），已计入 EXPLORER-018-RQ-INPUT。
 
-2026-12-23 · stage: review · PLAN-018 r1 · outcome: `pass` · 绑定 `reviewed_commit` `753cf19`（实施 `ab06af1` ＋ 修复 `753cf19`；`9754b8f` 为文档）· 同一独立复审 `review018` 第二轮，详见 [正式复审](../reviews/plan-018.md) 复审回执节。F-1 由用户书面豁免；F-2 修复经复审自行复跑 A2R-RQ 反控通过（内嵌真实用例首试通过、六项全真），一次重试被判可接受（两次结果均记录）。产品代码自 `ab06af1` 未变，第一轮功能证据沿用。next: merge（T-06，AC-05）。
+2026-12-23 · stage: review · PLAN-018 r1 · outcome: `pass` · 绑定 `reviewed_commit` `753cf19`（实施 `ab06af1` ＋ 修复 `753cf19`；`9754b8f` 为文档）· 同一独立复审 `review018` 第二轮，详见 [正式复审](../../reviews/plan-018.md) 复审回执节。F-1 由用户书面豁免；F-2 修复经复审自行复跑 A2R-RQ 反控通过（内嵌真实用例首试通过、六项全真），一次重试被判可接受（两次结果均记录）。产品代码自 `ab06af1` 未变，第一轮功能证据沿用。next: merge（T-06，AC-05）。
+
+2026-12-23 · stage: merge · PLAN-018 r1 · outcome: pass · 交付提交 `ab06af1` → `753cf19` → `7991cc6`（均在 `main`，无变基）。SD-01 已落 `docs/specs/spark-file-operations.md` §3、§6；报告 [plan-018](../../reports/plan-018.md)；计划归档。
+
+**清理回执**　`$HOME/autostack/plan-artifacts/plan-018/auto-explorer/r1/`（26 GB：重建工具、源码、cargo 中间物、A2R 包、各用例目录与帧、复审根）已删除，只留 `r1/evidence-018/`（约 952 KB：各模式结果 JSON 与输出、日志、运行脚本、包记录），在保留登记 `plan-artifacts/.retention/policy.json` 记为 `held`。本会话遗留的 43 个 `auto-ui-tool` 辅助进程（`auto run` 启动的 MCP 服务，随二进制删除成为孤儿）已终止；各用例的退出检查只按用例目录匹配参数，未覆盖工具路径，记 EXPLORER-018-TOOL-LEAK。无独立工作树与分支。计划内两条指向 auto-os `110`/`111` 计划的链接在当前 auto-os 检出中不存在（规划时即如此，属他仓文档，未改）。
 
 ## 10. 待澄清事项
 
