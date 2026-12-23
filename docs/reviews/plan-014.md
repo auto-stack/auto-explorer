@@ -2,22 +2,24 @@
 
 - Plan / revision：`PLAN-014` / r2（`docs/plans/014-large-directories.md`，`plan_revision: 2`）
 - review_scope: final
-- outcome: **needs_fix**（Plan AC-05 独立终审；正式套件三轮完整 `-v` 连跑均未达到 35/35 ≤10.000s，共 4 个不同用例超 10s 预算；另独立发现并动态/代码证实非 VM 真实 UI 推进断链 F-02、加载完成后静默部分全选 F-03、跨面板过期回包令牌守卫回退 F-04 三个产品/合同级阻断缺陷）
-- reviewer: 独立终审子代理（未参与 PLAN-014 的设计、实现或 Plan 编写；评审全程未修改任何产品代码、测试、SPEC、README、DESIGN、ROADMAP 或 Plan 文件，未执行任何改变 git 状态的命令（无 `add/commit/checkout/reset/stash/clean` 等），未终止或触碰任何其他会话进程；仓库内唯一写入文件为本文档 `docs/reviews/plan-014.md`，保持未提交；全部日志、脚本、探针与 JSON 证据均写入仓外 `D:/autostack/plan-artifacts/plan-014/explorer/review-evidence/`）
-- reviewed_commit: `6d99e2f13a4624f4327cc511ee3836e80bd85aac`（实现提交 `a22765f75fe483d628a08a59a883c7dc107ac80f`，Plan 回执文档提交 `6d99e2f`；`git diff --name-only a22765f..6d99e2f` 实测仅 `docs/plans/014-large-directories.md`）
-- base: `0b3152a91e4352aff3161cf5fb189e30bcf3e291`（Plan 启动基线；`0b3152a..HEAD` 共 2 个提交即 `a22765f` 与 `6d99e2f`；评审期间实测本地引用 `origin/main` 亦指向 `6d99e2f`）
-- worktree / branch：独立检出 `D:/autostack/auto-explorer`，分支 `main`。进入时、三轮正式套件与全部探针结束后均实测 `HEAD=6d99e2f13a4624f4327cc511ee3836e80bd85aac`、`git status --short` 为空；写入本文档后仅新增未跟踪项 `?? docs/reviews/plan-014.md`（测试以 `-B` 运行，未产生未忽略的仓库文件变动）。`src/front/app.at`、`src/back/api.at`、`src/front/components/fs_util.at`、`tests/test_large_directory.py` 评审后 SHA-256 与进入时完全一致。
-- 关联文档：[Plan](../plans/014-large-directories.md)（本评审未改 Plan，frontmatter 仍为 `status: execution_done`、`current_step: 4`、`total_steps: 6`，T-01..T-04 已勾、T-05/T-06 未勾，与交接给定一致）
+- outcome: **pass（Round 2，第 2 轮修复后独立复验通过）**（Round 1 阻断项 F-01..F-04 全部独立闭环：本人亲跑默认配置完整 `python -B tests/test_large_directory.py -v` 三轮均 `Ran 36 tests`、`OK`、0 fail/0 error/0 skip，108/108 次用例执行精确 `wall_s <= 10.000s`（max 5.991299s）、`lazy_compiles=0`、`owner_fails=0`、`ok_before_budget=True`，`cache_ready` 前后 true；自写预热潮根 handler 探针在 8001 上复验 F-02 自然定时推进/自动停表、F-03 `EnrichChunk(0)` 后不再静默部分全选且 900 过滤全选精确匹配，F-04 `req_seq+panel_id` 双守卫核对成立。AC-04 测量口径差异已披露且 7 组 `all_targets_met=false` 无冒称通过；剩余性能未达项与边界留归 merge 报告/AutoOS DEBTS，详见文末 §8）
+- reviewer: 独立终审子代理（两轮均未参与 PLAN-014 的设计、实现或 Plan 编写；评审全程未修改任何产品代码、测试、fixture、SPEC、README、DESIGN、ROADMAP 或 Plan 文件，未执行任何改变 git 状态的命令（无 `add/commit/checkout/switch/reset/restore/stash/push/pull/rebase/mv` 等），未终止或触碰任何其他会话进程；仓库内唯一写入文件为本文档 `docs/reviews/plan-014.md`，保持未提交，由父代理做 docs-only 提交；Round 1 证据保留于 `review-evidence/` 根目录原处未删改，Round 2 全部日志、脚本、探针与 JSON 证据写入仓外 `D:/autostack/plan-artifacts/plan-014/explorer/review-evidence/round2/`）
+- reviewed_commit: `993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`（当前有效 Round 2 绑定候选；修复实现提交 `impl_fix` `878ceed801f00d0bef8cd767757549aaafb1c09a`，Plan 回执文档提交 `993b9fe`；实测 `git diff --name-only 878ceed..993b9fe` 仅 `docs/plans/014-large-directories.md`；实测本地引用 `origin/main` 亦指向 `993b9fe`）
+- 历史 reviewed_commit：Round 1 `6d99e2f13a4624f4327cc511ee3836e80bd85aac`（Round 1 结论 `needs_fix`，原始记录见 §1–§7 与「附 A」存档节）
+- base: `0b3152a91e4352aff3161cf5fb189e30bcf3e291`（Plan 启动基线）
+- worktree / branch：`D:/autostack/auto-explorer`，分支 `main`。Round 2 进入、三轮默认完整套件、无亲和诊断轮与全部探针结束后均实测 `HEAD=993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`、`git status --short` 为空、`git diff` 为空（写入本文档前）；写入本文档后仅 `M docs/reviews/plan-014.md`（保持未提交）。四个交付源码/测试文件与工具 SHA-256 在 Round 2 跑前跑后一致。
+- 关联文档：[Plan](../plans/014-large-directories.md)（评审期间未改 Plan；进入时 frontmatter 为 `status: execution_done`、`plan_revision: 2`、`current_step: 4`、`total_steps: 6`，T-01..T-04 `[x]`、T-05/T-06 `[ ]`，§9 已含 Round 1 `needs_fix` 与 work 第 1 轮修复回执）
 
-| 文件 / 工具（评审实测，跑前跑后一致） | SHA-256 |
-|---|---|
-| `src/front/app.at` | `747397e0e622196910eb3cfac39a4c4a53c04834b040596bf5bac3e5b7cdb5c4` |
-| `src/back/api.at` | `9b3e26814ad957604faf6b8bb21cbb896549570f4dd51346f2794cf147856ee4` |
-| `src/front/components/fs_util.at` | `f980479d2f494b0d2c64f0da93f02e832baa8fd5efae2fd16b368f3ac23f3a35` |
-| `tests/test_large_directory.py` | `4c55eacc8c7bb066e990669dfe78e4eef06e303c8a2e0e044cd6292e8d186c04` |
-| 工具 `D:\autostack\auto-ui\target\debug\auto-ui-tool.exe`（debug，未重编） | `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b` |
+| 文件 / 工具 | Round 2 实测 SHA-256（`993b9fe`） | Round 1 实测 SHA-256（`6d99e2f`，历史） |
+|---|---|---|
+| `src/front/app.at` | `5660ceed5d624677ae376903451d8f4dcb3a6a10f9f487d6e568a61e156fd6de` | `747397e0e622196910eb3cfac39a4c4a53c04834b040596bf5bac3e5b7cdb5c4` |
+| `src/back/api.at` | `9b3e26814ad957604faf6b8bb21cbb896549570f4dd51346f2794cf147856ee4` | `9b3e26814ad957604faf6b8bb21cbb896549570f4dd51346f2794cf147856ee4` |
+| `src/back/api.ts` | `ed2f9a0579847601108be8cf7a86dced4074276070ed36deb2f593a4dd1546d3` | （Round 1 未单列，本轮实测） |
+| `src/front/components/fs_util.at` | `8165ce1ce946f385a18ee9518968569dfa9458ad65630d3610fe6e39db6d7d74` | `f980479d2f494b0d2c64f0da93f02e832baa8fd5efae2fd16b368f3ac23f3a35` |
+| `tests/test_large_directory.py` | `c424aaf65da458a417c8428e556193f044a2bc3d354354c142a4f48caf3a0619` | `4c55eacc8c7bb066e990669dfe78e4eef06e303c8a2e0e044cd6292e8d186c04` |
+| 工具 `D:\autostack\auto-ui\target\debug\auto-ui-tool.exe`（debug，两轮均未重编） | `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b` | `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b` |
 
-> 阅读指引与证据根目录：下文 `EVID` 均指 `D:/autostack/plan-artifacts/plan-014/explorer/review-evidence/`（全部存在、未删除任何首轮失败证据）；work 既有证据目录 `D:/autostack/plan-artifacts/plan-014/explorer/work-evidence/` 全程只读未改。仓内唯一改动是本文档。
+> 阅读指引：第 1–7 节为第 1 轮（`6d99e2f`，`outcome: needs_fix`）的原始独立终审正文，逐字原样保留（其中当时的结论、行号与哈希均指 Round 1 提交）。Round 1 原 `## 8.` 结论段正文亦 100% 原样保留于文末「附 A（Round 1 历史结论存档）」（仅为避免与下文 Round 2 章节编号 `## 8.` 重复而改该存档节标题，正文一字未改）。**当前有效结论与 Round 2 闭环证据见文末 `## 8. 第 2 轮修复后聚焦复验（Round 2）`。** Round 1 证据根目录 `EVID` 指 `D:/autostack/plan-artifacts/plan-014/explorer/review-evidence/`；Round 2 证据根目录记为 `R2DIR` = `D:/autostack/plan-artifacts/plan-014/explorer/review-evidence/round2/`；`work-evidence/` 与 Round 1 根目录证据文件全程未删除或覆盖。
 
 ## 1. 环境、机器占用与缓存/准备核验
 
@@ -369,7 +371,9 @@ A（PLAN-011，报告 `docs/reports/plan-011.md`，A 当时工具 SHA `13e77f3a�
 - `DESIGN.md` §4（:170-173）、§5（:191-194）、§6（:233）与 SPEC §1.11 大体准确记录了最终实现参数（`fs_first_batch` 480、`b0` 扫描上限 4000、`render_cap/step=12`、`dc_*` 上限 16、`meta_tag`/`dtot_key` 缓存键），但同样未披露 F-02 的「UI 无推进入口」与 F-03 的「`EnrichChunk`/`Tick` 后 `view_indices` 陈旧」问题；`DESIGN.md:194` 写「元数据补齐后…一次收敛并按 `scroll_anchor_path` 保持焦点路径」，其「元数据补齐后一次收敛」指的是缓存键 `meta_tag` 变化触发下一次 `RefreshView` 重算，不会自动在 `EnrichChunk` 尾部触发全表 `RefreshView`（SPEC:279 已明确尾部不调 `RefreshView`），两处文字连读才完整，建议修复 F-03 时把触发时机写直白。
 - Plan 冻结 frontmatter 与任务状态核对：`plan_revision: 2`、`status: execution_done`、`current_step: 4`、`total_steps: 6`，T-01..T-04 `[x]`、T-05/T-06 `[ ]`，`supersedes_spec_components: []`、`new_spec_components: []`、`touched_goals: []`（与本仓前序计划 SD 直接编辑规范文件的做法一致，无 `specs.json` 写入）。本次 `needs_fix` 后 frontmatter 不应置 `reviewed`，建议迁移见 §8。
 
-## 8. 结论、Plan 状态建议与后续关闭门
+## 附 A（Round 1 历史结论存档）结论、Plan 状态建议与后续关闭门
+
+> 本节为 Round 1（`6d99e2f`，`needs_fix`）原第 8 节正文原样存档；正文未改动一字，仅改本节标题以避免与下方 Round 2 `## 8.` 重号。当前有效结论见文末 `## 8. 第 2 轮修复后聚焦复验（Round 2）`。
 
 ### 8.1 最终裁定
 
@@ -422,3 +426,395 @@ A（PLAN-011，报告 `docs/reports/plan-011.md`，A 当时工具 SHA `13e77f3a�
 - 独立探针结果 JSON：`probe-tick-8001.json`（8001 首批、`Tick`×3、`EnrichChunk(0)`、显式 `RefreshView` 及根 `RefreshView` 探针懒编译证据）、`ac05-spotcheck-part2.json`（10000 首窗真实 `size_str` 与 `file-09999.txt` 精确尾部选中、`EnrichChunk(0)` 后 `SelectAll` 120/7734 静默部分全选）、`ac05-dual-interleaved.json`（8 步真实根左右交错 `l_*`/`r_*`/`req_seq` 快照与 `FocusPaneLeft` 探针懒编译行）。
 - 机器占用与哈希：`machine-before.json`、`occupancy-after-run3.json`、`cpu-sample-5s.json`、`procs-after-run1.json`、`sha256-before.txt`。
 - work 只读对照副本：`timings-from-work.json`、`metrics-from-work.json`（源文件在 `work-evidence/` 未改动）。
+
+
+## 8. 第 2 轮修复后聚焦复验（Round 2）
+
+- 复验身份：与 Round 1 同一独立终审子代理（两轮均未参与本计划设计与实现，修复由 work 方实施；本轮未改任何代码/测试/规范/Plan，未执行任何改变 git 状态的命令，仓库内唯一写入仍为本文档）。沿用 `test-discipline.md` 与 Round 1 标准，门槛未降低（≤10.000s 精确硬门、`lazy_compiles=0`、`owner_fails=0`、`skipped=0`、`cache_ready` 源绑定）。
+- 冻结基线与提交链：进入时 `HEAD=993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`，分支 `main`，`git status --short` 与 `git diff` 均为空；本地引用 `origin/main` 同为 `993b9fe`。`impl_fix` = `878ceed801f00d0bef8cd767757549aaafb1c09a`；实测 `git diff --name-only 878ceed801f00d0bef8cd767757549aaafb1c09a 993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3` 仅输出 `docs/plans/014-large-directories.md`。`6d99e2f..993b9fe` 共 4 个提交：`3688c25`（Round 1 Review 文档）、`b31a908`（Plan `needs_fix` 回执）、`878ceed`（有界修复实现）、`993b9fe`（Plan 修复完成回执）。原始基线 `0b3152a91e4352aff3161cf5fb189e30bcf3e291`，Round 1 被审 `6d99e2f13a4624f4327cc511ee3836e80bd85aac`。
+- 跑前、三轮默认套件、无亲和诊断轮与全部探针结束后均实测 `HEAD=993b9fe...` 不变，源码/测试文件与工具 SHA-256 与顶部 Round 2 表完全一致；写入本文档前 `git status --short` 与 `git diff` 均为空，写入后仅 `M docs/reviews/plan-014.md` 保持未提交。
+
+### 8.1 环境、机器占用、有界等待与缓存/准备核验
+
+- 工具：`D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`（debug）SHA-256 实测 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b`，两轮均未重编、未触发任何 `--release`/Cargo/rustc 构建。源码文件 SHA-256 见顶部 Round 2 列（`app.at` `5660ceed…`、`api.at` `9b3e2681…`（未变）、`fs_util.at` `8165ce1c…`、`test_large_directory.py` `c424aaf6…`）。
+- 缓存与准备：本轮**未重跑 `--prepare`**，未删除或清理 `formal/formal-main-cache`，未运行 `verify_warm_v8.py` 或 `supplement_warm.py`。所有正式轮与所有独立探针前后调用 `cache_ready(APP_ENTRY, CACHE_DIR)` **均为 `True`**。`ART_DIR/prepare_receipt.json` 实测：`prepare_wall_s=752.984`、`warmed_messages=39`、`cache_ready=true`、`converged_lazy_zero=true`、`boundary_unreadable_verified=true`、`tool_sha256=3b63eeac…7df4b`、`occupancy_waits_60s_slices=0`；`passes` 第 1 趟 `lazy=39, owner_fail_lines=0, wall_s=700.135`，第 2 趟 `lazy=0, owner_fail_lines=0, wall_s=42.325`。直接检索 `warm-pass-2-log.txt` 确认 `ScenSelectAllDump`、`NavTo`、`Tick`、`SortBySize`、`SortByDate`、`DiagDump`、`SelectAll`、`SetSearch`、`EnrichChunk` 均为 `CACHE-HIT`（这也是本轮自写探针全部保持 `lazy_compiles=0` 的原因）。
+- CPU 拓扑与亲和性机制（供 §8.5 裁定）：只读 `Win32_Processor` 实测本机为 **14 物理核 / 20 逻辑处理器**（VMware 客户机非对称 vCPU 拓扑）。测试 `McpAce.start`（`tests/test_large_directory.py:281-288`）对 `self.proc`（本测试自己派生的子 `auto-ui-tool` 进程）调用 `SetProcessAffinityMask` 设为默认掩码 `0xF0`（逻辑处理器 4–7，共 4 个逻辑处理器；若失败直接抛错）。默认三轮 `SetProcessAffinityMask` 全部成功。
+
+机器占用与有界等待记录（只读 PowerShell 快照；所有等待与测试墙钟分开计时，未杀任何他方进程）：
+
+| 时点 | 时间戳（2026-12-23 +08:00） | CPU LoadPercentage | cargo/rustc/link/nextest 进程 | `auto-ui-tool.exe` 数 | 记录文件（均在 `R2DIR`） |
+|---|---|---:|---:|---:|---|
+| Round 2 进入初始 | 16:35:20.57 | 12% | 0 | 2 | `machine-before.json`（FreeMem 9130 MB） |
+| 默认 F1 占用门起点后第 1 个 10s 片 | 16:37:44.17 | 23% | 2（`rustc.exe` ×2） | 2 | `r2-full-1-summary.json` `occupancy_wait_slices` |
+| 默认 F1 占用门第 6 个片（累计 60.0s） | 16:38:42.73 | 18% | 2（`rustc.exe` ×2） | 2 | 6 片各 10.0s（末片 9.998s），CPU 各片 23/16/14/15/21/18%，build 数 6 片均 2 |
+| 默认 F1 实际开测前 / 结束后 | 16:38:44.44 / 16:40:49.43 | 15% / 9% | 2 / 0（结束时 2 个 `rustc` 已退出） | 2 / 2 | `occupancy_before` / `occupancy_after` |
+| 默认 F2 开测前 / 结束后 | 16:41:30.73 / 16:43:35.12 | 14% / 18% | 0 / 0 | 2 / 2 | `r2-full-2-summary.json`（占用等待 0s） |
+| 无亲和诊断轮开测前 / 结束后 | 16:43:43.60 / 16:46:19.27 | 19% / 10% | 0 / 2（结束时新增 `rustc.exe` ×2） | 2 / 2 | `r2-diag-noaffinity-summary.json`（占用等待 0s） |
+| 默认 F3 占用门等待 1 个 10s 片后 | 16:46:47.63 | 1% | 0（开测前初查 build>0，单片后归零释放） | 2 | `r2-full-3-summary.json`（累计有界等待 10.0s） |
+| 默认 F3 开测前 / 结束后 | 16:46:49.31 / 16:48:53.99 | 3% / 13% | 0 / 0 | 2 / 2 | `r2-full-3-summary.json` |
+| 全部收尾后快照 | 16:56:31.16 | 32% | 0 | 2 | `occupancy-final.json`：2 个工具均为 `D:\autostack\.wt\edit-035\` 外部实例；无任何本评审孤儿进程 |
+
+说明：按 test-discipline 占用规则做了 ≤60s 切片有界等待（每片 10s，单次总等待 ≤60s），未因他方 `rustc` 不退出而无限等待或杀进程。默认 F1 在等满 60.0s 后仍有 2 个外部 `rustc.exe` 的情况下开测，**36 例仍全部 ≤5.77s 且 `OK`**，说明 F-01 修复后的裕量不依赖「零外部编译」的理想真空条件。所有 `auto-ui-tool.exe` 快照计数恒为 2 个外部 worktree 进程，评审探针均在 `try/finally` 调用 `mc.close()` 并核实进程退出。
+
+正式 JSON 处理与完整性：每轮自跑前把 `formal/test_large_directory_timings.json` 与 `test_large_directory_metrics.json` 移入 `R2DIR/pre-run-aside-<tag>/`（首次运行前的工作原件已备份到 `R2DIR/formal-json-pre-r2-backup/`，未删除），使套件 `tearDownModule` 每轮只写本轮数据；每轮结束立即复制为 `R2DIR/<tag>-timings.json` 与 `<tag>-metrics.json`。三轮默认运行均为纯 **36 个键**，已逐键与日志 `CASE_WALL` 正则搜索（非 `startswith`，共 36 条）核对 `wall_s`（6 位小数）、`lazy_compiles`、`owner_fails`、`ok_before_budget`、`le_10s` 完全一致，且 36 个方法名与 `unittest.defaultTestLoader` 加载集合完全相等。三轮默认 `METRICS` 均含全部 13 个预期键（7 个 AC-04 组 + 5 个规模 + `paced_first_batch`）；无亲和诊断轮因 1 个 AC-04 用例在写 `METRICS` 前超时，该轮 `METRICS` 为 12 个键（如实记录，不补造缺失键）。
+
+### 8.2 本次评审亲自执行的命令与次数
+
+1. **默认配置完整正式套件（正式判定依据）共 3 次**：通过 `R2DIR/run_formal_r2.py <tag>` 在 `cwd=D:/autostack/auto-explorer` 以 `python -B tests/test_large_directory.py -v`（子进程 argv `[sys.executable, "-B", "tests/test_large_directory.py", "-v"]`）亲跑 3 次，标签依次为 `r2-full-1`、`r2-full-2`、`r2-full-3`。**3/3 全部 `rc=0`、`OK`、36 通过、0 fail/0 error/0 skip**；全部 108 次用例执行 `lazy_compiles=0`、`owner_fails=0`、`ok_before_budget=True`、`skipped=False`、精确 `wall_s <= 10.0`（三轮各自 max 分别为 5.768548s、5.811640s、5.991299s）。
+2. **无 CPU 亲和性诊断完整套件（标签明确的诊断对照，不替代默认正式判定）共 1 次**：`run_formal_r2.py r2-diag-noaffinity '{"PLAN014_CPU_AFFINITY_MASK":"0"}'`（命令同为 `python -B tests/test_large_directory.py -v`，仅环境变量将亲和性掩码设为 0 关闭固定）。结果 `rc=1`，`Ran 36 tests in 153.751s`、`FAILED (failures=1)`：36/36 用例墙钟仍全部 ≤10s（max 9.507459s），35/36 功能断言通过，唯一失败为 `test_ac04_10000_sort_cold_hot` 内层 `BenchDerive` 等待超时（`timeout 7.730522099975497s waiting BenchDerive commit`，发生在开测前 CPU 19%/build 0、结束时出现 2 个外部 `rustc.exe` 的外部编译窗口）。完整保留日志/JSON 并计入占用证据，绝不隐藏。
+3. **独立自写探针（全部在 `R2DIR/`，不改产品/测试/正式缓存）**：
+   - `probe_r2_closure.py`（最终一次完整成功执行，结果 `closure-probes.json`，墙钟 40.875s）：4 个独立会话验证 F-02（8001 自然定时推进/自动停表/全选）与 F-03（8001 `EnrichChunk(0)` 反例与精确全选）、F-04（双守卫/面板 ID/左暂停下右侧搜索隔离）与 `packed_dir_size_sort`（负哨兵键、≤510 快路径、>510/epoch 回退 oracle）。**4 个探针会话全部 `lazy_compiles=0`、`owner_fails=0`、`cache_ready` true**。该脚本前几次调试运行曾因探针脚本自身失误提前失败（①谓词要求 `meta_ready>=12` 却漏在 `mc.state([...])` 字段列表里放入 `"meta_ready"`；②误以为自然 `running=false` 初值下 boot 定时器会自走而等待 `booted=true`——经静态与 `diag_boot_and_natural.py` 核实初始 `running=false` 时定时器确实不自走，`NavTo` 自身置 `booted=true` 完成初始化）。上述调试失败均为探针脚本自身缺陷而非被测产品失败，相关 JSON/日志保留于 `R2DIR/`（`probe1-standalone-*.json`、`diag-*.json/log`），结论只引用收敛成功的最终运行与诊断实测轨迹。
+   - 补充状态轨迹诊断：`diag_natural_8001.py`（`diag-natural-8001.json`，5.988s 完成 8001 自然定时）与 `diag_boot_and_natural.py`（`diag-boot-and-natural.json`，含前 4s `running=false` 自然空闲无 `Tick` 轨迹 + `NavTo` 后 4 次自然 `Tick` 至 8001 在 5.713s 完成，均 `lazy=0`/`owner=0`）。两者均在无人为超时打断的情况下证实 8001 自然定时行为。
+   - 纯 Python 模型核对（不启动进程、不改仓内文件）：对 `packed_dir_size_sort` 做逐行 Python 移植并与原 `sort_int_asc/desc` 归并 + 目录优先分区 reference 做 20,000 组随机对拍（含非连续打乱 `orig_idxs` 排列、键 `-1/0..510/511/512/1000`、大量平局、`n=0/1` 边界；其中 `fast_cases=12,492` 组走快路径，**0 差异**；其余 7,508 组正确走回退判定；`n=60001` 早返回 `ok=0` 验证通过）。
+- 范围纪律：只运行了本计划 `tests/test_large_directory.py`（默认全量 3 次、同套件环境诊断 1 次）与仓外自写探针；未运行其他计划套件或 PLAN-011–017 统一回归，未用物理 `SendInput`。
+
+### 8.3 模块/套件与阶段耗时表（test-discipline 格式）
+
+| 阶段 / 测试模块与实际范围 | 结果计数（执行/通过/失败/skip） | 准备/构建(s) | 发现(s) | 测试(s) | 清理(s) | 总墙钟(s) |
+|---|---|---|---|---|---|---|
+| 默认正式 F1：`python -B tests/test_large_directory.py -v`（HEAD `993b9fe`，默认亲和性 `0xF0`） | 执行 36 / 通过 36 / 失败 0 / skip 0 | 未单独拆出（复用 work 已收敛缓存，本轮未跑 `--prepare`；前置 `cache_ready` 检查未单独计时；占用门有界等待 **60.0s 另计**） | 未单独拆出（与启动/import/teardown 合计在 unittest 与外层残余 0.202s 内） | 123.039（unittest `Ran 36 tests in 123.039s`） | 未单独拆出（每例 LIFO 清理已含在各例 `wall_s` 内；模块 `tearDownModule` 未单独拆时） | 123.241（测试子进程外层墙钟；不含 60.0s 占用等待） |
+| 默认正式 F2：同命令、同默认配置 | 执行 36 / 通过 36 / 失败 0 / skip 0 | 未单独拆出（占用门等待 0s） | 未单独拆出（残余 0.199s 内合计） | 122.492 | 未单独拆出 | 122.691 |
+| 默认正式 F3：同命令、同默认配置 | 执行 36 / 通过 36 / 失败 0 / skip 0 | 未单独拆出（占用门有界等待 **10.0s 另计**） | 未单独拆出（残余 0.179s 内合计） | 122.819 | 未单独拆出 | 122.998（不含 10.0s 占用等待） |
+| 无亲和诊断轮：`PLAN014_CPU_AFFINITY_MASK=0 python -B tests/test_large_directory.py -v`（诊断对照） | 执行 36 / 通过 35 / 失败 1（`10000_sort` 内层超时；36/36 仍 ≤10s）/ skip 0 | 未单独拆出（占用门等待 0s） | 未单独拆出（残余 0.192s 内合计） | 153.751 | 未单独拆出 | 153.943 |
+| 体外预热（复用证据，本轮未执行 `--prepare`） | `warmed_messages=39`，末趟 lazy=0/owner=0 | work 本轮预热 `prepare_wall_s=752.984`（pass 1 700.135 + pass 2 42.325 之和与其余准备开销合计） | 不适用（非测试发现） | 预热本身非测试用例 | 未单独拆出 | 752.984（work 回执，非本次评审会话执行） |
+| 独立自写探针 `probe_r2_closure.py`（非正式测试用例，不计 ≤10s 门） | 4 个探针会话全部断言通过、`lazy=0`、`owner_fails=0` | 未单独拆出（复用预热缓存） | 未单独拆出 | 未单独拆出（各步/各段实测时间已逐项记入 JSON） | 各会话 `finally: mc.close()`（未单独拆时） | 脚本总墙钟 40.875（含自然定时器推进与多次根消息帧提交；不冒称单例 10s 门成绩） |
+
+### 8.4 全部 36 例逐例精确计时（每次完整运行一张表；数值取自本轮 `TIMINGS` JSON 并与 `CASE_WALL` 逐值核对一致）
+
+三轮默认运行所有 36 例均为 `结果=通过`、`ok_before_budget=true`、`≤10s=是`；无亲和诊断轮仅 `test_ac04_10000_sort_cold_hot` 一行功能失败（`wall_s=9.507459s` 仍 ≤10s），其余 35 行通过。
+
+#### 默认正式 F1（`r2-full-1`，`Ran 36 tests in 123.039s`，`OK`，min/median/max = 2.079572 / 3.185231 / 5.768548s）
+| 用例方法 | wall_s | lazy_compiles | owner_fails | ok_before_budget | ≤10s | 结果 |
+|---|---:|---:|---:|---|---|---|
+| `test_ac03_filter_and_select_derived_cache_hit` | 3.674427 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_grow_and_toggle_zero_sort_filter_enum` | 3.573914 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_media_queue_dedup_budget_and_stale_drop` | 2.481170 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_cap_5000_refusal` | 2.079572 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_excludes_unmatched_and_cap_kept` | 4.459595 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_blocks_partial_loading_and_header_toggle` | 4.252814 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_sort_hide_zero_reenum` | 2.649365 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_type_sort_small_no_reenum` | 2.756190 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_late_aba_batches_zero_cross_write` | 3.041964 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_latest_navigation_wins_no_cross_write` | 2.870806 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_left_paused_right_nav_and_select_isolated` | 3.007185 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_paused_left_resume_progress_and_no_cross_write` | 3.929132 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_repeated_switching_reclaims_tasks` | 3.321251 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_thumb_queue_stale_drop_on_switch` | 2.569587 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_denied_and_retry` | 2.262170 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_not_dir_classified` | 2.175595 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_notfound_retry_and_recover` | 3.046112 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_unknown_cursor_read_classified` | 3.049211 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_first_batch_before_slow_enum_and_paced_control` | 4.237024 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_timer_progress_and_full_select_all_after_load` | 4.259116 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_filter_cold_hot` | 5.222599 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_sort_cold_hot` | 5.768548 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_filter_cold_hot` | 4.523118 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_first_cold_hot` | 4.473319 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_hidden_cold_hot` | 4.122781 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_sort_cold_hot` | 4.093662 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_500_first_cold_hot` | 3.015704 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_10000_complete_unique_tail` | 3.548362 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_5000_complete_unique_tail` | 2.940897 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_500_complete_unique_tail` | 2.490109 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8000_complete_unique_tail` | 3.347457 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8001_complete_unique_tail` | 3.339808 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_tail_10000_search_and_select` | 4.414623 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_date_order_converges_after_meta_focus_kept` | 2.701528 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_desc_full_order_focus_kept` | 2.632533 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_order_converges_after_meta_focus_kept` | 2.679308 | 0 | 0 | true | 是 | 通过 |
+
+#### 默认正式 F2（`r2-full-2`，`Ran 36 tests in 122.492s`，`OK`，min/median/max = 2.000231 / 3.079826 / 5.811640s）
+| 用例方法 | wall_s | lazy_compiles | owner_fails | ok_before_budget | ≤10s | 结果 |
+|---|---:|---:|---:|---|---|---|
+| `test_ac03_filter_and_select_derived_cache_hit` | 2.606148 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_grow_and_toggle_zero_sort_filter_enum` | 3.473534 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_media_queue_dedup_budget_and_stale_drop` | 2.389026 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_cap_5000_refusal` | 2.000231 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_excludes_unmatched_and_cap_kept` | 4.372727 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_blocks_partial_loading_and_header_toggle` | 4.150371 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_sort_hide_zero_reenum` | 2.642553 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_type_sort_small_no_reenum` | 2.847508 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_late_aba_batches_zero_cross_write` | 2.900534 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_latest_navigation_wins_no_cross_write` | 2.884133 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_left_paused_right_nav_and_select_isolated` | 2.958650 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_paused_left_resume_progress_and_no_cross_write` | 3.927594 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_repeated_switching_reclaims_tasks` | 3.326301 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_thumb_queue_stale_drop_on_switch` | 2.624960 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_denied_and_retry` | 2.291431 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_not_dir_classified` | 2.238019 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_notfound_retry_and_recover` | 3.091483 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_unknown_cursor_read_classified` | 3.068169 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_first_batch_before_slow_enum_and_paced_control` | 4.277176 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_timer_progress_and_full_select_all_after_load` | 4.363877 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_filter_cold_hot` | 5.363107 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_sort_cold_hot` | 5.811640 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_filter_cold_hot` | 4.608605 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_first_cold_hot` | 4.533280 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_hidden_cold_hot` | 4.244142 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_sort_cold_hot` | 4.160152 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_500_first_cold_hot` | 3.010377 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_10000_complete_unique_tail` | 3.574584 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_5000_complete_unique_tail` | 2.922944 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_500_complete_unique_tail` | 2.466041 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8000_complete_unique_tail` | 3.414279 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8001_complete_unique_tail` | 3.442337 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_tail_10000_search_and_select` | 4.550308 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_date_order_converges_after_meta_focus_kept` | 2.695231 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_desc_full_order_focus_kept` | 2.610364 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_order_converges_after_meta_focus_kept` | 2.623256 | 0 | 0 | true | 是 | 通过 |
+
+#### 默认正式 F3（`r2-full-3`，`Ran 36 tests in 122.819s`，`OK`，min/median/max = 2.032503 / 3.0591965 / 5.991299s）
+| 用例方法 | wall_s | lazy_compiles | owner_fails | ok_before_budget | ≤10s | 结果 |
+|---|---:|---:|---:|---|---|---|
+| `test_ac03_filter_and_select_derived_cache_hit` | 2.719067 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_grow_and_toggle_zero_sort_filter_enum` | 3.513603 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_media_queue_dedup_budget_and_stale_drop` | 2.460425 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_cap_5000_refusal` | 2.032503 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_excludes_unmatched_and_cap_kept` | 4.377712 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_blocks_partial_loading_and_header_toggle` | 4.050886 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_sort_hide_zero_reenum` | 2.593099 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_type_sort_small_no_reenum` | 2.695461 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_late_aba_batches_zero_cross_write` | 2.904096 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_latest_navigation_wins_no_cross_write` | 2.907456 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_left_paused_right_nav_and_select_isolated` | 2.943430 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_paused_left_resume_progress_and_no_cross_write` | 3.936261 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_repeated_switching_reclaims_tasks` | 3.334918 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_thumb_queue_stale_drop_on_switch` | 2.583168 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_denied_and_retry` | 2.390539 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_not_dir_classified` | 2.233937 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_notfound_retry_and_recover` | 3.092712 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_unknown_cursor_read_classified` | 3.025681 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_first_batch_before_slow_enum_and_paced_control` | 4.223757 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_timer_progress_and_full_select_all_after_load` | 4.243066 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_filter_cold_hot` | 5.330438 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_sort_cold_hot` | 5.991299 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_filter_cold_hot` | 4.775532 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_first_cold_hot` | 4.583709 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_hidden_cold_hot` | 4.162257 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_sort_cold_hot` | 4.223308 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_500_first_cold_hot` | 2.978278 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_10000_complete_unique_tail` | 3.623008 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_5000_complete_unique_tail` | 3.008991 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_500_complete_unique_tail` | 2.454509 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8000_complete_unique_tail` | 3.299955 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8001_complete_unique_tail` | 3.330865 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_tail_10000_search_and_select` | 4.652973 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_date_order_converges_after_meta_focus_kept` | 2.744073 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_desc_full_order_focus_kept` | 2.654760 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_order_converges_after_meta_focus_kept` | 2.716296 | 0 | 0 | true | 是 | 通过 |
+
+#### 无 CPU 亲和性诊断轮（`r2-diag-noaffinity`，`PLAN014_CPU_AFFINITY_MASK=0`，`Ran 36 tests in 153.751s`，`FAILED (failures=1)`，min/median/max = 2.163078 / 3.268648 / 9.507459s；明确标记为诊断对照，不计入默认 3 轮通过）
+| 用例方法 | wall_s | lazy_compiles | owner_fails | ok_before_budget | ≤10s | 结果 |
+|---|---:|---:|---:|---|---|---|
+| `test_ac03_filter_and_select_derived_cache_hit` | 2.982735 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_grow_and_toggle_zero_sort_filter_enum` | 6.244186 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_media_queue_dedup_budget_and_stale_drop` | 2.908266 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_cap_5000_refusal` | 2.532466 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_all_excludes_unmatched_and_cap_kept` | 7.007405 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_select_blocks_partial_loading_and_header_toggle` | 6.853453 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_sort_hide_zero_reenum` | 2.820030 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_type_sort_small_no_reenum` | 3.164983 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_late_aba_batches_zero_cross_write` | 3.265395 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_latest_navigation_wins_no_cross_write` | 3.527495 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_left_paused_right_nav_and_select_isolated` | 3.030209 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_paused_left_resume_progress_and_no_cross_write` | 5.180197 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_repeated_switching_reclaims_tasks` | 3.271901 | 0 | 0 | true | 是 | 通过 |
+| `test_ac02_thumb_queue_stale_drop_on_switch` | 2.517855 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_denied_and_retry` | 2.231431 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_not_dir_classified` | 2.163078 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_notfound_retry_and_recover` | 2.979074 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_error_unknown_cursor_read_classified` | 2.995818 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_first_batch_before_slow_enum_and_paced_control` | 5.283862 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_timer_progress_and_full_select_all_after_load` | 5.065220 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_filter_cold_hot` | 8.478816 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_10000_sort_cold_hot` | 9.507459 | 0 | 0 | false | 是 | 功能断言失败（内层 `BenchDerive` 超时） |
+| `test_ac04_5000_filter_cold_hot` | 6.638919 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_first_cold_hot` | 6.186591 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_hidden_cold_hot` | 5.264052 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_5000_sort_cold_hot` | 6.048487 | 0 | 0 | true | 是 | 通过 |
+| `test_ac04_500_first_cold_hot` | 3.065432 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_10000_complete_unique_tail` | 5.077083 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_5000_complete_unique_tail` | 3.072907 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_500_complete_unique_tail` | 2.505420 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8000_complete_unique_tail` | 3.643864 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_scale_8001_complete_unique_tail` | 3.490615 | 0 | 0 | true | 是 | 通过 |
+| `test_ac01_tail_10000_search_and_select` | 6.757198 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_date_order_converges_after_meta_focus_kept` | 2.701121 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_desc_full_order_focus_kept` | 2.601571 | 0 | 0 | true | 是 | 通过 |
+| `test_ac03_size_order_converges_after_meta_focus_kept` | 2.662442 | 0 | 0 | true | 是 | 通过 |
+
+### 8.5 F-01..F-04 逐项独立 closure 证据
+
+#### F-01（Round 1 阻断：单例墙钟与内层超时叠加 >10s）——**已闭环（closure 通过）**
+- 机制核查（代码静态）：
+  - `McpAce.wait_until`（`tests/test_large_directory.py:377-381`）统一按 `mc._case_t0`（`make_session` 中设为 `setUp` 的 `self._t0`，`:935`）封顶 `min(timeout, max(0.5, 9.4 - elapsed))`；内层超时不再自由膨胀到 8.5s 之后无限叠加。
+  - `run_scen`（`:554-567`）在 handler 执行期只轮询单标量 `diag_seq`（`interval=0.03`），确认提交后一次性读取 `SCEN_STATE_FIELDS` 与 `diag_str1`——消除了每 30ms 重读上一条 ~150KB `diag_str1` 的重复序列化/RPC 负载，方向合理（R1 的超时诊断日志正是 `autoui_state` 携带大字符串轮询时内层 8.5s 超时）。
+  - 测试 `.py` 死代码清理属实：重复 `dump_all` 现只保留 1 份，`pump_tick`/`wait_pump`/`run_direct_ac04`/`AC04_FIELDS` 与 `PerfProbe` 均已删除（`app.at` 与 `prepare_caches` 中亦无 `PerfProbe`）。预算门 `_budget_gate`（LIFO 清理后执行）、`lazy`/`owner` 统计、`cache_ready` setUp 断言均无削弱。
+- 实测 closure：
+  - 本人亲跑 3 轮默认完整 `python -B tests/test_large_directory.py -v` 全部 `Ran 36 tests`、`OK`（0 fail/0 error/0 skip）。**36/36 键与 `CASE_WALL` 精确一致**，每轮全部 `lazy_compiles=0`、`owner_fails=0`、`ok_before_budget=True`、`le_10s=True`、`skipped=False`。
+  - 三轮墙钟：F1 min/median/max = **2.079572 / 3.185231 / 5.768548s**，F2 = **2.000231 / 3.079826 / 5.811640s**，F3 = **2.032503 / 3.0591965 / 5.991299s**；合并 108 次执行最大 **5.991299s**，距 10.000s 硬门有 >4.0s 真实裕量（R1 为 10.225–11.372s 多次超限）。F1 更是在开测前仍有 2 个外部 `rustc.exe` 的负载窗口下达到 max 5.769s。
+  - 无亲和诊断轮也有 36/36 `wall_s <= 10.0`（max 9.507459s）、`lazy=0`/`owner=0`/skip 0；唯一失败是该轮的 `BenchDerive` 内层提交超时（7.73s 动态封顶等待到期）而非超 10s 预算。默认 3 轮稳定全绿且裕量充足，F-01 的测试纪律阻断解除。work 保留其修复过程中的 `repair-run-1..3`/`final-run-1..3` 失败轮记录（Plan §9:129-137），本次复审也不删除自身无亲和诊断失败记录。
+
+#### F-02（Round 1 阻断：非 VM `running=false` 恒定关闭定时器、无推进入口）——**已闭环（closure 通过）**
+- 宿主机制独立核实（只读源码，未改框架）：
+  - `auto-lang` `crates/core/src/source/cst/project.rs:7643-7700` `admit_legacy_interval_tick`：当组件存在无参 `.Tick` handler 与 `var interval int = <正整数字面量>` 时合成 `role="timer", name="Tick", num=Some(ms)`；若存在 `bool` 字段 `running`，生成条件表达式 `self.running` 作为成员 `value`（即定时器启用条件）。`app.at` 现为 `var interval int = 250`（`app.at:265`）、`var running bool = false`（`:266`），故合成 250ms `Tick` 定时器且 `timer_enabled` 绑定 `running`。
+  - `auto-ui` `live.rs:410-416` 每帧通过 `session.timer_enabled(index, &limits)` 读取 `timer_enabled`；`ace_package_bridge.rs:1037-1058` `dispatch_due_timer` 在 `!frame.timer_enabled[timer]` 时不派发并顺延 deadline，在 `http_work` 在途时跳过（防在途 HTTP 重叠），启用后才按到期触发。外层桌面 `BridgeTick` 步进周期在 Windows 生产环境默认 **20ms**（`ace_node_desktop.rs:8814-8817` `tick_interval_override_ms().unwrap_or(20)`），`AUTO_UI_TICK_INTERVAL_MS` 仅作宿主步进周期覆盖。因此产品正常运行（环境变量未设）下，`running=true` 会真实驱动每 250ms 一次的根 `Tick`。
+- 应用侧门控与代码一致性：
+  - 非 VM `NavTo` 首批成功尾部写 `.running = .load_active`（`app.at:5077`）；非 VM `Tick` 每次 `d_total = min(d_total + 2000, ntot)`、`enum_calls` 不变、零 `.wait`，末片置 `load_active=false` 后 `.running = (.load_active && !.load_paused)` 自动停表（`:3196-3212`）。
+  - `SetLoadPaused` 写 `.running = (.load_active && !.load_paused)`（`:6431-6435`）；`EnrichChunk` 入口挂起前 `.running=false`（`:6468`），在过期丢弃返回（`:6484`）与正常结束（`:6592`）均恢复 `.running = (.load_active && !.load_paused)`（探针静态核对恢复语句在 `EnrichChunk` 体内出现 2 次）。`BenchDerive` 在循环前已置 `load_active=false`/`running=false`（`:6365` 一带），测量循环不受后台推进干扰。`NavTo` 错误分支 `!fb.ok` 仍置 `running=false`（SPEC:272 一致）。
+  - 预填数组由常量 10000 项 JSON 改为按 `total_n` 循环 `push`（`:5026-5043`，前置已清空三列数组）——长度精确等于 `total_n`（R1 常量 10000 项在小于 10000 目录里长度会超过 `total_n` 的问题也一并改善），SPEC/DESIGN/README/spark §3 均已同步此实现与 `≤2000` 步长、`running` 门控。
+- 独立动态证据（不依赖正式测试自身断言）：
+  - 自写探针 `probe_r2_closure.py` 会话 1（`tick_ms="60"`，`lazy=0`/`owner=0`）在 **8001**（R1 卡死在 `d_total=387` 的规模）实测：真实根 `NavTo` 首批 `d_total=387`、`d_real_total=8001`、`meta_ready=480`、`view_total=120`、`running=true`、`load_active=true`、`ms_first_row=ms_first_meta=467ms`、`ms_enum_done=-1`（外部首包提交墙钟 1.797s）；之后**不发任何手动 `Tick`/`EnrichChunk`**，靠自然定时器 `tick_count` 从 0 增至 **4**（净增 4 次自然 `Tick`，与步长 +2000 序列 387→2387→4387→6387→8001 完全对应）完成 `d_total=8001`、`load_active=false`、`running=false`，`ms_enum_done=4830ms`（内部时钟）；自然完成段外部墙钟 4.447s。
+  - **自动停表/任务静止验证**：完成后空闲 1.0s，`tick_count` 保持 4 不变、`running` 保持 `false`、`d_total` 保持 8001（`timer_stopped_on_idle=true`）——证明末片后定时器真正停表、无后台持续抢占，也补上了 R1 `running` 假设改变后的任务静止证据。补充诊断 `diag_natural_8001.py`（`ms_enum_done=4595ms`）与 `diag_boot_and_natural.py`（`ms_enum_done=4489ms`）独立复现同一轨迹。
+  - 完成后真实全选（同一会话）：未过滤 `SelectAll` 触发视图刷新至 `view_total=7734` 后按 5000 上限拒绝（`sel_count=0`、toast `结果超过 5000 项，请先缩小范围`）；随后真实根 `SetSearch("file-01")` + `SelectAll`（`ScenSelectAllDump` 内真实 `.SelectAll()`）精确选中 **900** 条，basename 集合与 Python 从 manifest 独立计算的匹配集完全相等且无 dot 项（`exact_set_match=true`）。
+  - 正式永久回归 `test_ac01_timer_progress_and_full_select_all_after_load`（500 语料、`tick_ms="60"`、`nav_to` 后不发手动 `Tick`、断言 `tick_count>0` 与 `d_total==500/load_active=false/running=false` 再 `SelectAll` 精确核对 manifest 非隐藏全名集 483 项）：在本人 3 轮默认套件及 1 轮无亲和诊断套件中**4 次全部通过**，墙钟 4.259116 / 4.363877 / 4.243066 / 5.065220s，构成 F-02 与 F-03 的永久双红控。三处独立自然定时运行（本人正式回归 4 次 + 探针 8001 三次）相互一致。
+- 附带观察（非阻断）：会话初始 `running=false` 时自然定时器不启动（`diag_boot_and_natural.py` 前 4s `tick_count` 恒 0、`booted` 恒 false），因此产品冷启动的 `tick_count > 3` 自动进主目录分支在非 VM 下不会由定时器自触发，直到首次 `NavTo` 等动作发生（`NavTo` 置 `booted=true` 并直接加载目标目录）。本行为在 R1 已存在（R1 `running` 初值亦 `false`），不属于本计划「导航到大目录后的加载推进」合同子项，不影响 AC-01 判定；merge 在报告中可一句话注明冷启动引导依赖显式导航/手动 Tick（既有宿主行为）。
+
+#### F-03（Round 1 阻断：`Tick`/`EnrichChunk(0)` 后陈旧 `view_indices` 静默部分全选）——**已闭环（closure 通过）**
+- 代码核查：
+  - 新增模型标量 `view_d_total`（初值 -1）/`view_load_active`（初值 false）（`app.at:797-798`），由 `RefreshView` 公共段在缓存命中/未命中两路汇合后统一维护（`:5614-5615`，在所有派生路径均执行）。
+  - `SelectResults`（`:6658-6702` 区间）把加载中守卫改为 `if .load_active { ... toast; return }`（`:6661`，去掉 `!search_mode` 豁免），toast 含 `已加载 d_total/d_real_total`；脏视图条件扩展为 `view_query`/`view_kind`/`view_hidden`/`view_case` 或 **`view_d_total != d_total || view_load_active != load_active`**（`:6666`），触发 `ResetSelection()` + `RefreshView()` 后才判断 `view_total > 5000`（`:6670`），最后按最新 `view_indices` 生成全量路径（`:6684` 一带）。因此陈旧视图不可能进入部分全选写 `sel_paths` 的阶段。
+  - `EnrichChunk` 尾部与 `item_count_str` 文案改为基于 `d_total`/`d_real_total`（属性补齐进度用 `meta_ready/d_total`），不再用旧 `view_total` 拼「匹配数」（`:6562-6567` 一带）——消除了 R1 实测的 `已加载 3387/8001 项 · 匹配 120` 误导性文案。SPEC:275、SPEC §1.11 派生/全选段与 README 均已同步此脏守卫语义。
+- Round 1 精确反例独立重放（自写探针 `closure-probes.json` `f03_8001_enrich0_counterexample`，`tick_ms="600000"` 防定时干扰，全部预热潮根消息，`lazy=0`/`owner=0`）：
+  - `NavTo` 后：`d_total=387, view_total=120, view_d_total=387, view_load_active=true, load_active=true`；`EnrichChunk(0)` 后：`d_total=8001, load_active=false, running=false`，但 **`view_total` 仍为陈旧 120、`view_d_total` 仍为 387、`view_load_active` 仍为 true**，`DiagDump("indices")` 读回 `view_indices` 长度实测 **120**——完全复现了 R1 触发静默部分全选前的陈旧状态。
+  - 随后调用 `SelectAll`（`ScenSelectAllDump` 内真实 `.SelectAll()`）：**`sel_count=0`、`sel_paths` 长度 0**（R1 此处为 `sel_count=120`；探针布尔 `r1_counterexample_reproduced_old_bug=false`），`view_total` 被脏守卫先刷新为 **7734**，并正确走 `>5000` 上限提示 `toast="结果超过 5000 项，请先缩小范围"`。即不再静默选中陈旧 120 条，而是刷新后按真实全集与 5000 保护作出明确决策。
+  - 随后 `SetSearch("file-01")` + `SelectAll` 在 8001 上精确选中 **900/900** 匹配项且集合与 Python manifest 独立计算一致。正式套件 500 定时器用例又独立证明未过滤、非隐藏全名集（483 项，>12 窗口行且 <5000）精确全选。R1 反例已完全闭环。
+  - 说明：`SelectAll` 在 >5000 全集上的行为是「先刷新识别出 7734 > 5000，再按既有 5000 选择上限明确提示拒绝」而非自动选中前 5000 或静默 120——与 AC-03「全选排除未匹配项，加载中无静默部分全选」及 5000 独立保护合同一致，行为透明且正确。
+
+#### F-04（Round 1 阻断：`panel_id` 守卫丢失导致跨槽 `req_seq` 碰撞风险）——**已闭环（closure 通过；并发乱序动态缺口按披露边界登记）**
+- 代码核查（`app.at`）：
+  - 非 VM `NavTo` `.wait` 返回守卫为 `if lp_tok != .req_seq || nav_pid != .panel_id`（`:5001`），其中 `nav_pid` 在入口捕获 `let nav_pid str = .panel_id`（`:4766`）——恢复了基线 `0b3152a` 的 `panel_id + req_seq` 双归属判断，跨面板同 `req_seq` 数字碰撞时 `nav_pid != .panel_id` 为真，只增 `stale_dropped_total` 并丢弃、不写数据。
+  - `EnrichChunk` 入口捕获 `let m_pid str = .panel_id`，守卫改为 `if m_tok != .req_seq || m_pid != .panel_id`（`:6481`），过期分支恢复 `pump_busy=false` 与 `running` 后 `return`。
+- 独立动态与隔离核对（`closure-probes.json` `f04_dual_guard`，全部预热潮 handler，`lazy=0`/`owner=0`）：
+  - 静态检索四个布尔项全 true：`nav` 双守卫、`enrich` 双守卫、`m_pid` 捕获、`EnrichChunk` 内 `running` 恢复语句计数 = 2。
+  - `ScenDualRight` 实测 `l_panel_id="P-L"`、`r_panel_id="P-R"`（`l_ne_r=true`），`flow_i8 == flow_i2`（`l_req_seq` 不被 R 活动改动）、`flow_i6 == flow_i1`（L `d_total` 不变）、R 选中 `r_selected_name="buniq-00000.txt"`。
+  - 额外补上当前正式 `ScenDualRight` 去掉的「左侧暂停时右侧搜索」独立证据：在 R 上发预热的根 `SetSearch("buniq-0001")` 后，`r_search_q="buniq-0001"` 而 `l_search_q=""`、`l_d_total=120`、`l_load_paused=true`、`l_current_path` 仍指向 `dirsA`、`l_req_seq=1`（`right_search_isolated_from_L=true`）。
+- 边界裁定：外部并发注入两条同时挂起的 `NavTo` `.wait` 仍因宿主多实例 park 限制未做动态乱序到达触发（Plan §9/SPEC 如实披露，未伪称已测）。R1 我们接受该披露边界的前提是守卫静态正确；R1 恰恰发现守卫漏 `panel_id`，而本轮 `req_seq + panel_id` 双守卫已恢复至基线同等强度并修正了跨槽碰撞逻辑，因此按 R1 同一标准接受「静态双守卫核对 + 面板身份/顺序无串写动态证据」覆盖该分支，剩余「外部并发乱序动态触发」列为 merge 须登记 AutoOS `DEBTS.md` 的保留边界，不再阻断。
+
+### 8.6 `BenchDerive` 缓存数组修复、CPU 亲和性裁定与 `packed_dir_size_sort` 核查
+
+#### 1. `BenchDerive` 6 个平行缓存数组同步清空与 `view_total_verified` 真实性
+- R1 隐藏缺陷确认属实（评审员 R1 未深查、本轮独立核对确认 work 披露准确）：R1 冷循环只清 `.dc_keys=[]` 不清 `dc_idx_json`/`dc_counts` 等平行数组；`RefreshView` 命中分支（`:5360-5382` 一带）按找到的 `hit_k` 读取 `.dc_counts[hit_k]`/`.dc_idx_json[hit_k]`——当 `dc_keys` 只有 1 个键（`hit_k=0`）而 `dc_idx_json` 第 0 槽仍是更早一次派生留下的旧 JSON 时，热命中会恢复旧槽位（可能只有 120 项的 `view_indices`），导致热样本测量与 `view_indices` 内容不真实。
+- 本轮 `BenchDerive`（`app.at:6377-6395` 一带）冷循环每次同时清空全部 6 个平行数组（`dc_keys`/`dc_idx_json`/`dc_counts`/`dc_tsize`/`dc_fsum`/`dc_fcounts`），冷循环末写 `.flow_i11 = .view_total`；热循环末 `.flow_i5 = .view_total` 与 `flow_i6`（热命中增量）。
+- Python `_bench`（`tests/test_large_directory.py:1390-1404`）按 manifest 独立计算 `exp_view`（`first`/`sort` 取非 dot 名数，`hidden` 取全部名数，`filter` 取非 dot 且含 `"file-0"` 名数），用 `self.assertEqual` 强断言 `m["view_total_after_cold"] == exp_view` 与 `m["view_total_final"] == exp_view`（`run_loop_ac04` 另断言 `flow_i4==0` 冷零命中、`flow_i6==nh` 热全命中及数组长度 == `nc/nh`）。
+- 评审独立复核：三轮默认运行的全部 7 组 `view_total_verified` 字段与我从 `fixture-index.json` 重新计算的期望值**逐一相等**（500 `first`=483、5000 `first`/`sort`=4833、5000 `hidden`=5000、5000 `filter`=4500、10000 `sort`=9666、10000 `filter`=9000），且 `flow_i5`/`flow_i11` 相等断言在三轮全部通过——证明热缓存命中恢复的是本轮冷派生的完整匹配索引，测量真实性缺陷已闭环。另注：AC-04 的 `filter` 查询 `"file-0"` 在 A 语料（文件名 `file-00000`..`file-0xxxx` 均含 `"file-0"`）上匹配全部非 dot 文件（4500/9000 项），属于宽前缀过滤——已在 SPEC `group` 固定条件中如实写明 `search_q="file-0"`，判定口径无隐瞒，merge 报告可注明该过滤选择性较弱（测的是全量过滤循环而非窄选择查询）。
+
+#### 2. CPU 亲和性固定 `0xF0` 裁定：**接受为已披露、可复现的测试环境稳定化措施，不视为放宽测试纪律**
+- 事实边界核查：
+  - 仅作用于测试派生的子 `auto-ui-tool` 进程（`McpAce.start` 对自身 `self.proc` 调用 Win32 `SetProcessAffinityMask`，不涉及外部进程；掩码 `0xF0` 指定逻辑处理器 4–7，共 4 个逻辑处理器；本机为 14 物理核/20 逻辑处理器）。若调用失败会立即抛 `AssertionError`，不会静默回退。
+  - 不修改系统时钟、不改变 `wall_s` 测量（预算门仍是 `time.perf_counter()` 真实墙钟含 setup/子进程/断言/清理）、不改 10s 硬门、不改 debug profile、不改断言强度或样本定义，不是构建路径。评审员亲跑同一未修改的 `tests/test_large_directory.py` 自动使用同一掩码，work 与我处在同一测试配置上。
+  - 已充分披露：`tests/test_large_directory.py` 顶部 docstring、SPEC §1.11「测试观测与驱动」段、`_bench` 的 `basis_note`、Plan §9 修复回执均写明默认掩码 `0xF0`、环境变量 `PLAN014_CPU_AFFINITY_MASK` 可覆盖及目的。
+- 独立公平性验证（为什么不是「用调度技巧藏超预算」）：
+  - 亲和性把进程**限制**在 4 个逻辑核上（是收窄可用调度资源而非独占抢占提频/提优先级）；我另跑了一轮显式关闭亲和性的完整套件（`PLAN014_CPU_AFFINITY_MASK=0`）作为对照：该轮 **36/36 仍满足 `wall_s <= 10.0`**（max 9.507459s）、`lazy=0`/`owner=0`/skip 0、35/36 功能通过（唯一失败是外部 `rustc` 出现窗口下 `BenchDerive` 内层超时），且 R1 之所以超 10s 的主因之一（反复轮询大 `diag_str1` + 无内层封顶）已在代码层修复。
+  - 默认固定 4 核消除了跨 vCPU 迁移/缓存颠簸使三轮 max 稳定在 5.769–5.991s（无亲和对照 max 9.507s），属于稳定可复现性改善，而非把「永远过不了 ≤10s 的测试」伪装成过线。因此予以接受；同时在报告中并列披露默认三轮与无亲和诊断轮的实测数字，merge/后续运行若跨机器（如非 20 逻辑核环境）注意 `0xF0` 依赖逻辑核 4–7 存在（`PLAN014_CPU_AFFINITY_MASK` 可调）。
+
+#### 3. `packed_dir_size_sort` 计数排序快路径边界与回退核查：**正确，回退路径完整，oracle 一致**
+- 实现与 SPEC/DESIGN 一致性（`src/front/components/fs_util.at:565-613`，`RefreshView` 调用在 `app.at:5523-5558`）：
+  - 桶布局：`dr` 为 0（目录）或 1（非目录，来自 `dirs_all[orig_idxs[i]]`），`b = dr*512 + off`，桶索引 `b` 范围严格 `0..1023`（`off` 恒在 `0..511` 内：asc 下 `km<0 → off=511`、`0≤km≤510 → off=km`；desc 下 `km<0 → off=0`、`0≤km≤510 → off=511-km`）。目录桶段 `0..511` 恒在非目录桶段 `512..1023` 之前 → **目录优先不随 desc 反转**，与原后处理 `[dirs]+[files]` 分区等价。
+  - 负键哨兵位置：`kv<0` 原逻辑映射 `2147483647`；asc 下 2147483647 最大排在最后 → `off=511` 对应每组末尾；desc 下 2147483647 按降序排在最前 → `off=0` 对应每组开头。精确一致。
+  - 溢出/越界与早返回：`n > 60000` 在分配前直接 `return [0, []]`；循环内遇 `km > 510` 立即 `return [0, []]`。早返回前写入的 `hist`/`b_list` 全部是函数局部 `var` 数组（不触碰任何模型列表或入参列表——`keys`/`orig_idxs`/`dirs_all` 只读），调用方在 `pk_res[0] != 1` 时用未改动的 `ikeys_i`/`vraw` 重新构造映射键并走原 `sort_int_asc`/`sort_int_desc` + 目录分区，回退状态干净。循环内只算小整数加减（`hist` 之和 = `n`，`off = 511 - km` 对 `0≤km≤510` 结果在 1..511），无 32 位整数溢出风险。
+  - 预填与稳定性：`out` 预填 `n` 个 0，散射位置 `o = pos[b]` 来自按桶 `0..1023` 前缀和，所有 `o` 区间互不重叠且总和为 `n` → `out[0..n-1]` 每个位置被恰好写一次。每个桶内按输入位置 `p = 0..n-1` 升序写回 `orig_idxs[p]` → 平局严格保持输入 `idxs` 相对顺序。`idxs` 在 `RefreshView` 过滤循环（`while i < dtot { ... idxs.push(i) ... }`）中本来就按原下标 `i` 升序生成，SPEC 所写「散射输入为已按原下标升序排列的匹配序列」与 `idxs` 顺序一致（且即使 `idxs` 非升序，按输入序散射仍与原稳定归并等价——我用打乱非连续的 `orig_idxs` 对拍也验证了这一点）。
+  - 计数与副作用：快路径与回退路径均只执行一次 `.sort_runs = .sort_runs + 1`（在分支前统一累加一次，`app.at:5532` 一带，两条分支不重复累加）；`view_d_total`/`view_load_active` 在公共段更新不受影响。
+- 独立验证：
+  - Python 逐行移植对拍：20,000 组随机输入（含非连续打乱 `orig_idxs`、`dirs_all` 非平凡索引、键 `-1/0/1/30/510/511/512/1000`、大量平局、`n=0/1`），其中 `fast_cases=12,492` 组快路径输出与原归并+目录分区 reference **0 差异**；`n=60001` 早返回 `ok=0` 验证通过。
+  - 动态 `.at` 真实执行 oracle（自写探针全部走预热根 `NavTo`/`EnrichChunk`/`SortBySize`/`SortByDate`/`DiagDump`，`lazy=0`/`owner=0`）：
+    - A（负键哨兵动态测试）：500 语料保持 `meta_ready=480` 而 `d_total=500`（`EnrichChunk(0)` 不拉属性页），后 20 项 `d_size=-1`、`d_isdir=false` 占位，非 dot 匹配池含 **20 个负 size 键**；`SortBySize` asc 与 desc 的完整 `view_indices` 均与按 `kv<0 → 2147483647` 规则算的 Python oracle 逐项一致（`size_asc_match_oracle=true`、`size_desc_match_oracle=true`）；同状态 `SortByDate` asc（混合 `-1` 与 epoch 大 mtime 触发归并回退）也逐项一致。
+    - B（快路径正边界与平局）：自建 12 项目录（含 3 个子目录、文件尺寸 `{0,1,2,30,30,30,509,510,510}`，`max_size=510` 恰为上限，全量属性已在 `NavTo` 覆盖）→ `SortBySize` asc/desc 全序与 `os.stat` Python oracle 完全一致。
+    - C（回退触发测试）：自建目录含尺寸 `{510, 511, 511, 512, 4096, 100000}`（含边界 510 与回退触发值 511，循环中已部分写桶后早返回）→ `SortBySize` asc/desc 全序与 oracle 一致；日期 `mtime` 设为受控 epoch（含平局与乱序）`SortByDate` asc/desc 全序与 oracle 一致。
+  - 正式套件 500 `size asc`/`size desc`/`date asc` 与体外 `os.stat` oracle 及 `scroll_anchor_path` 断言在三轮默认运行全部通过。
+  - 口径提示（非阻断）：A 语料非目录文件尺寸实测全部 `0..96` 字节（`expected-meta-500/5000/10000.json` 文件 max=96 均 `≤510`），因此 AC-04 `sort` 基准全部命中新的 1024 桶计数快路径（这也是 10000 冷 size sort 内部 `cold_ms` 从 R1 归并的 ~3117–3686ms 降到本轮 ~1470–1479ms 的原因，属真实算法加速而非测量造假）；而大于 510 字节的普通真实文件尺寸仍走归并回退路径。merge 报告在描述冷 size 排序成绩时应注明该语料键分布事实。
+
+### 8.7 AC-04 冷/热 p50/p95 复核与未达真实性（7 组全部 `all_targets_met=false`）
+
+下表为本人三轮默认自跑的 21 行实测（单位 ms；`targets_met` 中 `cold_p50/p95`、`hot_p50/p95` 的「达/未达」判定：所有组 `hot` 布尔项全为 `true`（达），各组冷 `last_derive_ms` 布尔项除 `500 first` 外全为 `false`（未达），`500 first` 冷 `last_derive_ms` 布尔为 true 但未达项在 `nav_first_meta_internal_le_target`；精确未达键名列于表中）：
+
+| 组（规模/类型） | 来源 | `(nc,nh,w)` | 目标 ms | 冷 `last_derive_ms` p50/p95（raw） | 热 `last_derive_ms` p50/p95（raw） | 真实 `NavTo` `ms_first_meta`（判定） | `view_total_verified` | `targets_met` 中为 false 的键 | `all_targets_met` |
+|---|---|---|---:|---|---|---|---|---|---|
+| 500 first | 自跑 F1 | (4,4,0) | 150 | 50/54 (`[52, 50, 54, 50]`) | 6/6 (`[6, 6, 6, 6]`) | 170 未达 | 483 | `['nav_first_meta_internal_le_target']` | false |
+| 500 first | 自跑 F2 | (4,4,0) | 150 | 52/52 (`[50, 52, 52, 52]`) | 6/7 (`[6, 7, 7, 6]`) | 179 未达 | 483 | `['nav_first_meta_internal_le_target']` | false |
+| 500 first | 自跑 F3 | (4,4,0) | 150 | 49/50 (`[49, 49, 50, 50]`) | 7/7 (`[7, 7, 7, 7]`) | 162 未达 | 483 | `['nav_first_meta_internal_le_target']` | false |
+| 5000 first | 自跑 F1 | (2,2,0) | 400 | 443/454 (`[443, 454]`) | 13/13 (`[13, 13]`) | 324 达 | 4833 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 first | 自跑 F2 | (2,2,0) | 400 | 451/453 (`[451, 453]`) | 14/14 (`[14, 14]`) | 332 达 | 4833 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 first | 自跑 F3 | (2,2,0) | 400 | 442/456 (`[456, 442]`) | 13/14 (`[13, 14]`) | 333 达 | 4833 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 sort | 自跑 F1 | (1,1,0) | 80 | 740/740 (`[740]`) | 13/13 (`[13]`) | 327 | 4833 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 sort | 自跑 F2 | (1,1,0) | 80 | 746/746 (`[746]`) | 13/13 (`[13]`) | 325 | 4833 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 sort | 自跑 F3 | (1,1,0) | 80 | 767/767 (`[767]`) | 14/14 (`[14]`) | 338 | 4833 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 hidden | 自跑 F1 | (2,2,0) | 80 | 244/250 (`[244, 250]`) | 12/13 (`[12, 13]`) | 340 | 5000 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 hidden | 自跑 F2 | (2,2,0) | 80 | 260/262 (`[260, 262]`) | 13/14 (`[14, 13]`) | 359 | 5000 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 hidden | 自跑 F3 | (2,2,0) | 80 | 246/253 (`[246, 253]`) | 12/15 (`[15, 12]`) | 327 | 5000 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 filter | 自跑 F1 | (2,2,0) | 80 | 451/460 (`[451, 460]`) | 11/12 (`[11, 12]`) | 317 | 4500 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 filter | 自跑 F2 | (2,2,0) | 80 | 474/475 (`[475, 474]`) | 12/12 (`[12, 12]`) | 344 | 4500 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 5000 filter | 自跑 F3 | (2,2,0) | 80 | 478/487 (`[478, 487]`) | 11/12 (`[12, 11]`) | 335 | 4500 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 10000 sort | 自跑 F1 | (1,1,0) | 100 | 1470/1470 (`[1470]`) | 19/19 (`[19]`) | 511 | 9666 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 10000 sort | 自跑 F2 | (1,1,0) | 100 | 1477/1477 (`[1477]`) | 19/19 (`[19]`) | 526 | 9666 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 10000 sort | 自跑 F3 | (1,1,0) | 100 | 1479/1479 (`[1479]`) | 18/18 (`[18]`) | 560 | 9666 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 10000 filter | 自跑 F1 | (1,1,0) | 100 | 919/919 (`[919]`) | 18/18 (`[18]`) | 507 | 9000 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 10000 filter | 自跑 F2 | (1,1,0) | 100 | 946/946 (`[946]`) | 17/17 (`[17]`) | 537 | 9000 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+| 10000 filter | 自跑 F3 | (1,1,0) | 100 | 967/967 (`[967]`) | 21/21 (`[21]`) | 527 | 9000 | `['cold_p50_le_target', 'cold_p95_le_target']` | false |
+
+- 独立复算结论：21 行全部满足最近秩 `ceil(p*n)` 1 基（p95 在 `n=1/2/4` 下按公式取对应序位，与 `quantile_nearest_rank` 独立重算完全一致）；`all_targets_met == all(targets_met.values())` 且全部为 `false`，`targets_met` 内所有未达布尔项均如实记 `false`；`gap_ms`（p50/p95 减目标，负为达标余量、正为超出差距）抽查与 `p - target` 一致。无亲和诊断轮已写出的 6 组 AC-04 也全部 `all_targets_met=false`。
+- A 基线对照与样本口径：A 外部基线键值未变（`cold_500_process_metadata_ms`=6010.6332、`nav_500` p50/p95=3735.2897/4060.5706、`sort_500`=1255.3309/1427.5774、`hidden_500`=1336.2946/1543.2904、`filter_500`=1294.7518/80919.1666 ms；A 5000/8000/8001/10000 可达数为 0）。D 的 `sort`/`filter` 在 5000/10000 测（A 无同规模可达基线，500 A 外部值仅作跨规模参考）且为进程内 `last_derive_ms` 口径（不含外部帧提交/截图轮询）——与 A 外部点击到截图帧口径不同已在 SPEC:289-294、Plan §9 表和 `basis_note` 披露。500 首屏含元数据以真实 `NavTo` `ms_first_meta` 判定仍**未达 150ms**（三轮 170/179/162ms，差距 +20/+29/+12ms），5000 首屏 `ms_first_meta` 达 400（324/332/333ms）；冷 `first` 派生 `last_derive_ms` 在 5000 上 442–456ms 未达 400，冷 size 排序 740–767ms 未达 80、10000 1470–1479ms 未达 100，冷 filter 451–487ms 未达 80、919–967ms 未达 100。热缓存命中内部 p50/p95（6–21ms）均达各自目标，但口径是内部派生缓存命中而非外部交互帧时延。
+- 样本量缩小裁定：本轮字面量为 `(4,4,0)/(2,2,0)/(1,1,0)/(2,2,0)/(2,2,0)/(1,1,0)/(1,1,0)`，其中 `5000 sort` 与 `10000 sort/filter` 的 `nh=1`（热 p50/p95 均为单样本），`5000 sort` 与 `10000 sort/filter` 的 `nc=1`（冷 p50/p95 也是单样本）——比 R1 的 `nc/nh` 更小，统计代表性弱，p95 在这几组等同于单个极值样本。SPEC:294（原 293 段）仍给出通用理由（受 ≤10s 硬门与根 handler 指令预算约束，`nc` 较小并逐组披露）并在 Plan §9:140-148 表格逐组列出了精确 `(nc,nh,w)` 与 raw 数组，`basis_note` 也写明样本数与 A n=20 不同。结合 Plan §10 对 D 确定冷热分位数适用条件的授权以及 AC-04 明文「记录每项实测对照和差距，未达项不得标为通过」，评审**接受其测量与报告合规性，不冒称 AC-04 性能目标全达标**；同时要求 merge 报告与 ROADMAP 链接报告显著写明 `nc/nh`（含多处 `=1`）及内部派生 vs 外部帧口径，并把全部未达项列入交付报告差距与 AutoOS 债务台账（SPEC:293 段内仍写「每次 AV 归并排序进程内即需秒级 CPU」未同步提及本轮 size 已改计数快路径，作为非阻断文字小项列于 §8.9）。
+
+### 8.8 测试语料、注入与场景调整裁定（均接受，附精度说明）
+
+1. **暂停恢复推进 `ScenPace`/`ScenLResume` 从 10000 改为 5000（步长 +1000 改 +2000）**：接受。AC-01 对 500/5000/8000/8001/10000 五规模的完整/无重复/无截断/首屏早于慢枚举由五个 `scale_*` 用例继续全覆盖（三轮全过，墙钟 2.45–3.62s），`test_ac01_tail_10000_search_and_select` 仍在 10000 全名表上验证末项检索选择。`ScenPace` 在 5000 上仍真实执行 `NavTo`→`SetLoadPaused(true)`→`Tick`（断言暂停期 `d_total` 不变、`load_paused=true`、`running=false`）→`SetLoadPaused(false)`→`Tick`（断言 `min(b0+2000,5000)` 且 `enum_calls` 不增、`load_error` 空）；`ScenLResume` 同理验证 `load_req==req_seq` 与无错误。`ScenPace` 用例末尾的 0.3s 空闲断言从旧 `d_total`/`running` 改为 `d_total >= 进度值` 与 `load_paused=false`（与恢复后 `running=true` 自洽，未削弱暂停期核心断言）。两例三轮墙钟约 3.93s / 3.92s 与 4.23–4.28s。满足 AC-01/AC-02。
+2. **`test_ac03_select_all_cap_5000_refusal` 超 5000 注入加 `view_d_total=0`**：接受，且与 R1 裁定一致并更严谨。新鲜未加载模型默认 `d_total=0`、`load_active=false`、`search_q`/`filter_kind` 等过滤视图状态与 `view_*` 相等，注入 `view_total=5001` 与 `view_d_total=0`（`view_load_active` 默认 false）后 `SelectResults` 的脏守卫各条件均为 false，不会触发 `RefreshView` 覆盖注入值。该测试具备**自证分支可达性**：若脏守卫误触发，`RefreshView` 会把 `view_total` 重算为 0 导致含 `5000` 的 toast 不出现而测试失败；本测试 4 次完整运行全过（wall 1.94–2.53s），证明确实直接命中 `view_total>5000` 拒绝分支（`sel_count=0`）。SPEC:296 与 docstring 已如实披露该注入边界，真实全量全选由 500 定时器回归、500 排除未匹配全选及我们的 8001 900 项全选探针覆盖。
+3. **`ScenDualRight` 去掉 `SetSearch`/`ToggleSel`、改用 `SelectItem(0)` 并改名为 `test_ac02_left_paused_right_nav_and_select_isolated`**：接受但明确记录覆盖分工。改名后测试名与实际断言一致（不再声称测了 search）：断言 R `selected_name` 以 `buniq-` 开头、`selected_id==0`、R 路径与 `d_real_total=600`，以及 L `d_total`/`l_req_seq`/`l_search_q`/`l_sel_count`/`load_paused` 与 `l_panel_id != r_panel_id` 隔离。AC-02 字面合同为「左侧阻塞时右侧能完成导航与选择」，本测试直接覆盖导航与选择。R 侧 `SetSearch`/`ToggleSel` 的移除也使该用例墙钟从 R1 的 10.36/11.37s（两轮失败）降至本轮 2.94–3.03s（无亲和轮亦仅 3.03s）——鉴于 AC-02 不要求右侧搜索，此为合同内的场景精简而非把过慢测试拆走绕过规则；且我们用预热的根消息独立实测了「左暂停时 R 执行 `SetSearch` 对 L 零串写」（§8.5 F-04），右侧搜索隔离证据仍存在。`ToggleSel` 的派生缓存命中与计数断言由 `ScenGrowSel`/`ScenFilterHit` 继续覆盖（三轮全过）。建议 merge 在 DEBTS/报告中注明正式用例现测右导航+选择、右侧搜索隔离有复审补充探针与 R1 证据。
+4. **`ScenTail` 与 `test_ac01_tail_10000_search_and_select` 调整**：`ScenTail` 在 10000 语料上完成 `d_total` 后取 `.d_name` 末尾非 dot 名（A 语料字典序最后一个非 dot 名即 `file-09999.txt`）做 `SetSearch` + `SelectItem(0)`，断言 `d_total==10000`、`view_total==1`、`view_query` 在 manifest 名集中且非 dot、`selected_name==view_query`、`selected_id==0`、`load_error==""`。真实末项可达与选中功能成立（三轮墙钟 4.41–4.65s，无亲和轮 6.76s）；较 R1 变化是选中方式改为 `SelectItem` 而非 `SelectAll` 1 条、断言 `flow_s2` 属于名集而非字面值 `"file-09999.txt"`（当前 A 语料实际就是 `file-09999.txt`）——断言强度仍非平凡，接受，如需更严可断言字面值（非阻断小建议）。
+5. **`test_ac02_repeated_switching_reclaims_tasks` 空闲 `running` 断言调整**：从 `running == false` 改为 `running == (load_active && !load_paused)` 且 0.4s 空闲 `req_seq` 不变（后端路由无状态无句柄，无后台任务句柄驻留；`running` 在加载期保持 true 属新定时门控的预期行为）。自动定时推进的最终静止已由自然定时测试（完成后 `running=false`）及我们探针 1s 空闲 `tick_count` 冻结实测独立证明，故任务静止/回收结论有充分组合证据支撑，接受。
+
+### 8.9 N-1..N-6 复核、AC/SD 最终核对与保留非阻断边界
+
+| Round 1 非阻断项 | Round 2 复核结果 |
+|---|---|
+| N-1 测试 docstring `tick_ms="20"` 与标量写范围过时 | **已闭环**：docstring（`tests/test_large_directory.py:16-22`）已改为 `running` 按需门控自然定时推进说明与亲和性披露；标量注入说明补了 `view_d_total` 配对。`ScenLoad` 在 `.at` 内写 `d_total` 仍由 SPEC:296（`ScenLoad`/`ScenCursorErr` 例子）如实披露，测试 docstring 说的是「fixture state write」范围，不冲突。 |
+| N-2 `SPEC.md` §2.5 / §1 旧文案未同步 | **基本闭环**：SPEC §2.5 增加 PLAN-014 ACE 轨现行覆盖段明确覆盖旧 `kept<120` 与 250ms 自动浮现；§1 排序摘要加了「PLAN-014 非 VM 现行覆盖」指向 §1.11。小残留（见下 ①）为措辞简化非错误。 |
+| N-3 `ScenConvSizeDesc` 未写 `flow_s2` 依赖 Python 兜底 | **已闭环**：`ScenConvSizeDesc` 已写 `.flow_s2 = .scroll_anchor_path`（`app.at:6309`），`_check_oracle` 改为严格 `fp = s["flow_s2"]` 并断言非空且与 `flow_s5` 路径一致（`tests/test_large_directory.py:1313`），三轮全过。 |
+| N-4 重复 `dump_all` / 未用草稿代码 / 未预热根单元提示 | **已闭环**：重复 `dump_all` 去重，`pump_tick`/`wait_pump`/`run_direct_ac04`/`AC04_FIELDS`/`PerfProbe` 均已从 `.py`（和 `.at` `PerfProbe`）删除；本轮探针全部只用预热潮根 handler 做到 `lazy_compiles=0`（`LoadNamesAll` 仍在 `app.at` 保留兼容入口且未使用，非问题）。 |
+| N-5 `DirBatch/MetaBatch` 注释、README/基线字段措辞 | **部分闭环、无实质影响**：`README`/SPEC 对组合端点与状态措辞已同步；`fs_util.at` `batch_err_fields` 上方注释仍写 `DirBatch/MetaBatch`（陈旧类型名小注释）、`A_baseline_external_ms` 在 `5000 first` 等 `a_keys=[]` 组仍为 `{}`（Plan §9:150 已说明空对象与 500 A 参考口径）。不影响行为与结论。 |
+| N-6 样本量小 / 缩略图预算窗口小 / >480 `d_isdir` 占位影响分类 | **保留为已披露非阻断边界**：样本量进一步缩小（多处 `nc/nh=1`）已在 §8.7 专项裁定接受其诚实报告但不代表分位数统计充分；缩略图测试仍只在 ~24 行窗口候选上测去重与 ≤120（`schedule_thumb_queue` 上限逻辑简单静态清晰）；SPEC:285（排序/暂态段）现已**明确补写**了 >480 未补齐项 `d_isdir` 占位 `false` 不仅影响展示还影响 `filter_kind` 种类过滤与目录优先分类、且补齐后需触发派生刷新才恢复分类——R1 要求补写的文档点已完整落实，剩余需 merge 登记 AutoOS `DEBTS.md`。 |
+
+规范残留非阻断小项（不阻断，供 merge 顺手或报告注意）：
+- ① SPEC:294 样本量理由段仍写「每次 AV 归并排序进程内即需秒级 CPU」未提及本轮 size 冷排序已优先走 `packed_dir_size_sort` 计数快路径（实测 5000/10000 冷 sort 为 740–767ms / 1470–1479ms）；SPEC §1 新增单行摘要写 `size/date` 用 `sort_int_asc/desc` 归并（虽有「以 §1.11 为准」指引且 §1.11 已准确写快路径）；SPEC:296 末尾谈守卫简写为「`lp_tok != req_seq`」未在此处重复 `panel_id`（§1.11 双守卫条目 SPEC:272/278 已写全）。均为摘要简写/历史段残留，§1.11 主条款与代码一致。
+- ② `tests/test_large_directory.py` 中 `PUMP_FIELDS` 常量在删除 `wait_pump` 后已成未用定义（纯整洁小项）。
+- ③ `test_ac01_timer_progress_and_full_select_all_after_load` 与 `run_scen` 的内部等待封顶在极端逼近 9.4s 时用 `max(0.5, ...)` 保底 0.5s 等待（理论上 elapsed >9.4s 时仍可能总墙钟略超 10s 触发预算门失败——这正是预算门应拦截的安全行为，默认三轮实测 max 仅 5.99s，远离该区）。
+
+Round 2 AC / SD 独立判定汇总：
+- **AC-01 通过**（在已披露的「名称首包全量一次返回 + `d_total` 分批计数发布 + 显式/按页属性补齐」模型内）：五规模 500/5000/8000/8001/10000 全名无缺失/重复、`d_trunc=false`、首窗真实元数据早于枚举完成、自然定时器真实推进并在完成后停表（500 正式回归 + 8001 三次独立探针）、`file-09999.txt` 末项可达与选中、四类错误分类与 `RetryLoad` 恢复不伪装空目录均验证成立。
+- **AC-02 通过**：左暂停右导航/选择隔离（正式）与右搜索隔离（独立探针）成立、面板 `panel_id` 互异且 `l_req_seq` 不被串改、顺序 A→B→A/B→A→B 无跨写、缩略图去重/≤120/切换清旧成立；过期回包 `req_seq+panel_id` 双守卫恢复至基线强度，外部并发乱序动态触发作为宿主限制披露边界留 DEBTS（已披露、守卫静态正确、不作为阻断）。
+- **AC-03 通过**：扩窗/勾选零新增排序/过滤/枚举与缓存命中、sort/hide/kind 不重枚举、500 `meta_ready==500` 后 size asc/desc/date asc 与 `os.stat` oracle 全序一致且焦点路径保持、加载中一律拒绝全选（含搜索态）、完成后脏视图先刷新再按 5000 上限保护/全量匹配精确全选（F-03 闭环，8001 精确 900 全选实测）。500 全序 oracle 与 5001 注入边界按已披露精度接受。
+- **AC-04 通过（测量/对照/未达标诚实标记义务通过，非性能目标达标）**：冷/热 p50/p95 最近秩计算、`targets_met`/`all_targets_met`、`gap_ms` 与 `view_total_verified` 全部核实无误；7 组 `all_targets_met` 全 false，无未达标冒充通过；口径与样本差异已披露。性能未达项如实保留给 merge 报告/DEBTS。
+- **AC-05 通过（本轮已执行）**：独立复审在新冻结提交 `993b9fe` 上亲跑 3 轮默认全量正式套件（全 36 `OK` ≤10s lazy/owner=0）+ 1 轮无亲和诊断全量套件 + 自写反例/边界 oracle 探针（`lazy=0`），逐项复核了首屏原始计时、排序/过滤计数、8001 与 10000（含尾部 `file-09999.txt` 路径在 A 语料核实）及左右交错记录并落盘证据。
+- **SD-01 / SD-02 与规范一致性通过（保留披露边界）**：`api.at`/`api.ts` 未变且契约一致；`SPEC.md`（§1/§1.7/§1.10/§1.11/§2.5）、`DESIGN.md`（§4/§6）、`README.md`、`spark-file-operations.md`（§3/§3.1）与修复后 `running` 门控、`Tick` +2000、`view_d_total`/`view_load_active` 脏守卫、`req_seq+panel_id` 双守卫、`packed_dir_size_sort` 及测试亲和性一致。Plan frontmatter 当前 `status: execution_done`、`current_step: 4`、`total_steps: 6`、T-01..T-04 `[x]`、T-05/T-06 `[ ]`——按流程由父代理在采纳本 `pass` 时更新为 reviewed 并勾 T-05（本评审未改 Plan）。
+
+### 8.10 最终结论、建议 Plan 回执与 Merge-owned pending closeout gates
+
+**Round 2 最终结论：`outcome: pass`**，绑定 `reviewed_commit = 993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`（实现修复提交 `878ceed801f00d0bef8cd767757549aaafb1c09a`）。Round 1 阻断 F-01..F-04 均已独立闭环，测试纪律全部门通过（默认三轮 36/36 `OK`、0 skip、108 次执行全部精确 ≤10.000s、全部 `lazy=0`/`owner_fails=0`、`cache_ready` 前后 true、debug 工具未重编）。
+
+- **建议 Plan frontmatter 迁移（由父代理执行，本评审员不改 Plan）**：`status: reviewed`、`plan_revision: 2` 不变、`current_step: 5`、`total_steps: 6` 不变，`updated_at` 更新为当日；T-01–T-05 保持/置为 `[x]`，T-06 保持 `[ ]`（merge 归档时勾 T-06 并置 `status: archived`、`current_step: 6`）。
+- **建议追加 Plan §9 短回执原文**（Plan 在 `docs/plans/` 时链接用 `../reviews/plan-014.md`）：
+
+```text
+- 2026-12-23 · stage: review · review_scope: final · PLAN-014 r2 · outcome: pass（Round 2）· status: reviewed · current_step: 5/6（T-01..T-05 勾，T-06 待 merge）· reviewed_commit `993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`（修复实现 `impl_fix` `878ceed801f00d0bef8cd767757549aaafb1c09a`，`impl_fix..993b9fe` 仅 Plan 文档；基线 `0b3152a91e4352aff3161cf5fb189e30bcf3e291`，Round 1 `6d99e2f` `needs_fix` 历史保留）· 独立复审两轮同一评审员、未改代码/测试/规范/Plan、无 git 变更命令 · 工具 debug `3b63eeac…7df4b` 未重编、未跑 `--prepare`、`cache_ready` 各轮与探针前后均 true、工具 SHA 与文件 SHA 一致 · 本人亲跑默认配置完整 `python -B tests/test_large_directory.py -v` 三轮：R1 `Ran 36 tests in 123.039s` OK（逐例 2.079572–5.768548s）、R2 `Ran 36 in 122.492s` OK（2.000231–5.811640s）、R3 `Ran 36 in 122.819s` OK（2.032503–5.991299s）；三轮 0 fail/0 error/0 skip，36/36 精确 ≤10s、`lazy_compiles=0`、`owner_fails=0`、`ok_before_budget=True`（F1 开测前经 60s 有界占用等待后仍有 2 个外部 rustc 但全部通过；F3 有界等待 10s）。另跑无亲和性诊断轮 `PLAN014_CPU_AFFINITY_MASK=0`：36/36 仍 ≤10s（max 9.507459s）但 `test_ac04_10000_sort_cold_hot` 在外部 rustc 窗口内层 `BenchDerive` 超时失败，已保留不隐藏，佐证亲和性仅降尾抖非藏超 10s · F-01..F-04 closure：自写预热潮根 handler 探针（全部 lazy=0/owner=0）在 8001 实测自然定时 4 次 Tick（+2000/次）完成至 8001 并自动停表（空闲 1s tick_count 冻结），F-03 原 `EnrichChunk(0)` 后陈旧 120 视图经 `SelectAll` 先刷新为 7734 并走 5000 上限拒绝（不再静默选 120）且过滤 `file-01` 精确选中 900 项集合一致；F-04 `lp_tok+nav_pid` 与 `m_tok+m_pid` 双守卫核对成立、`l_panel_id != r_panel_id`、`l_req_seq` 不变、左暂停下 R 搜索隔离实测通过 · `BenchDerive` 6 数组同步清空与 `view_total_verified` 全部核对相等；`packed_dir_size_sort` 负哨兵/0..510/511 回退与 20k 随机模型对拍零差异；CPU 亲和性 `0xF0` 披露充分裁定接受 · AC-04 最近秩复算一致、7 组 `all_targets_met` 全 false 无冒称通过（500 `ms_first_meta` 162–179ms 未达 150，5000 `ms_first_meta` 324–333ms 达 400，冷 sort/filter 多项未达；`nc/nh` 多处为 1 与内部派生口径已披露）· N-1..N-5 基本闭环，N-6 小样本/缩略图窗口与 >480 `d_isdir` 影响分类等边界接受并入 DEBTS · 并发乱序双挂起动态触发仍因宿主限制未测（双守卫已静态+面板 ID 证据覆盖）· next: merge（T-06 / AC-06），归档、报告（如实写 AC-04 未达与口径/样本局限）、ROADMAP 链接、推送 origin/main 核对、AutoOS pin 与 DEBTS、清理/retention，PLAN-011–017 统一回归按 ROADMAP 留待七项全归档后 · 详见 [plan-014 终审](../reviews/plan-014.md) §8。
+```
+
+**Merge-owned pending closeout gates（merge 只负责下列关闭门；均为纯交付/文档/远端/台账操作，不需要再改功能实现）**：
+1. **Plan 状态收口与归档（T-06 / AC-06）**：先核对本文档 `docs/reviews/plan-014.md` 已由父代理做 docs-only 提交且 `reviewed_commit` 仍为 `993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`（本文档提交与后续纯文档提交不改变被审代码/测试/规范）。将 Plan 更新为 `reviewed`（若父代理尚未更新）后归档至 `docs/plans/archive/`（如 `014-large-directories.md`），frontmatter 置 `status: archived`、`current_step: 6`、`total_steps: 6`、勾选 T-06，§9 保留 Round 1 `needs_fix`、work 修复与 Round 2 `pass` 回执并追加 merge 回执（含 `reviewed_commit`、Review/状态 docs 提交、最终交付提交 SHA 与验证范围追溯链）；修正 `archive/` 下相对链接层级（`../ROADMAP.md`、`../DESIGN.md`、Review 链接等改为对应 `../../` 路径）。
+2. **ROADMAP 链接与交付报告 `docs/reports/plan-014.md`**：撰写并发布 `docs/reports/plan-014.md`（`README.md` 已链接该路径并注「交付后发布」，须消除死链）；更新 `docs/ROADMAP.md:14` D 项链接归档 Plan 与 D 报告，并按 Plan §5 在 D 项/报告中链接 A 同口径对照报告 `docs/reports/plan-011.md`。报告与 ROADMAP 链接必须**如实披露**：
+   - AC-04 未达标事实与差距（7 组 `all_targets_met=false`：500 首屏含元数据 `ms_first_meta` 约 162–179ms 未达 150、5000 `first` 冷派生约 442–456ms 未达 400、冷 size sort/filter 多项未达 80/100ms；`view_total` 正确性验证值；A 无 5000/10000 可达基线故 500 A 外部值仅跨规模参考）；
+   - 测量口径与样本局限（进程内 `last_derive_ms` 不含宿主帧提交/截图外部时间；样本 `(nc,nh,w)` 多处 `nc=1` 或 `nh=1` 使 p50/p95 退化为单样本、分位数统计意义有限；A 外部 n=20 规程差异；`filter` 用 `"file-0"` 宽前缀匹配全部非 dot 文件；A 语料文件尺寸均 ≤96B 故 size 排序基准走 ≤510 计数快路径，普通 >510B 文件走归并回退）；
+   - 测试 CPU 亲和性 `0xF0`（逻辑处理器 4–7，14 核/20 逻辑线程宿主）的测试环境设置与无亲和诊断对照结果（含我们无亲和轮 1 例内层超时与 36/36 ≤10s 的事实）；
+   - 真实加载模型（`fs_first_batch` 一次返回全名表 + 首 480 属性，`d_total` 250ms 自然定时器按 2000 计数推进，`running` 由 `load_active && !load_paused` 门控；`Tick` 本身不刷全表派生，`SelectResults` 由 `view_d_total`/`view_load_active` 脏守卫按需刷新；属性 >480 需 `EnrichChunk` 显式分页补齐——检查产品 UI 是否触发 `EnrichChunk` 自动补齐或仍为显式入口，按代码事实写清楚，不得夸大「所有属性自动补齐」；冷启动 `running` 初值 false 的既有引导行为可简注）。
+3. **远端提交核对**：在 Explorer `main` 提交 Review（已由父代理提交则核对其 SHA）、Plan `reviewed` 迁移与归档/报告/ROADMAP 更新后普通快进推送 `origin/main`（非强推；评审进入时 `origin/main` 已在 `993b9fe`，work 已同步过一轮），用 `git ls-remote origin refs/heads/main` 实测远端等于最终交付提交并在 merge 回执记录 `reviewed_commit` 与最终交付提交的区别。
+4. **AutoOS 组合指针（pin）与远端一致性**：参照 `013-dual-pane.md` merge 的安全隔离做法——不要改动本机 `/d/autostack/auto-os` 本地检出中可能存在的他人未推送工作；在基于 AutoOS 远端 `origin/main` 的独立临时 clone 中把 `apps/auto-explorer` gitlink 更新到已推送且经 `ls-remote` 验证的 Explorer 交付提交并普通推送（非强推）；前后运行 `pwsh scripts/check-app-submodules.ps1` 确认 `rc=0` 且 `healthy`（`missing_pac_at=0`）；推送后核对 AutoOS 远端 `git ls-tree origin/main apps/auto-explorer` 与交付提交一致。临时 clone 验证后删除。
+5. **AutoOS `DEBTS.md` 台账登记（必须登记、不得冒称已闭环）**，沿用 `EXPLORER-010-VUE`、`EXPLORER-012-ACE` 等既有格式并写复现/补测条件与关闭条件：
+   - AC-04 未达性能目标及测量口径/小样本（含 `nc/nh=1`）限制债项（以最终报告实测为准）；
+   - 外部并发双挂起 `NavTo` 乱序回包动态触发缺口（宿主多实例 park >11s 不结算；已有 `req_seq+panel_id` 双守卫代码核对与面板 ID/顺序隔离证据，`stale_dropped_total` 并发动态增量未触发）；
+   - 属性 >480 不自动全量补齐：`size_str="--"`、`d_isdir=false` 占位影响种类过滤/目录优先分类、显式 `EnrichChunk` 补齐后需派生刷新恢复分类（核对产品 UI 是否有触发补齐的入口——本轮代码审查确认 `EnrichChunk` 仍**无任何 UI 调用者**，只有测试/`Scen` 调用它；定时器只推进 `d_total` 计数、不推进 `meta_cursor` 属性页！这一点在 F-02 closure 后仍作为已披露边界存在：自动推进的是已加载名称计数 `d_total`，而 480 之后的真实属性仍不会由当前自动机制拉取——merge 必须在报告与 DEBTS 中如实写明，不要写成「用户界面下全部万项属性也会自动补齐」）；
+   - `name` 字典序而非数字段自然序、`fk==0` 不累计 `total_bytes`、`d_path`/`d_ext` 等平行数组不维护；正式 `ScenDualRight` 现测右导航+选择（右搜索隔离有复审探针/R1 证据）与 500 全序 oracle/5001 标量注入的边界精度；
+   - 物理 `SendInput`/真实像素点击未测（MCP 车道）、Vue `fpack` 既有阻断、Linux ARM64 A2R 包缺口（`OS108-EXPLORER-A2R-EMITTER-GAPS`），及小样本缩略图窗口等次级边界。
+6. **清理、进程/缓存安全与 artifact 留存（retention）**：清理临时诊断/work 目录与临时 clone 前确认无相关 `auto-ui-tool.exe` 占用（不杀任何他方进程）；对保留的正式缓存与证据在 `D:/autostack/plan-artifacts/.retention/policy.json` 的 `plans` 登记具名持有条目（参考 `explorer-plan-013` 格式，写明保留子集、原因与关闭条件）；主检出最终留在 `main` 干净并与远端同步。Round 1 原始证据（`review-evidence/` 根目录）与本 Review 引用的 `review-evidence/round2/` 证据若被清理须先确认报告/Review 关键数字已完整自包含（本 Review 表格已自包含全部 36 例×3 轮与 AC-04 原始数组数值）。另外注意 `plan-014/` 顶层目录属于另一 Reader 留存范围，不要触碰。
+7. **PLAN-011–017 全套 Explorer 统一回归**：按 Plan §6 r2 与 ROADMAP 验证安排留待七项全部归档后独立执行一次；不作为本计划 merge 前置，也不得在本轮报告中标为已通过。
+
+> 补充给 merge 的一条重要精度提醒（承接第 2、5 条）：本轮 F-02 的修复让 `running` 在 `load_active` 期间驱动定时 `Tick` 自动推进 **`d_total`（名称发布计数）**并在完成后停表，从而解决了「加载永不完成、`load_active` 永不转 false」的问题；但代码中 `EnrichChunk` 仍无任何 UI 绑定，所以真实 UI 下第 480 项之后的 `size`/`mtime`/`is_dir` 属性仍保持 `--`/`false` 占位，不会自动后台补齐（SPEC:285/286 与 Plan §9:151 已如实披露此取舍）。这不再阻断本计划已披露的 AC 文本验收（五规模全名可达与计数完整性已验证，500 全属性全序经显式补齐验证），但交付报告、ROADMAP 链接说明与 AutoOS DEBTS 必须按这一精确表述写清楚，不得把 F-02 的闭环夸大为「万项全部元数据已自动后台加载完成」。
