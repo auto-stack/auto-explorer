@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 4
 total_steps: 6
 ---
 
@@ -73,10 +73,10 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [ ] T-01 · work · C、D 接口确定后在 `src/front/app.at` 的 NavTo、GoBack、GoForward、GoUp 接入历史锚点和缺失回退（AC-01）。
-- [ ] T-02 · work · T-01 后在 Init、SetViewMode、排序入口接入有界偏好存储并验证单侧隔离（AC-02）。
-- [ ] T-03 · work · T-01 后调整 PreviewToggle、PreviewRun 与 Tick，加入快速查看和按需统计（AC-03、04）。
-- [ ] T-04 · work · T-02、03 后新增 `tests/test_navigation_preview.py`，回放迟到事件和重启，更新 §5 规范（AC-01 至 AC-04）。
+- [x] T-01 · work · C、D 接口确定后在 `src/front/app.at` 的 NavTo、GoBack、GoForward、GoUp 接入历史锚点和缺失回退（AC-01）。
+- [x] T-02 · work · T-01 后在 Init、SetViewMode、排序入口接入有界偏好存储并验证单侧隔离（AC-02）。
+- [x] T-03 · work · T-01 后调整 PreviewToggle、PreviewRun 与 Tick，加入快速查看和按需统计（AC-03、04）。
+- [x] T-04 · work · T-02、03 后新增 `tests/test_navigation_preview.py`，回放迟到事件和重启，更新 §5 规范（AC-01 至 AC-04）。
 - [ ] T-05 · review · T-04 后冻结候选，独立核对 §6、AC-01 至 AC-04，结论写入 §9（AC-05）。
 - [ ] T-06 · merge · T-05 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-06）。
 
@@ -89,4 +89,4 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 
 ## 10. 待澄清事项
 
-E 执行人于 T-02 前根据存储上限确定偏好条数及清退规则，T-03 前结合 B、C 真窗键位表确定快速查看按键，保留按钮入口与既有多选键。
+已定稿（2026-12-23 work）：①跨会话逐目录偏好上限 24 条、编码总长 ≤12000 字符，按单调 `seq` 从队首 LRU 清退（§9 启动回执与 SPEC §1.5 SD-01 已写）。②快速查看键位定稿 `F3`（`bind` 原始键名；裸空格在 `component_shortcut_key` 归一为 `" "` 且与按钮/勾选激活及多选冲突故不绑），保留 `Alt+P` 侧边预览开关、工具栏「快看」与预览头「快速查看」双按钮入口及「上一项/下一项/关闭」按钮；输入聚焦/地址编辑/菜单/模态守卫拦截；关闭走 `F3` 切换或关闭按钮回 `focus_owner="main-list"` 且不清批选（物理 Esc 在 ACE 框架本就不触发 `Escape` action，SPEC 既有边界已载，`ClearSelFilter` 基线懒批次超缓存存盘预算故不动它）。

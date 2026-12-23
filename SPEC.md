@@ -282,8 +282,11 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `preview_kind = "dir"`、`preview_dir_state = "idle"`，只展示已知属性（名称/类型/修改时间/路径）
   与「未计算 / 点击计算大小」提示，**不启动任何递归遍历**（统计读取计数器 `pv_dir_reads` 增量
   为 0，纯选择不增加目录枚举 `enum_calls`）。仅当用户点击「计算大小」或触发 `PreviewCalcSize`
-  时置 `preview_dir_state = "running"`、初始化 `preview_queue=[焦点目录]` 并递增 `pv_scan_seq`；
-  点击本身不同步扫完，之后由 `Tick` 驱动 `PreviewSizeStep` 分片步进：
+  时置 `preview_dir_state = "running"`、初始化 `preview_queue=[焦点目录]`、递增 `pv_scan_seq`
+  并开启模型定时器门 `.running = true`（非 VM 宿主根定时器按 `running` 门控，不开则自然 `Tick` 不走）；
+  点击本身不同步扫完，之后由 `Tick` 驱动 `PreviewSizeStep` 分片步进，并在完成（`PreviewSizeFinish`）、
+  手动停止（`PreviewStopSize`）或 `PreviewRun` 取消时恢复 `.running = (load_active && !load_paused)`
+  （无名称加载在跑时扫完自动停表）：
   - 非 VM（ACE/vue）每步仅对队首一个目录调用后端 `fs_dir_size_page(path, req_seq, scan_seq,
     panel_id)`（`src/back/api.at` `POST /api/fs/dir-size-page`）一次单层读取（`pv_dir_reads` 精确
     计一次；`pv_step_busy` 守卫保证同时至多一个在途大小 `.wait`，绝不并发堆叠 `.wait`）。后端

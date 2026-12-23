@@ -268,7 +268,7 @@ widget App {
         ScenAnchorTrip(str, str, int), ScenSortAwayBack(str), ScenPaneIso(str, str, str, str),
         ScenPrefsSetBoth(str, str), ScenPrefsReadBoth(str, str), ScenSameDirTwoPane(str),
         ScenPvRaceAll(str, str), ScenQuickFlow, ScenTypesTextBatch, ScenPdfDocBatch, ScenImgWidthRace(str, str),
-        ScenFolderZero, ScenSizeExplicitAll, ScenSizeStartRun(int), ScenSizeStopOnly, ScenRunSizeSteps(int), ScenSendLateSize(str, int), ScenDeepBack(str, str, int), ScenDeepFwdUp(str, str, int), ScenSizeSwitchClose(str, str), ScenPanePreviewSwitch(str, str),
+        ScenFolderZero, ScenSizeExplicitAll, ScenSizeStartRun(int), ScenSizeStopOnly, ScenRunSizeSteps(int), ScenSendLateSize(str, int), ScenDeepBack(str, str, int), ScenDeepUpOnly(str, str, int), ScenSizeSwitchClose(str, str), ScenPanePreviewSwitch(str, str),
         // PLAN-004：搜索范围 / 递归搜索 / 收藏夹
         ScopeToggle, RunTreeSearch, ExitTreeSearch, RefreshFavView, FavToggleCurrent, FavAddSelected, FavGo(int), FavDelIdx(int),
         CrumbsExpand,
@@ -5315,20 +5315,19 @@ if !target_path.contains("demo://") {
                             let nl List = json.parse(fb.names_json)
                             let total_n int = fb.total
                             .d_name = nl
-
+                            var zs_l = []
+                            var zm_l = []
+                            var zd_l = []
                             var zi int = 0
-
                             while zi < total_n {
-
-                                .d_size.push(-1)
-
-                                .d_mtime.push(-1)
-
-                                .d_isdir.push(false)
-
+                                zs_l.push(-1)
+                                zm_l.push(-1)
+                                zd_l.push(false)
                                 zi = zi + 1
-
                             }
+                            .d_size = zs_l
+                            .d_mtime = zm_l
+                            .d_isdir = zd_l
                             .d_real_total = total_n
                             .d_trunc = false
                             .names_buf_req = lp_tok
@@ -9289,7 +9288,7 @@ if !target_path.contains("demo://") {
             .diag_seq = .diag_seq + 1
         }
 
-        .ScenDeepFwdUp(a str, b str, pos int) -> {
+        .ScenDeepUpOnly(a str, b str, pos int) -> {
             .NavTo(a)
             if .is_vm != "vm" {
                 if .d_name.len() > .d_total {
@@ -9310,11 +9309,8 @@ if !target_path.contains("demo://") {
             if .files_view.len() > 0 { .SelectItem(idx_f) }
             let i_foc str = .scroll_anchor_path
             .NavTo(b)
-            .GoBack()
-            .GoForward()
-            let f_p str = .current_path
             .GoUp()
-            .diag_str1 = json.stringify({ i_foc: i_foc, f_p: f_p, u_p: .current_path, u_st: .restore_state, u_foc: .scroll_anchor_path, u_pos: .view_win_start + .selected_id })
+            .diag_str1 = json.stringify({ i_foc: i_foc, u_p: .current_path, u_st: .restore_state, u_foc: .scroll_anchor_path, u_pos: .view_win_start + .selected_id })
             .diag_seq = .diag_seq + 1
         }
 

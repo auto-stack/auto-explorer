@@ -349,7 +349,8 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
     失配只计 `pv_stale_dropped`/`dir_stale_dropped` 丢弃。目录大小状态机为
     `idle →(PreviewCalcSize) running →(队列空且无错) done`、`running →(存在失败/截断) partial`、
     `running →(PreviewStopSize) stopped`；`running` 之外或目标失配的所有步进回包均不落模型。
-    `PreviewCalcSize` 只建队列不立即遍历；非 VM 每个 `Tick` 最多发起一个单层
+    `PreviewCalcSize` 只建队列不立即遍历（同时置 `.running = true` 开启非 VM 宿主根定时器门；`Finish`/`Stop`/`PreviewRun`
+    恢复 `.running = (load_active && !load_paused)` 使扫完或取消后自动停表）；非 VM 每个 `Tick` 最多发起一个单层
     `fs_dir_size_page`（`pv_step_busy` 防并发 `.wait`），后端以 canonical 比对剔除目录链接/
     联接点避免环遍历；任何手动停止、焦点切换、换目录或关闭预览都会递增 `pv_scan_seq` 并清空
     队列，使在途慢回包（含左侧旧面板统计）无法写到右侧新预览。快速查看关闭统一回到发起列表

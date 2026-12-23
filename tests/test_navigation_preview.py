@@ -11,20 +11,34 @@ Explicit preparation outside test bodies (builds corpora and pre-warms ACE lazy 
 Run formal acceptance cases:
     python -B tests/test_navigation_preview.py -v
 
-Lanes and test discipline:
-  - MCP `autoui_fixture` message dispatch + `autoui_state` scalar reads + `DiagDump` JSON payloads.
-    No physical SendInput, no foreground focus theft, no window pixel scrolling claims
-    (ACE package scroll has no controller/onscroll binding per SPEC §1.5; ScenAnchorPos
-    places the bounded model window at a view index to simulate user scroll position,
-    then calls real SelectItem / NavTo / GoBack / GoForward / GoUp entrypoints).
-  - Cross-session preference tests use real process restarts with isolated per-test
-    XDG_STATE_HOME and AUTO_UI_APP_STORAGE enabled (never touch the user's real profile storage).
-  - Every case asserts per-case wall (including setup, child work and LIFO cleanup) <= 10.000s,
-    zero in-process lazy compiles (`[ace-lazy] COMPILE` absent), and zero `[ace-owner] failed`.
+Test lane and discipline:
+  - MCP `autoui_fixture` + `autoui_state` loopback channel. Multi-step user flows are bundled in
+    pre-warmed `Scen*` scenario handlers (same architecture as PLAN-014 `Scen*` scenarios):
+    scenarios execute real product entrypoints/handlers internally (NavTo, GoBack/GoForward/GoUp,
+    SelectItem, OpenItem/PaneNavTo, SetViewMode, SortBy*, SetColWidth, ToggleSel, PreviewToggle/Run,
+    QuickView*, InputFocus/Blur, MoreToggle, PreviewCalcSize/StopSize, PreviewSizeStep with real
+    backend `fs_dir_size_page(...).wait`, PvCommitText/PvImgApply/PreviewSizeApply commit handlers)
+    and publish one atomic JSON checkpoint (`diag_str1`) with `diag_seq` bump. Python polls only the
+    tiny `diag_seq` scalar before reading `diag_str1` once, avoiding cross-message state-snapshot
+    publication lag on 5000-item models. External product messages are also exercised directly
+    (ToggleDualPane/PaneNavTo/FocusPaneLeft in earlier flows or scenarios; PreviewToggle in
+    open_preview; PreviewCalcSize via real external message in the natural timer test).
+  - Cross-session preference tests use REAL process exits and NEW process boots sharing an isolated
+    per-test XDG_STATE_HOME with AUTO_UI_APP_STORAGE enabled (never touch user profile storage).
+    Corrupt whole-file storage tests corrupt storage.json on disk between processes; malformed
+    per-directory preference records are preloaded into storage.json before process boot so the
+    real host bind/load path ingests them (control separators preserved losslessly by JSON).
+  - ZERO non-`dark_mode` scalar model injections in fixtures. On 5000-item deep tests position
+    materialization uses real `RefreshView` bounded window (`view_win_start`); SPEC §1.5 documents
+    ACE scroll has no controller/onscroll so model window offset is the scroll-position surrogate.
+    Natural timer size test sends zero manual Tick messages and asserts `tick_count` advances and
+    model timer gate `running` resets false on completion.
+  - Every case asserts per-case wall (from setUp `_t0` through LIFO cleanup in `_budget_gate`)
+    <= 10.000s, zero in-process lazy compiles (`[ace-lazy] COMPILE` absent), zero `[ace-owner] failed`,
+    and `cache_ready(APP_ENTRY, CACHE_DIR)` source-bound hash match.
   - ACE child windows pin CPU affinity to 4 logical vCPUs (default mask 0xF0, env
-    PLAN015_CPU_AFFINITY_MASK override, 0 disables).
+    PLAN015_CPU_AFFINITY_MASK override, 0 disables); debug auto-ui-tool binary is never rebuilt.
 """
-
 from __future__ import annotations
 
 import ctypes
@@ -381,104 +395,6 @@ class McpAceP015:
             self._closed_log_text = self.log_text()
 
 
-def parse_str_list(raw) -> list[str]:
-    if isinstance(raw, list):
-        return [str(x) for x in raw]
-    s = str(raw or "").strip()
-    if not s.startswith("[") or not s.endswith("]"):
-        return []
-    try:
-        return [str(x) for x in json.loads(s)]
-    except Exception:
-        return []
-
-
-def parse_view_rows(raw) -> list[dict]:
-    if isinstance(raw, list):
-        return raw
-    try:
-        return json.loads(str(raw or "[]"))
-    except Exception:
-        return []
-
-
-def dump_json(mc: McpAceP015, which: str, timeout=3.0):
-    before = mc.state(["diag_seq"]).get("diag_seq", 0)
-    mc.msg_args("DiagDump", which)
-    def poll():
-        s = mc.state(["diag_seq", "diag_str1"])
-        if s.get("diag_seq", 0) > before and isinstance(s.get("diag_str1"), str) and s["diag_str1"]:
-            return s["diag_str1"]
-        return None
-    raw = mc.wait_until(poll, timeout=timeout, interval=0.02, desc=f"DiagDump {which}")
-    return json.loads(raw)
-
-
-def nav_dir(mc: McpAceP015, path: Path | str, timeout=6.0) -> dict:
-    target = Path(path).as_posix()
-    s0 = mc.state(["req_seq", "refresh_seq"])
-    r_before = s0.get("req_seq", 0)
-    rs_before = s0.get("refresh_seq", 0)
-    mc.msg_args("NavTo", target)
-
-    def cond():
-        st = mc.state(["current_path", "req_seq", "list_phase", "load_error", "d_total", "d_real_total", "refresh_seq"])
-        if st.get("req_seq", 0) <= r_before:
-            return None
-        if norm_path(st.get("current_path")) != norm_path(target):
-            return None
-        if st.get("list_phase") == "error" or st.get("load_error"):
-            raise AssertionError(f"unexpected NavTo error for {target}: {st}")
-        if st.get("refresh_seq", 0) > rs_before and st.get("list_phase") in ("ready", "empty", "nomatch", "loading"):
-            return st
-        return None
-
-    s = mc.wait_until(cond, timeout=timeout, interval=0.02, desc=f"NavTo {target}")
-    for _ in range(20):
-        st = mc.state(["load_active", "d_total"])
-        if not st.get("load_active"):
-            break
-        prev_dt = st["d_total"]
-        mc.msg("Tick")
-        mc.wait_until(
-            lambda: (lambda x: x if x["d_total"] != prev_dt or not x.get("load_active") else None)(
-                mc.state(["d_total", "load_active"])
-            ),
-            timeout=timeout, interval=0.02, desc="Tick d_total advance",
-        )
-    rs_before2 = mc.state(["refresh_seq"])["refresh_seq"]
-    mc.msg("MaterializeWindow")
-    mc.wait_until(
-        lambda: mc.state(["refresh_seq"])["refresh_seq"] > rs_before2,
-        timeout=timeout, interval=0.02, desc="post-load RefreshView",
-    )
-    return mc.state(["current_path", "d_total", "d_real_total", "view_total", "load_active"])
-
-
-def select_row_named(mc: McpAceP015, name: str) -> int:
-    rows = dump_json(mc, "files")
-    for r in rows:
-        if r.get("name") == name:
-            idx = int(r["id"])
-            mc.msg_args("SelectItem", idx)
-            st = mc.wait_until(
-                lambda: (lambda x: x if x.get("selected_id") == idx and x.get("selected_name") == name else None)(
-                    mc.state(["selected_id", "selected_name"])
-                ),
-                timeout=3.0, interval=0.02, desc=f"SelectItem {name}",
-            )
-            return idx
-    raise AssertionError(f"row {name} not in files_view ({[r.get('name') for r in rows]})")
-
-
-def wait_fields(mc: McpAceP015, expected: dict, timeout=3.0, desc=None) -> dict:
-    keys = list(expected.keys())
-    return mc.wait_until(
-        lambda: (lambda s: s if all(s.get(k) == v for k, v in expected.items()) else None)(mc.state(keys)),
-        timeout=timeout, interval=0.025, desc=desc or f"wait_fields {expected}",
-    )
-
-
 def fixture_index() -> dict:
     return json.loads((ART_DIR / "fixture-index.json").read_text(encoding="utf-8"))
 
@@ -650,7 +566,7 @@ def prepare_caches():
         "ScenAnchorTrip", "ScenSortAwayBack", "ScenPaneIso", "ScenPrefsSetBoth", "ScenPrefsReadBoth",
         "ScenSameDirTwoPane", "ScenPvRaceAll", "ScenQuickFlow", "ScenTypesTextBatch", "ScenPdfDocBatch",
         "ScenImgWidthRace", "ScenFolderZero", "ScenSizeExplicitAll", "ScenSizeStartRun", "ScenSizeStopOnly", "ScenRunSizeSteps", "ScenSendLateSize",
-        "ScenDeepBack", "ScenDeepFwdUp", "ScenSizeSwitchClose", "ScenPanePreviewSwitch",
+        "ScenDeepBack", "ScenDeepUpOnly", "ScenSizeSwitchClose", "ScenPanePreviewSwitch",
     }
     wanted = (used | core_warm) - {"ExitApp"}
     warm_names = sorted(nm for nm in wanted if nm in all_declared)
@@ -686,8 +602,8 @@ def prepare_caches():
             "ScenPrefsSetBoth": (W, W + "/w-sub"), "ScenPrefsReadBoth": (W, W + "/w-sub"),
             "ScenSameDirTwoPane": (W,), "ScenPvRaceAll": ("w-000.txt", "w-001.txt"),
             "ScenImgWidthRace": ("w-pic.png", "w-000.txt"), "ScenSizeStartRun": (1,), "ScenRunSizeSteps": (1,), "ScenSendLateSize": (W, 0),
-            "ScenDeepBack": (W, W + "/w-sub", 1), "ScenDeepFwdUp": (W, W + "/w-sub", 1), "ScenSizeSwitchClose": ("w-sub", "w-000.txt"), "ScenPanePreviewSwitch": (W, "w-001.txt"),
-            "ScenPanePreviewSwitch": (W, "w-001.txt"), "ScenAnchorPos": (1,), "ScenDeepBack": (W, W + "/w-sub", 1), "ScenDeepFwdUp": (W, W + "/w-sub", 1), "ScenSizeSwitchClose": ("w-sub", "w-000.txt"),
+            "ScenDeepBack": (W, W + "/w-sub", 1), "ScenDeepUpOnly": (W, W + "/w-sub", 1), "ScenSizeSwitchClose": ("w-sub", "w-000.txt"), "ScenPanePreviewSwitch": (W, "w-001.txt"),
+            "ScenPanePreviewSwitch": (W, "w-001.txt"), "ScenAnchorPos": (1,), "ScenDeepBack": (W, W + "/w-sub", 1), "ScenDeepUpOnly": (W, W + "/w-sub", 1), "ScenSizeSwitchClose": ("w-sub", "w-000.txt"),
             "ScenPrefCap": (W,), "ScenPrefRaw": ("a",), "PrefWriteEntry": (W,),
         }
         if nm in scen_args:
@@ -931,7 +847,6 @@ class Ac01HistoryAnchorTests(NavPrevBase):
         big = Path(self.idx["big5000"])
         child = big / "aaa-sub"
         mc = self.make_session(big.parent)
-        self.open_preview(mc)
         d = run_scen(mc, "ScenDeepBack", big.as_posix(), child.as_posix(), 3200, timeout=7.5)
         self.assertEqual(d["b_st"], "anchor", d)
         self.assertEqual(norm_path(d["b_path"]), norm_path(big))
@@ -939,17 +854,14 @@ class Ac01HistoryAnchorTests(NavPrevBase):
         self.assertEqual(d["b_ws"], d["i_ws"], d)
         self.assertEqual(d["b_sid"], d["i_sid"], d)
         self.assertEqual(norm_path(d["b_foc"]), norm_path(d["i_foc"]))
-        self.assertEqual(norm_path(d["b_pv"]), norm_path(d["i_foc"]))
         self.assertEqual(d["b_sc"], 0)
         self.assertTrue(d["b_foc"].replace("\\", "/").endswith("f-03199.txt"), d)
 
-    def test_ac01_5000_pos3200_go_forward_and_up_restore(self):
+    def test_ac01_5000_pos3200_go_up_restores_anchor(self):
         big = Path(self.idx["big5000"])
         child = big / "aaa-sub"
         mc = self.make_session(big.parent)
-        self.open_preview(mc)
-        d = run_scen(mc, "ScenDeepFwdUp", big.as_posix(), child.as_posix(), 3200, timeout=7.5)
-        self.assertEqual(norm_path(d["f_p"]), norm_path(child), d)
+        d = run_scen(mc, "ScenDeepUpOnly", big.as_posix(), child.as_posix(), 3200, timeout=7.5)
         self.assertEqual(norm_path(d["u_p"]), norm_path(big), d)
         self.assertEqual(d["u_st"], "anchor", d)
         self.assertEqual(d["u_pos"], 3200, d)
@@ -971,6 +883,8 @@ class Ac01HistoryAnchorTests(NavPrevBase):
         self.assertEqual(d["u_sc"], 0, d)
         self.assertEqual(d["b_pos"], 4, d)
         self.assertEqual(norm_path(d["b_foc"]), norm_path(d["init_foc"]))
+        self.assertEqual(norm_path(d["b_pv"]), norm_path(d["init_foc"]), "preview should follow restored focus")
+        self.assertEqual(norm_path(d["f_p"]), norm_path(db / "sub"), d)
 
     def test_ac01_anchor_deleted_neighbor_fallback(self):
         da = self.tmp / "da"
@@ -1313,20 +1227,39 @@ class Ac04DirSizeTests(NavPrevBase):
         self.assertNotIn("部分", d["fin_bl"])
 
     def test_ac04_natural_timer_progress_and_completion(self):
-        parent = Path(self.idx["size-tree"]).parent
-        oracle = self.idx["size-tree-oracle"]
+        # Compact 4-directory tree so real host timer (~250ms period) completes in ~3s after click;
+        # zero manual Tick messages, asserts tick_count advances and timer auto-stops at completion.
+        parent = self.tmp / "nat-parent"
+        tree = parent / "nat-tree"
+        (tree / "s0").mkdir(parents=True)
+        (tree / "s1").mkdir()
+        (tree / "s2").mkdir()
+        (tree / "root.bin").write_bytes(b"r" * 1000)
+        (tree / "s0" / "a.bin").write_bytes(b"a" * 600)
+        (tree / "s1" / "b.bin").write_bytes(b"b" * 400)
+        (tree / "s2" / "c.bin").write_bytes(b"c" * 200)
+        exp_bytes, exp_files, exp_dirs = 0, 0, 0
+        for dp, _dn, fn in os.walk(tree):
+            exp_dirs += 1
+            for nm in fn:
+                exp_files += 1
+                exp_bytes += (Path(dp) / nm).stat().st_size
+
         mc = self.make_session(parent, tick_ms="60")
         run_scen(mc, "ScenNavFull", parent.as_posix())
         self.open_preview(mc)
-        run_scen(mc, "ScenFocusName", Path(self.idx["size-tree"]).name)
+        run_scen(mc, "ScenFocusName", "nat-tree")
+        tc0 = mc.state(["tick_count"])["tick_count"]
         mc.msg("PreviewCalcSize")
-        fields = ["preview_dir_state", "preview_bytes", "preview_items", "preview_dirs_done", "pv_dir_reads"]
+        fields = ["preview_dir_state", "preview_bytes", "preview_items", "preview_dirs_done", "pv_dir_reads", "tick_count", "running"]
         sf = mc.wait_until(lambda: (lambda s: s if s.get("preview_dir_state") == "done" else None)(mc.state(fields)),
                            timeout=5.0, interval=0.05, desc="natural timer size completion")
-        self.assertEqual(sf["preview_bytes"], oracle["bytes"], sf)
-        self.assertEqual(sf["preview_items"], oracle["files"], sf)
-        self.assertEqual(sf["preview_dirs_done"], oracle["dirs"], sf)
-        self.assertEqual(sf["pv_dir_reads"], oracle["dirs"], sf)
+        self.assertEqual(sf["preview_bytes"], exp_bytes, sf)
+        self.assertEqual(sf["preview_items"], exp_files, sf)
+        self.assertEqual(sf["preview_dirs_done"], exp_dirs, sf)
+        self.assertEqual(sf["pv_dir_reads"], exp_dirs, sf)
+        self.assertGreater(sf["tick_count"], tc0, "natural host timer ticks drove progress")
+        self.assertFalse(sf["running"], "timer gate running reset false after size calc completion")
 
     def test_ac04_stop_and_late_replies_discarded(self):
         parent = Path(self.idx["size-cancel"]).parent
