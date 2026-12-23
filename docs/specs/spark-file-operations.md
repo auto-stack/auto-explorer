@@ -21,7 +21,7 @@
 
 | 能力 | ACE 轨（`Env.track() != "vm"`，Spark AV 实测路径） | VM 轨（`Env.track() == "vm"`） |
 |---|---|---|
-| 目录列举 / 导航 | `NavTo` → `fs_list(path).wait` → `api.at::impl_list` | 内联 `fs.canonical` / `fs.read_dir` |
+| 目录列举 / 导航（PLAN-014 SD-01 更新） | 非 VM `NavTo` 根 handler 内联单次 `.wait` `fs_first_batch`（合并返回 `fs.read_dir` 原生字典序全名表（含 dot 全量）与首页 `480` 项三列属性（参数后端钳 `1..700`），常量 JSON 预填后写回首窗属性并发布含前 120 个非 dot 项的前缀 `b0`，首帧窗口含真实元数据可见）；非 VM `running=false` 关闭自动定时帧，`Tick` 零 `.wait` 纯同步每次推进 `d_total` ≤1000（`SetLoadPaused` 可暂停），`EnrichChunk(meta_limit)` 显式完成名称发布并按参数补一页属性（仅原地重物化窗口不跑全表 `RefreshView`）；`req_seq` 令牌丢弃迟到回包并计 `stale_dropped_total`，错误分 `not_found`/`denied`/`not_dir`/通用 `read` 可 `RetryLoad` 重试；`fs_names_all`/`fs_meta_page`/`fs_list` 保留兼容 | `NavTo` 同步 `fs.read_dir` 首拍物化，`Tick` 从 `vm_names_buf` 分批同步物化，无 `.wait` |
 | 复制 / 移动 / 重命名 / 新建 / 删除 | `api.at::impl_copy` / `impl_move` / `impl_rename` / `impl_mkdir` / `impl_new_file` / `impl_delete` | 内联 `fs.copy_recursive` / `fs.rename` / `file.create_dir` / `file.write_text` |
 | 同名冲突 | `impl_copy` / `impl_move` / `impl_rename` 直接拒绝（`toast_kind="error"`，源与旧目的不变） | `PasteConflictResolve`（`overwrite` / `keepboth` / `skip` 弹窗；PLAN-013 起由 `conflict_decision` 先算路由，且同路径/自嵌在弹窗前拦截） |
 | 跨面板与批量复制/移动（PLAN-013） | 显式固定 `xfer_target_dir` + `job_queue`，按每批 80 项分块经 `json.stringify` 调后端 `fs_transfer_batch` → `impl_transfer_batch` 逐条走 `impl_copy`/`impl_move`（分块规避后端单入口 100 万指令步预算与前端二次方字符串拼接开销，前端聚合 ≤500 项逐项结果） | 同一 `job_queue` 与固定 `xfer_target_dir` 进入 VM `PasteLoop`/`PasteOne` 内联原生复制/移动；专用跨栏命令不写剪贴板 |
@@ -29,6 +29,12 @@
 | 系统打开 / B06 原生对话框 | `OpenItem` 提示 `"文件打开仅在 VM 轨可用 — 请使用 auto run -r vm"` | 宿主打开路径 |
 
 > 本文档严格按实际命中路径声明，不将 VM 轨分支能力记为 ACE 轨已实测。
+
+### 3.1 PLAN-014 目录读取失败分类与恢复（ACE 轨）
+
+- 后端 `impl_first_batch`/`impl_names_all`/`impl_meta_page` 返回结构化 `FirstBatch`/`DirNamesAll`/`MetaPage`，错误类别 `error_kind` 区分 `denied`（存在/可存在目录 ACL 拒读或读取失败）、`not_found`（路径失效/不存在）、`not_dir`（非目录）、`bad_range`（游标越界异常批次）和通用 `read`。
+- ACE 前端 `NavTo`/Tick 泵失败写入 `load_error_kind`（`denied`/`not_found`/`not_dir`/`read`，`bad_range` 与未知码经 `fs_util.batch_err_fields` 归入通用 `read`）并置 `list_phase="error"`，显示专属标题、详情、目标路径、「重试」（`RetryLoad`/`PaneRetryLoad`）与「返回」按钮；`ResetDirectory` 清空本槽旧平行快照避免混目，并以 `load_error != ""` 使错误界面优先呈现，**绝不把失败显示成空目录**。错误后 `RetryLoad` 重新发起分批加载可恢复有效目录。
+- 分批枚举在宿主上的边界如实声明：checked `av_backend` 单路由预算 1M 步 / 2s wall 且禁模块级 `var`，无原生异步流式句柄与 SSE 支持，因此首包采用「一次 `fs.read_dir` 全名表 + 首页 480 项属性」组合端点内联加载，后续计数发布推进由纯同步 `Tick`（≤1000/次）与显式 `EnrichChunk(meta_limit)` 单页属性补齐完成，非 VM `running=false` 避免定时 `Tick` 抢占输入帧；底层单次 `fs.read_dir` 与单批元数据 syscall 不可从外部抢占取消，取消粒度为「暂停不再推进后续批次并丢弃在途旧批次回包」，不伪称 OS 级抢占。左右槽的 `load_paused`/`d_total`/`req_seq` 按 `l_*`/`r_*` 独立保存，切槽时由 `FocusPaneLeft`/`FocusPaneRight` 保存恢复。
 
 ## 4. 冲突、拒写、符号链接守卫与恢复
 

@@ -29,22 +29,26 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   handler 中止）；1 万次标量 push = 0ms。派生串（size_str/date）窗口
   物化期计算（只付可见行）；name 过滤回落 `name.contains`（大小写敏感，
   v0.6 语义）。
-- **SNAP_CAP=8000**：超大目录取前 8000 项 + `item_count_str` 诚实标注
-  （"N 项（超大目录，已加载前 8000 项）"）；`d_real_total` 存真值。
-  8k-10k 离散墙为框架侧债（债册在档，PLAN-001 探针全证据链）。
+- **快照上限（历史 → PLAN-014 更新）**：旧 SNAP_CAP=8000 整包截断（及 v0.6 的 500
+  上限）已退役；PLAN-014 SD-01 起目录快照不再截断，`d_trunc=false`，`d_total`
+  为当前已加载项数、`d_real_total` 为后端批次报告的最终目录项数。旧契约与
+  8k-10k 离散墙归因保留于 [PLAN-001 归档](docs/plans/archive/001-fm-performance-foundation.md)
+  与本节历史记录；新契约详见 §1.11。
 - **排序**：键预计算（目录恒先 rank int 不随 desc 反转 + pad10 定宽
   size/mtime 键 + name 次级键）+ 三平行列表归并 `sort_indices`
   （fs_util）；mtime<0 沉底；左元稳定。date 列 = mtime int 序。
 - 主目录：`Env.get("USERPROFILE")` → 回落 `HOME`；快捷访问 = 主目录 +
   Desktop/Documents/Downloads/Pictures/Music（exists 门控）。
-- 列表物化：`fs.read_dir` + for-in 拷入真 List（F-8：parse 结果禁
-  len/索引）→ 逐条 native 三件套 + 8 标量 push。**禁 metadata JSON
-  字段级读取**（D-3 实证不变）。
+- 列表物化：PLAN-014 起目录导航按 §1.11 预建平行快照与原生 `json.parse` 整列赋值发布批次（补齐走下标原地写回，见 §1.11）。
+  **禁 metadata JSON 字段级读取**（D-3 实证不变）。非目录的特殊快照（子树搜索
+  结果、`demo://` 演示快照）仍按原路径物化但同样维护 `enum_ver`/`meta_ready`。
 - 隐藏项：dot-prefix（`hidden_name`）；Windows 隐藏属性 stdlib 不可达。
-- 错误态：canonical/is_dir 门控 + toast；read_dir 失败中止 handler
-  （状态变更置于列目录后，失败保留原视图）。
-- **性能口径（历史）**：`last_snapshot_ms/last_derive_ms` 是 handler 内
-  `time.now_ms` 差值，只解释读盘/派生构成，保留历史数据及其适用范围；
+- 错误态（PLAN-014 SD-01）：目录导航失败按 `load_error_kind` 细分
+  `denied` / `not_found` / `not_dir` / `read`（通用/未知回落），写
+  `load_error`/`load_error_title`/`load_error_detail`/`failed_path`、
+  `list_phase="error"` 与 error toast，**不以空目录冒充失败**；`RetryLoad` 重新执行
+  `NavTo` 重试，`NavTo(有效目录)`/`ErrorBack` 恢复。详见 §1.11。
+- **性能口径（历史）**：`last_snapshot_ms/last_derive_ms` 是 handler 内时钟差值（非 VM 包面用 `Time.now_ms()`，VM 用 `time.now_ms()`），只解释读盘/派生构成，保留历史数据及其适用范围；
   MCP fixture 墙钟在大状态为仪器噪声（~3s 级）。实测 2000-6000 项
   快照+派生均 0ms（perf_check ALL PASS），该内部计时不证明首帧可交互。
 - **PLAN-011 用户等待口径（SD-01）**：导航以真实输入事件为起点，并关联
@@ -208,6 +212,7 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 - 递归删除：File.remove_dir_all（分级确认带项数；批量逐项 + 失败计数）。
 
 - PLAN-010 · 全选、反选、表头全选与清除面向整个筛选结果（含窗口外行，最多 5000 项），排除当前隐藏及未匹配条目。条件变化或目录重载清理批选。排序和过滤按路径重新定位焦点，路径不在渲染窗口时清除焦点及预览。
+- PLAN-014 · 名称枚举未完成（`load_active=true` 且非子树搜索结果）时 `SelectResults`（含 `SelectAll`/`InvertSel`/表头 `HeaderSelToggle`）拒绝执行全选：保持原选择不变并给出包含已加载数与最终总数的明确提示；枚举完成后对全部匹配索引（非仅当前窗口）做全选并排除隐藏与未匹配项，5000 项选择上限与 500 项传输上限独立保留。焦点路径跨排序/元数据收敛由 `scroll_anchor_path` 保持（焦点在新窗口内恢复 `selected_id`，在窗口外保留 `scroll_anchor_path`，进入窗口后恢复 `selected_id` 定位）。
 
 ## 1.8 预览面板（PLAN-003、010）
 
@@ -241,7 +246,7 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 - 对策：**预算拆链**——NavTo/RunTreeSearch 只建快照并置
   pending_refresh；Tick 下一拍独立预算执行 RefreshView；重计算
   （natural_key 等）缓存在快照数组。
-- **自适应内联（PLAN-005 / SD-0051）**：拆链的固定 0~250ms Tick 等待是
+- **自适应内联（PLAN-005 / SD-0051；目录导航已被 PLAN-014 §1.11 替代，子树搜索/演示快照仍沿用）**：拆链的固定 0~250ms Tick 等待是
   用户实测导航卡顿主因。`d_total ≤ INLINE_CAP(4000)` 时 NavTo/搜索尾部
   内联 `RefreshView()`（零 Tick 延迟；预算墙实测 ~9k 链才触发，4000 内
   联合链 ≥2x 余量），仅超大目录（>4000）保留 pending_refresh 保险。
@@ -250,6 +255,46 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   （框架侧债）：VM 轨 handler 对新增 model 字段的写入不可经 state 桥
   观测（fixture 写可见、handler 写不落）——原设计 last_nav_ms 全程
   计时仪器因此退役。
+
+## 1.11 大目录增量枚举、派生缓存与可见区媒体（PLAN-014 SD-01/SD-02）
+
+- **宿主接口与契约（`src/back/api.at` / `src/back/api.ts`，原 `impl_list`/`fs_list`/`DirListing` 原样保留给旧调用方）**：
+  - `POST /api/fs/first-batch`（首包主用）：`fs_first_batch(path, req_seq, meta_limit) -> FirstBatch`。`FirstBatch` 字段按声明序：`ok`、`path`（后端 `fs.canonical` 规范化目录身份）、`req_seq`、`total`（全名表总数）、`meta_count`（本次实际返回的首页属性项数）、`error_kind`、`names_json`（`fs.read_dir` 原生全局字典序全名表 JSON 数组原样串，含 dot 名）、`sizes_json`/`mtimes_json`/`isdirs_json`（首页三列 JSON，长度 `meta_count`）。后端一次 `fs.read_dir` + 一次三列属性循环（`meta_limit` 后端钳 `1..700`），单次路由同包返回全名表与首窗属性，后端无模块级 `var`、无句柄表。
+  - `POST /api/fs/names-all`：`fs_names_all(path, req_seq) -> DirNamesAll`（`ok/path/req_seq/total/error_kind/names_json`），后端零 `.at` 逐条循环返回全名表，保留供只读全名或调试方使用。
+  - `POST /api/fs/meta-page`：`fs_meta_page(path, cursor, limit, req_seq, batch) -> MetaPage`（`ok/path/req_seq/batch/cursor/next_cursor/total/done/error_kind` 与 `sizes_json/mtimes_json/isdirs_json`），顺序区间补齐页，`limit` 钳 `1..700`（实测独立 3 列路由 `limit=700` 稳定过后端 1M 步预算、`limit=1000` 超 1M 步）。
+  - `src/back/api.ts` 同步提供 `FirstBatch`、`DirNamesAll`、`MetaPage` 接口与 `fs_first_batch`、`fs_names_all`、`fs_meta_page` 函数（POST JSON 字段/参数名与 `api.at` 一致）；原 `fs_list`/`DirListing` 等导出不变。
+  - **宿主选型与预算依据**：checked `av_backend` 单路由预算 1M `InstrSteps` / 2s wall / 8MiB 槽字节；带 10k 全名表 `names_json` 大字符串的 `FirstBatch` 返回在 `meta_limit=520/600/700` 实测超后端步数预算（HTTP 500，前端 `.wait` 会抛出），`meta_limit=480` 稳定通过。宿主每次 handler 提交都会执行一次 `session.package_view` 建帧并在 UI 线程发布（单帧外部墙钟在重负载机器上约 1–2.5s）；`resume_parked_event` 在多实例并发 park 且段间夹大列表操作时恢复慢。因此非 VM 车道采取：(a) 首包合并为 `NavTo` **根 handler 内联单次 `.wait`**（前端 `meta_limit=480`）；(b) 非 VM `Tick` **纯同步零 `.wait`**；(c) 初始有界窗口 `render_cap=12`、`render_step=12`；(d) 平行占位数组用常量 10000 项 JSON 原生 `json.parse` 预填（零 `.at` 循环）；(e) 派生缓存命中零过滤/排序循环；(f) 关闭非 VM 自动定时 `Tick` 风暴（见下）。
+- **前端推进、暂停与按面板隔离（非 VM ACE 轨）**：
+  - **非 VM 自动定时器关闭（`running=false` 恒定）**：包模型含 `var running bool`，宿主对名为 `running` 的模型 bool 自动把根 `Tick` 定时器的 `timer_enabled` 绑定到该字段（模型 `interval=200`）。非 VM 车道在 `NavTo`、`SetLoadPaused`、非 VM `Tick` 和 `EnrichChunk` 结束时都置 `.running=false`，因此后台定时器不会自动触发 `Tick`、不会持续抢占 owner 与 UI 帧提交；枚举推进由显式 `Tick` / `EnrichChunk(meta_limit)` 消息（UI 动作或测试 `autoui_fixture` 驱动）或暂停恢复驱动。测试会话另设 `AUTO_UI_TICK_INTERVAL_MS=600000` 双保险。
+  - 非 VM `NavTo` **根 handler 内联单次 `.wait`**（非 VM `NavTo` 恰好 1 个 `.wait`）：
+    1. 递增 `req_seq`（令牌 `nav_tok`）、调 `ResetDirectory`、`load_active=true`、`load_paused=false`、`load_cursor=0`、`d_total=0`、`d_real_total=0`、`meta_ready=0`、`meta_cursor=0`、置 `booted=true`、`back_fs=true`、`render_cap=12`，维护历史与面包屑（非 VM 分支不受 `back_fs` 初始 false 拒绝）。
+    2. 单次 `.wait` 调 `fs_first_batch(lp_path, lp_tok, 480).wait`；返回先核 `lp_tok != .req_seq`，过期只增 `stale_dropped_total` 并丢弃、不写数据。失败（`!fb.ok`）经 `batch_err_fields` 写 `load_error*`/`list_phase="error"`/`load_active=false`/`running=false` 与 error toast 后调一次 `RefreshView`（不伪装空目录）。
+    3. 成功：`fb.names_json` 原生 `json.parse` 整列赋给 `.d_name`（全量名称一次到位，含 dot，字典序）；`d_size`/`d_mtime`/`d_isdir` 分别由常量 10000 项 `-1`/`false` JSON 串原生 `json.parse` 预填整列赋值，再对前 `meta_count`（`min(480,total)`）项原地写回真实三列并置 `meta_cursor=meta_ready=meta_count`、`meta_seq=1`、`meta_calls+1`。
+    4. 首批发布计数 `b0` = **覆盖前 120 个非 dot 名称的前缀长度**（在 `nl` 上前缀扫描 `starts_with(".")` 计数至 120 或上限 4000，若 `bi0>0` 则 `b0=bi0`）。在 PLAN-011 A 语料中 dot 目录前缀最多 334 项（10k），前 120 个非隐藏项所在原始下标均 `<454<480`，因此前 12 行窗口下标全部落在首包已补齐的 `480` 项属性内：`RefreshView` 后窗口行 `size_str` 非 `--`、`win_meta_ok=true`，`NavTo` 一次提交即写 `ms_first_row`、`ms_first_meta`，且 `view_total>0` 首屏立即可见。`load_active=(b0<total)`（5 个 A 语料 `b0` 均小于 `total`，故首批提交时 `load_active=true`、`ms_enum_done=-1`，证明首批可见早于受控慢枚举完成）；`.running=false`。
+  - **计数分层与 `Tick` 非 VM 纯同步（非 VM 加载推进分支 0 `.wait`、不调 `RefreshView`）**：`d_name` 持有全量名称；`d_real_total` 是后端最终总数；`d_total` 是已发布给派生层的项数；`meta_ready` 是属性已补齐游标（可与 `d_total` 不同步）；`view_total` 是 `RefreshView` 派生的当前匹配行数（与 `view_indices` 长度一致，`Tick` 不再强改 `view_total`）。`Tick` 在 `load_active && !load_paused && load_error==""` 时先核 `load_cursor == d_total`：不一致写通用 `read` 错误（详情含「通用」）、`list_phase="error"`、`load_active=false`、`running=false` 并调一次 `RefreshView`；一致则推进 `d_total = min(d_total+1000, d_real_total)`、`load_cursor=nkey_cursor=d_total`、`load_batch+1`、`running=false`，末片置 `load_active=false` 并（若 `<0`）写 `ms_enum_done = Time.now_ms() - nav_t0`，更新 `item_count_str`、`SyncListPhase` 与当前侧少量标量，不调 `RefreshView`。`d_name` 全量已在 `NavTo` 一次 `enum_calls=1` 获取，因此推进 `d_total` 或 `EnrichChunk` 都**零新增目录枚举**（`enum_calls` 不变）。`SetLoadPaused(paused)` 只改 `load_paused` 并置 `running=false`，暂停期间 `Tick`/`EnrichChunk` 均不推进。
+  - **`EnrichChunk(meta_limit int)`（预热的显式根消息）**：
+    - 守卫：`Env.track()!="vm"`，且 `!pump_busy && !load_paused && load_error==""`，且 `load_active || meta_cursor < d_real_total`（否则直接返回不改状态）。入口置 `pump_busy=true`、`running=false`、`pump_t0`。
+    - 若 `load_active`：先同步完成名称发布（`d_total=load_cursor=nkey_cursor=d_real_total`、`load_active=false`、若 `ms_enum_done<0` 写 `ms_enum_done`），零 `.wait`。
+    - 仅当 `meta_limit>0 && meta_cursor < d_real_total` 时（`meta_limit` 本地钳 `≤700`）做一次 `fs_meta_page(m_path, m_cur, lim_e, m_tok, m_seq).wait`：若 `m_tok != req_seq` 只增 `stale_dropped_total` 并释放 `pump_busy` 返回；`mp.ok` 时把一页三列原地写回 `d_size`/`d_mtime`/`d_isdir` 并推进 `meta_cursor=meta_ready=m_cur+nwr`、`meta_calls+1`（`nwr` 取三列解析长度、`limit` 与剩余总数的最小值）。`meta_limit==0` 时不发 HTTP、不挂起，走纯同步完成名称发布路径。`!mp.ok` 时不写回也不伪造推进 `meta_cursor`/`meta_ready`。
+    - 尾部**不调用 `RefreshView()`**：只按当前 `view_indices` 物化 `min(render_cap, view_indices.len())` 行窗口写回 `files_view`（行字段同 `RefreshView` 窗口），因此 `sort_runs`/`filter_runs`/`view_indices` 不因单页属性补齐而全表重跑；若 `ms_first_row`/`ms_first_meta` 仍 `<0` 且窗口满足条件则补写。更新 `item_count_str`（`meta_ready < d_total` 时显示「属性补齐中 m/n」进度）与 `SyncListPhase`、当前侧标量与 `files_view` 镜像。每次执行 `.meta_seq+1`（供完成等待的唯一标志），最后 `.pump_busy=false`。
+  - VM 轨（`Env.track()=="vm"`）：保留 `NavTo` 同步 `fs.read_dir` 首拍物化与 `Tick` `vm_names_buf` ≤300/批物化。
+- **派生缓存与排序/过滤不变式**：
+  - 派生缓存键 `ck` = `panel_id | current_path | dir_load_seq | sort_col | sort_dir | show_hidden(1/0) | match_case(1/0) | lower(search_q) | filter_kind | search_mode(1/0) | meta_tag | dtot_key`，其中 `meta_tag` 为 `M1`（`meta_ready >= d_total`）或 `M0`，`dtot_key` 在 `load_active` 时为 `"loading"`、完成后为最终 `d_total` 十进制串。选择集 `sel_paths` 与窗口 `render_cap` 不进缓存键，因此扩窗（`GrowRender`）与勾选（`ToggleSel`）命中缓存。
+  - 派生缓存 `dc_*` 最多 16 项，达到 16 项时整组重置再写入。命中分支 `json.parse` 缓存下标串恢复 `view_indices` 与计数/汇总/8 项筛选行计数，不跑过滤/排序循环（`filter_runs`/`sort_runs` 增量 0，`derive_cache_hits+1`）。每次 `RefreshView` 物化 `min(render_cap, kept, view_indices.len())` 行窗口（`size<0` 展示 `--` 且 `win_meta_ok=false`，`size>=0` 用 `format_size`；`is_hidden` 由行名 `starts_with(".")` 现算）。
+  - `RefreshView` 过滤（仅缓存未命中）：`filter_kind=="全部"`（`fk==0`）极简分支只做隐藏/`search_q` 判断、`idxs.push(i)` 与目录计数；其他 `fk` 走整数种类码 `kc`（`.txt` 与非目录快路径，其余 `filter_group(type_label(ext_of(nm), false))` 映射）并累加 8 类计数与文件字节合计（`total_bytes` 在 `fk!=0` 分支累计，`fk==0` 极简分支不累计字节合计、保持轻量过滤——如实记录的设计取舍）。
+  - 排序规则：目录恒先。`sort_col=="name" && (lex_sorted || name_sorted)` 时按全局有序快照下标做目录优先两遍线性扫描（`sort_runs` 不增）；回退 name/type 用 `sort_indices`（`sort_runs+1`）；size/date 缓存未命中用稳定归并 `sort_int_asc`/`sort_int_desc`（平局保持原相对顺序，`kv<0` 映射 `2147483647`）后做目录优先稳定分区（`sort_runs+1`）。元数据补齐后（如 500 项 `meta_ready==500`）大小/日期全序与完整语料排序一致（含目录优先与稳定 tie 序），焦点路径 `scroll_anchor_path` 跨排序保持（窗口内恢复 `selected_id`，窗口外保留锚点路径）。窗口行的 `file_ext`/`type_name`/`is_hidden` 由名称/`d_isdir` 现算，`d_ext`/`d_type`/`d_nkey`/`d_path` 大数组不维护内容（展示行 `path` 由窗口按 `current_path` 前缀现算，`SelectResults` 同样按 `current_path` 前缀 + `d_name[ix]` 生成全量匹配路径）。
+  - **字典序与暂态如实声明**：名称来自 `fs.read_dir` 原生字典序，name 快路径给出**字典序目录优先**结果（非严格数字段自然序，记入差距/债项）。`d_name` 虽在 `NavTo` 一次含全量名称，但在某下标未被 `fs_first_batch`/`EnrichChunk` 属性页覆盖前，其 `size_str` 为 `"--"`、展示 `is_dir` 暂为占位 `false`；未触发后续 `EnrichChunk(meta_limit>0)` 时不会自动后台补齐全部万级属性（有意的宿主预算取舍，记入报告与 AutoOS 债务台账）。加载期间 `SelectAll`/`SelectResults`/`HeaderSelToggle` 在非搜索态且 `load_active` 时拒绝全选（`sel_count` 不变）并给出含已加载数/最终总数的提示 toast；完成后 `SelectResults` 按 `view_indices` 全部匹配下标生成路径全选（排除隐藏与未匹配项），`view_total > 5000` 时拒绝并提示「超过 5000 项」（500 项传输上限独立不变）。
+  - `RefreshView`/`NavTo` 尾部只镜像当前侧 `l_*`/`r_*` 标量、小列表与 `files_view`（不每拍镜像 9 个万级 `d_*` 大列表；`FocusPaneLeft`/`FocusPaneRight` 面板切换块仍完整保存/恢复 `d_*` 工作数组，并把 `req_seq`/`panel_id` 等按槽独立保存在 `l_*`/`r_*`）。
+- **缩略图/媒体调度边界**：`thumb_q` 由 `schedule_thumb_queue(t_cand, prev, 120)` 按当前窗口 `render_cap` 内 `r_ty=="图像"`（非目录）候选路径重算（去重、≤120、导航或窗口变化自动替换旧目录项）。`image.thumb` 解码仅 VM 轨窗口内执行，ACE 轨 `thumb_src` 空串回落 `FileIcon`。
+- **计时与 AC-04 口径**：`last_derive_ms` 为 `RefreshView` 进程内墙钟（从 `RefreshView` 入口 `t0` 到窗口物化结束 `t_end` 的差，不含其后 `SyncListPhase`/`PANE_SYNC` 尾部镜像）；`ms_first_row`/`ms_first_meta` 为 `NavTo` `nav_t0` 到首个非空窗口物化、首个窗口全部行 `size>=0` 物化的进程内耗时（-1 未达）；`ms_enum_done` 为名称发布完成时刻与 `nav_t0` 差。AC-04 分列**冷/热 p50/p95**（最近秩 `ceil(p*n)`，1 基，Python 计算），由预热的专用测量消息 **`BenchDerive(spec str)`**（产品 UI 不调用，测试每例发 1 条 `spec = "<目标目录posix路径>;<group>:<nc>:<nh>:<w>"`，`group ∈ sort/hidden/filter/first`）在进程内执行：
+  - `pth != "-"` 时先执行一次真实 `.NavTo(pth)`（把真实 `ms_first_row`/`ms_first_meta` 存入 `flow_i8`/`flow_i9`）；随后把 `d_total = load_cursor = d_real_total`、`load_active=false`、`running=false`（在**全量已发布计数 `d_total == n`** 上测量，不是只测首批前缀），`search_q=""`，按 `group` 固定键：`sort` 设 `sort_col="size", sort_dir="asc"`；`first` 设 `name/asc`；`hidden` 设 `name/asc` 且 `show_hidden=true`；`filter` 设 `name/asc` 且 `search_q="file-0"`。
+  - **冷序列** `nc` 次：每次先 `dc_keys = []` 清空派生缓存键再调用真实 `.RefreshView()`，把每次 `.last_derive_ms` 追加进 `cold_l`；累计缓存命中增量写入 `flow_i4`（测试强断言 `flow_i4 == 0`，证明全部冷样本未命中缓存）。
+  - **预热与热序列**：先做 `w` 次不计入样本的 `.RefreshView()`（`flow_i3` 记录 `w`），随后热循环 `nh` 次调用 `.RefreshView()`（键与固定条件均不变 → 命中派生缓存）并把每次 `.last_derive_ms` 追加进 `hot_l`；热循环命中增量写 `flow_i6`（测试强断言 `flow_i6 == nh`，证明每次热样本均为缓存命中）。循环结束后记录最终 `view_total`（`flow_i5`）与 `meta_ready`（`flow_i7`）。
+  - `diag_str1` 写 `{ cold_ms, hot_ms }` 紧凑 JSON，`.diag_seq+1`；测试 `run_scen` 等待一次 `diag_seq` 提交后用一次 `autoui_state` 读回全部原始数组与检查点，用最近秩 `ceil(p*n)` 计算 p50/p95。`targets_met` 记录 `cold_p50_le_target`/`cold_p95_le_target`/`hot_p50_le_target`/`hot_p95_le_target`（`first` 组另加 `nav_ms_first_meta_internal_le_target`）布尔值，`all_targets_met` 为其合取；**未达项明确记 `false` 绝不标为通过**，并记录 `gap_ms`（p50/p95 减目标）与 A 基线对照。样本数 `nc`/`nh` 以 Python 测试方法字面量写死（不依赖体外标定文件），按每组实测在严格 ≤10.000s 每例预算与根 handler 60M `InstrSteps` 预算内选定并逐组披露：A 的外部规程为 n=20、外部点击到截图帧观察上界（含宿主提交/截图轮询），而本计划冷 size 排序在全量 5000/10000 上每次 AV 归并排序进程内即需秒级 CPU、且单次 `RefreshView` 在万级列表上的指令步开销使单根 handler 内循环次数受限，因此冷样本 `nc` 较小（报告逐组给出实测 `nc`/`nh` 并说明差异），热缓存命中样本 `nh` 更大；A 的 500 外部基线与 10000 不可达记录同时列出对照。
+- **测试观测与驱动**：`autoui_state` 只回标量（毫秒级 RPC，不触发新帧）；`DiagDump(which)`（`names`/`indices`/`sel`/`thumb`/`files`/`conv`/`all`）把内存列表原生 `json.stringify` 到 `diag_str1`（`conv` 为 `{indices,names}`，`all` 为 `{names,files,thumb,sel}`）并递增 `diag_seq`。测试会话固定 `WGPU_BACKEND=vulkan`、`AUTO_UI_TICK_INTERVAL_MS=600000`，且非 VM 车道 `running=false` 使模型定时器保持关闭；`shared.state` 只在整帧提交后原子更新，测试完成谓词只用该消息独有改变的标量（如 `diag_seq`、`req_seq`、`refresh_seq`）。
+  - **测试专用场景/测量 handler（产品 UI 不调用，均纳入体外 `--prepare` 懒缓存预热）**：本宿主非 VM `uses_http` 每次 handler 提交都执行 `session.package_view` 并发布一帧，在外部 CPU 满载环境下单帧外部墙钟约 1.5–4s、单窗口启动到首帧标量约 2.5–4s、进程清理约 0.4–0.8s；若每个场景发 3–5 条外部消息产生 3–5 帧提交，会普遍突破测试纪律「每例含 setup/子进程/断言/清理总墙钟 ≤10.000s」硬门。因此多步功能场景由一组**直线型小场景消息 `Scen*(str)`** 在**单次 handler 调用（单帧提交）**内顺序调用真实生产 handler（各 handler 代码原样执行、模型状态在同一事务内传递），把中间标量检查点写入普通标量槽 `flow_i1..16`/`flow_b1..4`/`flow_s1..6`（不使用大 map 字面量，保证懒单元编译批次远小于 8MiB 落盘预算），末尾递增 `diag_seq` 并（在需要列表对账时）写一次 `diag_str1` 列表 JSON。测试发 1 条场景消息后用零帧 `autoui_state` 一次读回全部检查点与列表。`Scen*` 不修改生产 handler 代码，主要串调生产 handler（部分用例另含明确标量推进或异常注入，如 `ScenLoad` 在名称已全量入 `d_name` 后直接写 `d_total`/`ms_enum_done` 完成计数发布，`ScenCursorErr` 注入 `load_cursor=999999` 异常游标，均非产品 UI 入口）；并发注入两条外部挂起 `NavTo`（多实例同时 `.wait`）实测第 2 条挂起事件超过 11s 不结算（宿主多实例并发 park 限制），故 A→B→A / 反复切换 / 最新导航生效等跨目录序列采用 `ScenSwitch3`/`ScenThumbSwitch` 内**顺序调用真实 `NavTo`** 在独立前缀中小语料（800/600/500 项）联验；「旧回包丢弃」`lp_tok != req_seq`（`stale_dropped_total`）令牌守卫代码已核对，外部并发双挂起触发的竞态时序列为已知验证缺口记入报告与 AutoOS 债务台账，不伪称已测并发乱序到达。
+  - **测试覆盖与语料对应关系**：500/5000/8000/8001/10000 五规模全名表无缺失/无重复/无截断、10000 末项检索选择与首屏含元数据用真实 A 语料；暂停恢复推进用 10000 语料；`SelectAll` 排除未匹配在 500 语料（匹配数 > 12 窗口行且 ≤200，证明面向全量匹配索引而非仅当前窗口）与 10000 加载中全选拒绝、`view_total>5000` 上限拒绝分支分别验证；大小/日期全序收敛在 500 语料 `meta_ready=500`（`EnrichChunk(240)` 单页补齐 480→500）后对照由 `os.stat` 预计算的完整 Python oracle（目录优先 + 稳定 tie 序）及 `scroll_anchor_path` 保持。`ScenDualRight` 在 L=800/R=600 独立前缀目录上验证左暂停右导航/搜索/选择且 `l_d_total`/`l_req_seq`/`l_load_paused` 零串写（万级 `l_d_*` 列表拷贝后再挂起 `.wait` 会超 60M `InstrSteps` 根预算，已实测）。
+- **错误类别与恢复**：`fs_first_batch`/`fs_names_all`/`fs_meta_page` 错误码：`not_found`（空路径或 canonical 失败且不存在）、`denied`（canonical 失败但存在，或 `read_dir` 返回 `""` 且存在）、`not_dir`、`bad_range`（`fs_meta_page` `cursor<0 || cursor>total`）、其余 `read`。前端 `batch_err_fields` 映射 `denied`（没有权限读取此目录）/`not_found`（目录不存在或已移动）/`not_dir`（目标不是文件夹），其余映射 `load_error_kind="read"` 通用文案（详情含「通用」）。`RetryLoad` 清错误字段并重走 `NavTo`（可再次挂起 `.wait`），失败仍呈分类错误、成功恢复目录，不伪装为空目录。
 
 ## 2. 主题与图标（T-01/T-02）
 

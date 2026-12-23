@@ -62,6 +62,23 @@ python -B tests/test_dual_pane.py -v
 
 套件只测本计划新增能力（路径/冲突/比例纯函数探针、后端 500 项真实分块批量传输探针与前端 `sel_count` 501/500 分支边界、左右比例变化的收敛截图像素宽验证、双向复制移动/固定目标/精确刷新、同名/自嵌/ACL/跨卷保护、交换/同步/拖放取消、真窗宿主键盘与点击车道及物理 `SendInput` 车道）。每例含清理墙钟 ≤10s 且本进程零懒编译。物理 `SendInput` 用例默认显式跳过并记为未测项（不抢用户前台、不记通过；仅在解锁空闲会话由操作员设 `PLAN013_RUN_PHYSICAL_SENDINPUT=1` 显式开启运行，锁屏时即使开启也跳过）；锁屏前预探针的物理键鼠记录与本机报告一并归档。
 
+### PLAN-014 大目录增量加载与派生缓存
+
+- 目录加载不再截断到 8000 项：非 VM（ACE）车道新增首包合并端点 `fs_first_batch`（后端一次路由返回 `fs.read_dir` 原生字典序全名表 JSON 原样串与首页三列属性，前端传 `meta_limit=480`、后端钳 `1..700`；`fs_names_all`/`fs_meta_page` 同步提供，`fs_list` 保留旧调用方兼容）。非 VM `NavTo` 根 handler 内联单次 `.wait` 完成首包（原生 `json.parse` 整列赋全量名称与预填三列数组 + 原地写回前 480 项真实属性 + 发布覆盖前 120 个非 dot 项的前缀 `b0` 后一次 `RefreshView`），首帧窗口即含真实 `size` 元数据可见，同时 `d_total < d_real_total`、`load_active=true` 可在 `SetLoadPaused` 暂停控制下早于慢枚举完成。非 VM `running=false` 关闭自动定时 `Tick` 防后台帧抢占；`Tick` 非 VM 零 `.wait` 纯同步每次推进 `d_total` ≤1000（不改 `view_total` 一致性、不重枚举），`EnrichChunk(meta_limit)` 作为预热的显式根消息完成名称发布并（`meta_limit>0` 时）单页补齐属性后原地重物化 12 行窗口（不跑全表 `RefreshView`）。初始有界窗口 `render_cap=12`、`render_step=12`。`d_name` 持有全量名称，`d_total` 为已发布数、`view_total` 为当前匹配数、`d_real_total` 为最终总数、`meta_ready` 为属性已补齐前缀数，`d_trunc` 对目录快照恒 `false`。
+- 过期回包与任务边界：`.wait` 返回后核 `req_seq` 归属令牌，过期回包只递增 `stale_dropped_total` 并丢弃；`NavTo` 重置加载游标与错误字段，后端无状态游标不持有目录句柄；左右面板 `req_seq`/`panel_id` 与加载字段分槽保存在 `l_*`/`r_*`（详见 `SPEC.md` §1.11）。
+- 失败分类与恢复：`denied`（无权限拒读）、`not_found`（路径失效）、`not_dir`（非目录）及通用 `read`（含异常批次/未知错误）分别展示对应标题与详情，错误界面提供「重试」（`RetryLoad`）与「返回」且不伪装成空目录。
+- 派生缓存与有界窗口（`render_cap=12`、`render_step=12`）：派生索引缓存 `dc_*`（≤16 项，键含面板/路径/目录代际/排序/隐藏/过滤/`meta_tag` 与加载态计数键，JSON 存排序下标）使命中后的扩窗与勾选新增全量排序/过滤次数为 0；`name` 快路径用全局有序名表做目录优先线性扫描（字典序，非严格数字段自然序，取舍见 `SPEC.md`）；size/date 元数据补齐完成后排序全序与完整语料一致并保持 `scroll_anchor_path` 焦点路径。枚举未完成时全选被拒绝并明确提示；枚举完成后全选面向全部匹配行（排除隐藏与未匹配），保留 5000 选择/500 传输独立上限。可见缩略图队列 `thumb_q` 去重、≤120 预算并丢弃非可见旧项（`image.thumb` 解码仍按原合同仅 VM 轨）。
+- 边界与兼容接口：>480 项（或 `meta_ready` 游标之后）的属性不做自动后台全量补全，需显式 `EnrichChunk(meta_limit>0)` 分页补齐，未覆盖项 `size_str` 暂为 `"--"`（已记入缺口与 AutoOS 债务台账）。`src/back/api.ts` 同步新增 `fs_first_batch`/`fs_names_all`/`fs_meta_page` 与 `FirstBatch`/`DirNamesAll`/`MetaPage` 类型，`fs_list`/`DirListing` 保留供旧调用方使用；产品非 VM `NavTo` 不再走整包 `fs_list`。性能与宿主平台实测对照及未测缺口见 [PLAN-014 报告](docs/reports/plan-014.md)（交付后发布）。
+
+#### PLAN-014 专项测试
+
+```sh
+python -B tests/test_large_directory.py --prepare
+python -B tests/test_large_directory.py -v
+```
+
+仅运行本计划新增大目录/增量加载用例（A 固定样本 500/5000/8000/8001/10000 语料与基线、首批可见早于受控慢枚举完成与暂停恢复手动 `Tick` 推进、ACL 拒读/路径失效/非目录/异常游标与 `RetryLoad` 重试、左侧暂停右侧输入导航选择、A→B→A 与迟到批次零串写、扩窗勾选零排序、缓存命中与不重新枚举、部分加载全选拒绝与 `HeaderSelToggle`/5000 上限拒绝、完成后排除未匹配精确全选、500 项补齐元数据后大小/日期升降全序收敛与焦点路径、缩略图队列预算去重与切目清除，以及 AC-04 冷（`cold_hits=0`）/热（`hot_hits=n`）分组的 p50/p95 与目标对照）。测试会话固定 `WGPU_BACKEND=vulkan`（本机默认 GL 后端窗口初始化约 10s 以上）与手动 `Tick` 驱动，每例含 setup/子进程/清理总墙钟严格 ≤10.000s、零懒编译（`lazy_compiles=0`）、零 `[ace-owner] failed`；AC-04 未达标项以 `targets_met=false` 如实记录不标通过。按路线统一安排，PLAN-011–017 全套 Explorer 回归留待七项全部归档后独立执行一次，不在本套件内重跑。
+
 ## 桌面下载
 
 在 AutoOS 打开文件管理器，进入获授权的下载目录后点击工具栏「下载」按钮（提示「下载任务」）。
@@ -76,8 +93,7 @@ python -B tests/test_dual_pane.py -v
 
 ## v0.7 功能全景（PLAN-001..006 已实施，待统一复审）
 
-- 性能基座：三层分离 + 平行标量数组快照 + 渐进扩窗 + SNAP_CAP=8000
-  （应用内实测 2000-6000 项快照+派生 <1ms）
+- 性能基座：三层分离 + 平行标量数组快照 + 渐进扩窗（历史 SNAP_CAP=8000 已在 PLAN-014 由分批游标取消，见上文）
 - 键盘与多选：全键盘面（导航/操作/范围选择）+ 路径键多选 + 批量
   复制/剪切/粘贴/递归删除 + 冲突三选（覆盖/跳过/保留两者）
 - 预览面板：文本头/图片/目录摘要（后台 BFS）/元信息卡

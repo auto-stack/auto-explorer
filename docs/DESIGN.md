@@ -167,6 +167,11 @@ handler 面重构（msg 变更）：
 
 ## 4. 渐进渲染（去 500 截断）
 
+> **PLAN-014 执行定稿（覆盖本节早期 8000 截断与逐次扩窗重派生口径，历史方案保留备查）**：
+> - 数据层接口：主用首包合并端点 `fs_first_batch(path, req_seq, meta_limit)`（后端一次路由返回 `fs.read_dir` 原生字典序全名表 JSON 原样串与首页三列属性，前端 `meta_limit=480`、后端钳 `1..700`；带全名表 `names_json` 时 520+ 实测超后端 1M 步预算）。另提供 `fs_names_all` 与 `fs_meta_page`（独立 3 列页 `limit` 实测 ≤700 稳定），原 `fs_list` 保留兼容。`d_name` 在首包一次含全量名称；`d_total` 为已发布项数、`d_real_total` 为最终总数、`meta_ready` 为属性补齐游标、`view_total` 为派生匹配数（与 `view_indices` 等长）、`d_trunc=false`。
+> - 推进模型（v14 实测修正）：非 VM `NavTo` **根 handler 内联单次 `.wait` `fs_first_batch`**：原生 `json.parse` 整列赋名表与常量 JSON 预填三列后原地写回前 `meta_count` 项真实属性，发布 `b0` = 含前 120 个非 dot 项的前缀（上限扫描 4000），保证默认隐藏 dot 文件时首屏即有非隐藏可见行且首 12 行窗口全部被 `480` 属性覆盖（`ms_first_row`/`ms_first_meta` 在首帧写入）。非 VM `Tick` **纯同步零 `.wait`** 每次推进 `d_total` `≤1000`（不调 `RefreshView`、不强改 `view_total`、`enum_calls` 不变）；`EnrichChunk(meta_limit)` 在 `meta_limit=0` 时零 `.wait` 完成名称发布并原地重物化 12 行窗口，`meta_limit>0` 时另做一次单页 `fs_meta_page`（≤700）拉取补齐游标，尾部均不做全表 `RefreshView`（`sort_runs`/`filter_runs` 增量 0）。非 VM `running` 恒 `false` 门控关闭后台自动定时 `Tick`，推进由显式 `Tick`/`EnrichChunk` 驱动；`SetLoadPaused` 暂停时 `Tick`/`EnrichChunk` 均不推进。所有 `.wait` 回包核 `req_seq` 令牌，过期只计 `stale_dropped_total`。
+> - 派生缓存以 §5 的缓存键复用已排序匹配索引；`render_cap` 首窗 12、步长 12（`GrowRender` 每次扩 12 行）只重新物化窗口切片，缓存命中时 `sort_runs`/`filter_runs`/`enum_calls` 增量均为 0。
+
 - **窗口物化**：`files_view` 只物化 `render_cap` 切片（初始 300，档位
   +500）；`view_total` 全量计数恒示（「5,230 个项目 · 已显示 800」）。
 - **扩窗触发**（叠加三层，逐级降险）：
@@ -182,6 +187,11 @@ handler 面重构（msg 变更）：
   解耦——「最快」口径：数据准确性与渲染成本无关。
 
 ## 5. 排序：原生 sort_by + 8 具名比较器
+
+> **PLAN-014 实测修正**：ACE checked AV（debug 包面）中不存在可调用的原生列表 `sort_by` 宿主指令；实测既有 `sort_indices` 归并排序在 500 项进程内耗时约 1.1s、2000 项约 8.1s（单循环迭代约 7µs），因此不能每次交互在 `.at` 内重排。本计划改为：
+> - **派生索引缓存**（窗口共享 12 项 FIFO 式淘汰，JSON 字符串保存下标避免深拷贝）+ `view_cache_key` 内存复用；缓存键包含面板身份、目录/加载代际（`dir_load_seq`）、当前已加载数 `d_total`、排序列/方向、隐藏开关、小写查询/大小写开关、类型筛选、搜索态与元数据完成位 `meta_tag`；选择集合与 `render_cap` 不进键。`sort_runs`/`filter_runs`/`enum_calls` 提供精确可断言计数（`ResetDirectory` 归零）。
+> - **name 线性快路径（字典序快照）**：名称批按后端 `fs.read_dir` 字典序名表连续切片追加，维护 `lex_sorted`；`sort_col=="name" && (lex_sorted || name_sorted)` 时按 `idxs` 顺序做目录优先两遍线性扫描（`sort_runs` 不增），不预计算 `natural_key`（避免 10k 项解释器开销）。已知差异：name 主路径为字典序而非数字段自然序，已记入 SPEC §1.11 与报告边界。
+> - **size/date/type 缓存未命中**：size/date 用整型数值归并 `sort_int_asc`/`sort_int_desc`（同值左元稳定，随后稳定目录优先分区）计算一次，type/非严格 name 用 `sort_indices`，随后全部命中缓存复用；size/date 在 `meta_ready < d_total` 期间缓存键固定于 `"loading"` 不逐批重排，待 `meta_ready == d_total` 一次收敛并按 `scroll_anchor_path` 保持焦点路径。失效条件仅由缓存键变化触发（元数据补齐不会使 name/type 排序缓存失效）。
 
 fs_util 新增（替换 `sort_files` 选择排序；旧函数删除不留守卫）：
 
@@ -219,6 +229,8 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
 （100ms）则回落字典序并在债册登记（性能断言门把关）。
 
 ## 6. 快照构建与元数据策略
+
+> **PLAN-014 宿主能力与预算落地（v14）**：`av_backend` 单路由 1M 步 / 2s wall / 8MiB 槽字节。前端 debug checked AV 每次 handler 提交固定执行 `session.package_view` 并由 UI 发布一帧（重负载机器上单帧外部墙钟约 1–2.5s），定时 `Tick` 若由 `running=true` 自动触发会连续占用 owner 与 UI 帧队列使交互消息排队。因此 v14 非 VM 车道以 `running=false` 恒定关闭自动定时 `Tick`（测试另用 `AUTO_UI_TICK_INTERVAL_MS=600000`），由显式 `Tick`（每次 1000 纯同步计数）与 `EnrichChunk(meta_limit)`（0 元数据页时纯同步，>0 时单页 ≤700 一次 `.wait`）推进；初始窗口 `render_cap=12`、`render_step=12`，`EnrichChunk` 只重物化窗口不跑全表 `RefreshView`。派生缓存键 `ck` 含 `meta_tag(M0/M1)` 与 `dtot_key`（加载期 `"loading"`、完成后 `d_total`），上限 16 项；命中只 `json.parse` 恢复索引并物化窗口，`GrowRender`/`ToggleSel` 缓存命中 `sort_runs`/`filter_runs`/`enum_calls` 增量全 0。测试会话固定 `WGPU_BACKEND=vulkan`（规避本机默认 GL 后端约 10–12.5s 窗口初始化延迟）。
 
 **小目录（≤2000 项）**：维持现状同步路径——`fs.read_dir`（一次）+
 逐条三件套 native（is_dir/size/mtime）+ 预派生。SSD 上 2000×3 syscall

@@ -516,3 +516,206 @@ fn impl_transfer_batch(dst_dir str, items_json str) TransferBatchResult {
 pub fn fs_transfer_batch(dst_dir str, items_json str) TransferBatchResult {
     return impl_transfer_batch(dst_dir, items_json)
 }
+
+// PLAN-014：一次性原生排序完整名表（后端零循环；前端原生 json.parse 一次解码）与轻量三列属性/种类补齐页。
+pub type DirNamesAll = {
+    ok: bool
+    path: str
+    req_seq: int
+    total: int
+    error_kind: str
+    names_json: str
+}
+
+fn impl_names_all(path str, req_seq int) DirNamesAll {
+    if path == "" {
+        return DirNamesAll { ok: false, path: path, req_seq: req_seq, total: -1, error_kind: "not_found", names_json: "[]" }
+    }
+    let can str = fs.canonical(path)
+    if can == "" {
+        if File.exists(path) {
+            return DirNamesAll { ok: false, path: path, req_seq: req_seq, total: -1, error_kind: "denied", names_json: "[]" }
+        }
+        return DirNamesAll { ok: false, path: path, req_seq: req_seq, total: -1, error_kind: "not_found", names_json: "[]" }
+    }
+    if !fs.is_dir(can) {
+        return DirNamesAll { ok: false, path: can, req_seq: req_seq, total: -1, error_kind: "not_dir", names_json: "[]" }
+    }
+    let raw str = fs.read_dir(can)
+    if raw == "" {
+        if File.exists(can) {
+            return DirNamesAll { ok: false, path: can, req_seq: req_seq, total: -1, error_kind: "denied", names_json: "[]" }
+        }
+        return DirNamesAll { ok: false, path: can, req_seq: req_seq, total: -1, error_kind: "read", names_json: "[]" }
+    }
+    let names_arr List = json.parse(raw)
+    let total int = names_arr.len()
+    return DirNamesAll { ok: true, path: can, req_seq: req_seq, total: total, error_kind: "", names_json: raw }
+}
+
+/// POST /api/fs/names-all — 完整原生排序名表 JSON 一次返回
+#[api(method = "POST", path = "/api/fs/names-all")]
+pub fn fs_names_all(path str, req_seq int) DirNamesAll {
+    return impl_names_all(path, req_seq)
+}
+
+pub type MetaPage = {
+    ok: bool
+    path: str
+    req_seq: int
+    batch: int
+    cursor: int
+    next_cursor: int
+    total: int
+    done: bool
+    error_kind: str
+    sizes_json: str
+    mtimes_json: str
+    isdirs_json: str
+}
+
+fn meta_page_err(path str, req_seq int, batch int, cursor int, kind str) MetaPage {
+    return MetaPage {
+        ok: false, path: path, req_seq: req_seq, batch: batch,
+        cursor: cursor, next_cursor: cursor, total: -1, done: true,
+        error_kind: kind, sizes_json: "[]", mtimes_json: "[]", isdirs_json: "[]"
+    }
+}
+
+fn impl_meta_page(path str, cursor int, limit int, req_seq int, batch int) MetaPage {
+    if path == "" {
+        return meta_page_err(path, req_seq, batch, cursor, "not_found")
+    }
+    let can str = fs.canonical(path)
+    if can == "" {
+        if File.exists(path) {
+            return meta_page_err(path, req_seq, batch, cursor, "denied")
+        }
+        return meta_page_err(path, req_seq, batch, cursor, "not_found")
+    }
+    if !fs.is_dir(can) {
+        return meta_page_err(can, req_seq, batch, cursor, "not_dir")
+    }
+    let raw str = fs.read_dir(can)
+    if raw == "" {
+        if File.exists(can) {
+            return meta_page_err(path, req_seq, batch, cursor, "denied")
+        }
+        return meta_page_err(can, req_seq, batch, cursor, "read")
+    }
+    let names_arr List = json.parse(raw)
+    let total int = names_arr.len()
+    var lim int = limit
+    if lim < 1 { lim = 1 }
+    if lim > 700 { lim = 700 }
+    if cursor < 0 || cursor > total {
+        return meta_page_err(can, req_seq, batch, cursor, "bad_range")
+    }
+    var end int = cursor + lim
+    if end > total { end = total }
+    var dir_pre str = can
+    if !dir_pre.ends_with("/") && !dir_pre.ends_with("\\") { dir_pre = dir_pre + "/" }
+    var sz_l = []
+    var mt_l = []
+    var isd_l = []
+    var c int = cursor
+    while c < end {
+        let pp str = dir_pre + ("" + names_arr[c])
+        var sz int = fs.metadata(pp)
+        if sz < 0 { sz = -2 }
+        sz_l.push(sz)
+        mt_l.push(fs.mtime(pp))
+        isd_l.push(fs.is_dir(pp))
+        c = c + 1
+    }
+    return MetaPage {
+        ok: true, path: can, req_seq: req_seq, batch: batch,
+        cursor: cursor, next_cursor: end, total: total,
+        done: end >= total, error_kind: "",
+        sizes_json: json.stringify(sz_l), mtimes_json: json.stringify(mt_l),
+        isdirs_json: json.stringify(isd_l)
+    }
+}
+
+/// POST /api/fs/meta-page — size/mtime/is_dir 三列顺序补齐页（limit 后端钳 1..700）
+#[api(method = "POST", path = "/api/fs/meta-page")]
+pub fn fs_meta_page(path str, cursor int, limit int, req_seq int, batch int) MetaPage {
+    return impl_meta_page(path, cursor, limit, req_seq, batch)
+}
+
+pub type FirstBatch = {
+    ok: bool
+    path: str
+    req_seq: int
+    total: int
+    meta_count: int
+    error_kind: str
+    names_json: str
+    sizes_json: str
+    mtimes_json: str
+    isdirs_json: str
+}
+
+fn first_batch_err(path str, req_seq int, kind str) FirstBatch {
+    return FirstBatch {
+        ok: false, path: path, req_seq: req_seq, total: -1, meta_count: 0,
+        error_kind: kind, names_json: "[]", sizes_json: "[]", mtimes_json: "[]", isdirs_json: "[]"
+    }
+}
+
+fn impl_first_batch(path str, req_seq int, meta_limit int) FirstBatch {
+    if path == "" {
+        return first_batch_err(path, req_seq, "not_found")
+    }
+    let can str = fs.canonical(path)
+    if can == "" {
+        if File.exists(path) {
+            return first_batch_err(path, req_seq, "denied")
+        }
+        return first_batch_err(path, req_seq, "not_found")
+    }
+    if !fs.is_dir(can) {
+        return first_batch_err(can, req_seq, "not_dir")
+    }
+    let raw str = fs.read_dir(can)
+    if raw == "" {
+        if File.exists(can) {
+            return first_batch_err(path, req_seq, "denied")
+        }
+        return first_batch_err(path, req_seq, "read")
+    }
+    let names_arr List = json.parse(raw)
+    let total int = names_arr.len()
+    var lim int = meta_limit
+    if lim < 1 { lim = 1 }
+    if lim > 700 { lim = 700 }
+    var end int = lim
+    if end > total { end = total }
+    var dir_pre str = can
+    if !dir_pre.ends_with("/") && !dir_pre.ends_with("\\") { dir_pre = dir_pre + "/" }
+    var sz_l = []
+    var mt_l = []
+    var isd_l = []
+    var c int = 0
+    while c < end {
+        let pp str = dir_pre + ("" + names_arr[c])
+        var sz int = fs.metadata(pp)
+        if sz < 0 { sz = -2 }
+        sz_l.push(sz)
+        mt_l.push(fs.mtime(pp))
+        isd_l.push(fs.is_dir(pp))
+        c = c + 1
+    }
+    return FirstBatch {
+        ok: true, path: can, req_seq: req_seq, total: total, meta_count: end,
+        error_kind: "", names_json: raw,
+        sizes_json: json.stringify(sz_l), mtimes_json: json.stringify(mt_l),
+        isdirs_json: json.stringify(isd_l)
+    }
+}
+
+/// POST /api/fs/first-batch — 首包组合页：原生排序全名表 JSON 原样返回 + 首页三列属性（≤700）
+#[api(method = "POST", path = "/api/fs/first-batch")]
+pub fn fs_first_batch(path str, req_seq int, meta_limit int) FirstBatch {
+    return impl_first_batch(path, req_seq, meta_limit)
+}

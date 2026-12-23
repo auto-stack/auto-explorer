@@ -117,3 +117,71 @@ export async function fs_transfer_batch(dst_dir: string, items_json: string): Pr
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
 }
+
+export interface DirNamesAll {
+    ok: boolean;
+    path: string;
+    req_seq: number;
+    total: number;
+    error_kind: string;
+    names_json: string;
+}
+
+export interface MetaPage {
+    ok: boolean;
+    path: string;
+    req_seq: number;
+    batch: number;
+    cursor: number;
+    next_cursor: number;
+    total: number;
+    done: boolean;
+    error_kind: string;
+    sizes_json: string;
+    mtimes_json: string;
+    isdirs_json: string;
+}
+
+
+export async function fs_names_all(path: string, req_seq: number): Promise<DirNamesAll> {
+    const response = await fetch(`/api/fs/names-all`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, req_seq }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
+
+export async function fs_meta_page(path: string, cursor: number, limit: number, req_seq: number, batch: number): Promise<MetaPage> {
+    const response = await fetch(`/api/fs/meta-page`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, cursor, limit, req_seq, batch }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
+
+export interface FirstBatch {
+    ok: boolean;
+    path: string;
+    req_seq: number;
+    total: number;
+    meta_count: number;
+    error_kind: string;
+    names_json: string;
+    sizes_json: string;
+    mtimes_json: string;
+    isdirs_json: string;
+}
+
+export async function fs_first_batch(path: string, req_seq: number, meta_limit: number): Promise<FirstBatch> {
+    const response = await fetch(`/api/fs/first-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, req_seq, meta_limit }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
