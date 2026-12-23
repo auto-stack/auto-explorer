@@ -2265,31 +2265,44 @@ def window_negatives(root: pathlib.Path, track: str, mode: str) -> dict[str, Any
                             "leftover_processes": gone.get("exit", {}).get("leftover_processes")}
     passed &= gone["status"] == "pass" and results["host_gone"]["disk_unchanged"] is True
 
-    # 3. A forged success: a real passing case whose evidence is removed or invented.
-    seed, body = CASES["a2r-open-receiver"]
-    real = run_case(root, "a2r-open-receiver", mode, body, seed, track=track) if track == "a2r" else None
-    forged: dict[str, bool] = {}
-    if real is not None and real.get("status") == "pass":
-        home = pathlib.Path(real.get("home", ""))
-        home = rdir.parent / "a2r-open-receiver-a2r-independent" / "home" if mode == "independent" else rdir.parent / "a2r-open-receiver-a2r-rq" / "home"
-        case_dir = home.parent
-        facts = {k: v for k, v in real.items() if k in ("opens", "files", "absent")}
-        forged["audit_accepts_the_real_record"] = audit_case("a2r-open-receiver", facts, case_dir, home)["ok"] is True
-        lines = sink_lines(case_dir)
-        (case_dir / "open-sink.log").write_bytes(b"")
-        forged["audit_rejects_a_missing_handler_record"] = audit_case("a2r-open-receiver", facts, case_dir, home)["ok"] is False
-        (case_dir / "open-sink.log").write_bytes("\0".join(lines).encode() + b"\0")
-        forged["audit_rejects_a_changed_file"] = audit_case("a2r-open-receiver", {**facts, "files": [{"path": "中文 目录/missing.x018sink", "sha256": "0" * 64}]}, case_dir, home)["ok"] is False
-        forged["audit_rejects_an_invented_open"] = audit_case("a2r-open-receiver", {**facts, "opens": facts["opens"] + [{"path": str(home / "中文 目录" / "从未打开.x018sink"), "bytes": "0" * 64}]}, case_dir, home)["ok"] is False
-        forged["audit_rejects_an_unreported_open"] = audit_case("a2r-open-receiver", {**facts, "opens": facts["opens"][:-1]}, case_dir, home)["ok"] is False
-        seed2, body2 = CASES["a2r-copy"]
-        copy_dir = rdir.parent / "a2r-copy-a2r-independent"
-        forged["audit_rejects_a_copy_that_is_not_on_disk"] = audit_case("a2r-copy", {"files": [{"path": "目标/a.txt", "sha256": "0" * 64}]}, copy_dir, copy_dir / "home")["ok"] is False
-        passed &= all(forged.values())
-    else:
-        # The AV track cannot open: the record that only claims an open must be refused all the same.
+    # 3. A forged success: a real passing case of this window type whose evidence is removed or invented.
+    #    The A2R track gets the whole battery, and a real case that did not pass fails this control:
+    #    it is never stepped around (a failed run used to fall into the AV branch and read as a pass).
+    forged: dict[str, Any] = {}
+    if track == "av":
+        # The AV build cannot open, so there is no real record to forge from: the audit must still
+        # refuse an open nobody received, in both directions.
         forged["audit_rejects_an_open_without_a_handler_record"] = audit_case("x", {"opens": [{"path": "/nonexistent/x.x018sink", "bytes": "0" * 64}]}, rdir, rdir)["ok"] is False
-        passed &= all(forged.values())
+        forged["scope"] = "synthetic records only: the AV build cannot open, there is no real record to forge from"
+        passed &= forged["audit_rejects_an_open_without_a_handler_record"]
+    else:
+        real_name = "a2r-rq-open" if mode == "rq" else "a2r-open-receiver"
+        seed, body = CASES[real_name]
+        # The RQ window loses input now and then; one repeat is allowed and every attempt is recorded.
+        runs = [run_case(root, real_name, mode, body, seed, track=track)]
+        if runs[0].get("status") != "pass":
+            runs.append(run_case(root, real_name, mode, body, seed, track=track))
+        real = runs[-1]
+        forged["real_case"] = {"name": real_name, "attempts": [{"status": r.get("status"), "reason": r.get("reason", "")} for r in runs]}
+        if real.get("status") != "pass":
+            forged["real_case"]["status"] = "fail"
+            passed = False
+        else:
+            forged["real_case"]["status"] = "pass" if len(runs) == 1 else "pass on the second attempt"
+            home = pathlib.Path(real["home"])
+            case_dir = home.parent
+            facts = {k: v for k, v in real.items() if k in ("opens", "files", "absent")}
+            forged["audit_accepts_the_real_record"] = audit_case(real_name, facts, case_dir, home)["ok"] is True
+            lines = sink_lines(case_dir)
+            (case_dir / "open-sink.log").write_bytes(b"")
+            forged["audit_rejects_a_missing_handler_record"] = audit_case(real_name, facts, case_dir, home)["ok"] is False
+            (case_dir / "open-sink.log").write_bytes("\0".join(lines).encode() + b"\0")
+            forged["audit_rejects_a_changed_file"] = audit_case(real_name, {**facts, "files": [{"path": "中文 目录/missing.x018sink", "sha256": "0" * 64}]}, case_dir, home)["ok"] is False
+            forged["audit_rejects_an_invented_open"] = audit_case(real_name, {**facts, "opens": facts["opens"] + [{"path": str(home / "中文 目录" / "从未打开.x018sink"), "bytes": "0" * 64}]}, case_dir, home)["ok"] is False
+            forged["audit_rejects_an_unreported_open"] = audit_case(real_name, {**facts, "opens": facts["opens"][:-1]}, case_dir, home)["ok"] is False
+            copy_dir = rdir.parent / f"a2r-copy-a2r-{mode}"
+            forged["audit_rejects_a_copy_that_is_not_on_disk"] = audit_case("a2r-copy", {"files": [{"path": "目标/a.txt", "sha256": "0" * 64}]}, copy_dir, copy_dir / "home")["ok"] is False
+            passed &= all(v for k, v in forged.items() if isinstance(v, bool))
     results["forged_success"] = forged
     restore_perms(rdir)
     results["elapsed_ms"] = round((time.monotonic_ns() - t0) / 1e6, 1)
