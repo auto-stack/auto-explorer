@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-018
-status: executing
+status: reviewed
 feature_name: "M3.5 S5b · Explorer 首发文件打开与 RQ 窗内业务"
 author: [Codex, ZCode]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -76,7 +76,7 @@ SD-01 · 拟修订 `docs/specs/spark-file-operations.md` §3、§6。将 Linux �
 - [x] T-02 · work · 接 T-01，接通 `src/front/app.at` 选中项、打开及拒绝反馈，核 `src/back/api.at` 的路径边界。V-02，AC-02。
 - [x] T-03 · work · 接 T-02，扩展 §5 两套验证器及真实输入，核落盘与恢复。V-02、03，AC-02、03。
 - [x] T-04 · work · 接 T-03，按三行及第 68 行受影响部分跑实窗回归与错窗反控，交同版结果。V-01～04，AC-01～03。
-- [ ] T-05 · review · 接 T-01～04，独立复核 AC-01～03 与 §6 全部正反例，查遗漏、告警、回收及规范影响，填写 §9 与影响字段。AC-04。
+- [x] T-05 · review · 接 T-01～04，独立复核 AC-01～03 与 §6 全部正反例，查遗漏、告警、回收及规范影响，填写 §9 与影响字段。AC-04。
 - [ ] T-06 · merge · 接 T-05 通过，核冻结差额及必要复验，落实 §5，新增 `docs/reports/plan-018.md`，交接并归档至 `docs/plans/archive/`。核材料与进程归属，按仓规清理。AC-05。
 
 ## 9. 复审记录
@@ -124,6 +124,8 @@ SD-01 · 拟修订 `docs/specs/spark-file-operations.md` §3、§6。将 Linux �
 **F-1 裁决**　2026-12-23 用户（zhaopuming，经本会话答复）书面豁免本案新增真窗与 RQ 用例的 10 秒上限：`a2r-open-receiver`、`a2r-rq-open`、`a2r-rq-open-unwired`、`a2r-open-unwired`、`a2r-rq-files`、`a2r-window-negatives`、`av-rq-files`。理由：RQ 窗口逐帧推进、输入迟注册需重试，压不进 10 秒；耗时已按实测逐项披露，豁免不免除披露义务。v01 为既有用例、本案只放宽拍点，按既有义务如实报告，不在豁免内。
 
 **F-2 整改**　`window_negatives` 不再回退：A2R 轨按窗型选真实用例（独立窗 `a2r-open-receiver`、RQ `a2r-rq-open`），真实用例未通过即控制失败；允许一次重试并记录每次结果；伪造组六项在两种窗型各跑一遍。AV 轨明确标注只做合成记录检查。修复后复跑：A2R 独立窗、A2R-RQ 全组通过；AV 两种窗型通过（合成）。A2R-RQ 的内嵌真实打开在修复前一次复跑中失败（接收方未收到第二个文件），即 RQ 打开用例本身不稳（复跑 6 次中 2 败），已计入 EXPLORER-018-RQ-INPUT。
+
+2026-12-23 · stage: review · PLAN-018 r1 · outcome: `pass` · 绑定 `reviewed_commit` `753cf19`（实施 `ab06af1` ＋ 修复 `753cf19`；`9754b8f` 为文档）· 同一独立复审 `review018` 第二轮，详见 [正式复审](../reviews/plan-018.md) 复审回执节。F-1 由用户书面豁免；F-2 修复经复审自行复跑 A2R-RQ 反控通过（内嵌真实用例首试通过、六项全真），一次重试被判可接受（两次结果均记录）。产品代码自 `ab06af1` 未变，第一轮功能证据沿用。next: merge（T-06，AC-05）。
 
 ## 10. 待澄清事项
 
