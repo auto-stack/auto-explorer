@@ -68,7 +68,7 @@ python -B tests/test_dual_pane.py -v
 - 过期回包与任务边界：`NavTo` 与 `EnrichChunk` 的 `.wait` 返回后均核 `req_seq` 与 `panel_id` 双归属（防左右面板 `req_seq` 各自恢复后跨面板同令牌误配），过期回包只递增 `stale_dropped_total` 并丢弃；`NavTo` 重置加载游标与错误字段，后端无状态游标不持有目录句柄；左右面板 `req_seq`/`panel_id` 与加载字段分槽保存在 `l_*`/`r_*`（详见 `SPEC.md` §1.11）。
 - 失败分类与恢复：`denied`（无权限拒读）、`not_found`（路径失效）、`not_dir`（非目录）及通用 `read`（含异常批次/未知错误）分别展示对应标题与详情，错误界面提供「重试」（`RetryLoad`）与「返回」且不伪装成空目录。
 - 派生缓存与有界窗口（`render_cap=12`、`render_step=12`）：派生索引缓存 `dc_*`（≤16 项，键含面板/路径/目录代际/排序/隐藏/过滤/`meta_tag` 与加载态计数键，JSON 存排序下标）使命中后的扩窗与勾选新增全量排序/过滤次数为 0；`name` 快路径用全局有序名表做目录优先线性扫描（字典序，非严格数字段自然序，取舍见 `SPEC.md`）；size/date 在有界键与规模内走 1024 桶计数排序快路径（越界自动回退稳定归并），元数据补齐完成后排序全序与完整语料一致并保持 `scroll_anchor_path` 焦点路径。枚举未完成时全选被拒绝并明确提示；枚举完成后全选面向全部匹配行（排除隐藏与未匹配），保留 5000 选择/500 传输独立上限。可见缩略图队列 `thumb_q` 去重、≤120 预算并丢弃非可见旧项（`image.thumb` 解码仍按原合同仅 VM 轨）。
-- 边界与兼容接口：>480 项（或 `meta_ready` 游标之后）的属性不做自动后台全量补全，需显式 `EnrichChunk(meta_limit>0)` 分页补齐，未覆盖项 `size_str` 暂为 `"--"`（已记入缺口与 AutoOS 债务台账）。`src/back/api.ts` 同步新增 `fs_first_batch`/`fs_names_all`/`fs_meta_page` 与 `FirstBatch`/`DirNamesAll`/`MetaPage` 类型，`fs_list`/`DirListing` 保留供旧调用方使用；产品非 VM `NavTo` 不再走整包 `fs_list`。性能与宿主平台实测对照及未测缺口见 [PLAN-014 报告](docs/reports/plan-014.md)（交付后发布）。
+- 边界与兼容接口：>480 项（或 `meta_ready` 游标之后）的属性不做自动后台全量补全（自动定时器只推进名称计数 `d_total` 并在完成时停表，`EnrichChunk` 当前无产品 UI 绑定、仅作显式消息分页补齐入口），未覆盖项 `size_str` 暂为 `"--"`（已记入缺口与 AutoOS 债务台账）。`src/back/api.ts` 同步新增 `fs_first_batch`/`fs_names_all`/`fs_meta_page` 与 `FirstBatch`/`DirNamesAll`/`MetaPage` 类型，`fs_list`/`DirListing` 保留供旧调用方使用；产品非 VM `NavTo` 不再走整包 `fs_list`。性能与宿主平台实测对照及未测缺口见 [PLAN-014 报告](docs/reports/plan-014.md)。
 
 #### PLAN-014 专项测试
 

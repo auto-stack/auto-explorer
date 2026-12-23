@@ -8,7 +8,7 @@
 - 历史 reviewed_commit：Round 1 `6d99e2f13a4624f4327cc511ee3836e80bd85aac`（Round 1 结论 `needs_fix`，原始记录见 §1–§7 与「附 A」存档节）
 - base: `0b3152a91e4352aff3161cf5fb189e30bcf3e291`（Plan 启动基线）
 - worktree / branch：`D:/autostack/auto-explorer`，分支 `main`。Round 2 进入、三轮默认完整套件、无亲和诊断轮与全部探针结束后均实测 `HEAD=993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3`、`git status --short` 为空、`git diff` 为空（写入本文档前）；写入本文档后仅 `M docs/reviews/plan-014.md`（保持未提交）。四个交付源码/测试文件与工具 SHA-256 在 Round 2 跑前跑后一致。
-- 关联文档：[Plan](../plans/014-large-directories.md)（评审期间未改 Plan；进入时 frontmatter 为 `status: execution_done`、`plan_revision: 2`、`current_step: 4`、`total_steps: 6`，T-01..T-04 `[x]`、T-05/T-06 `[ ]`，§9 已含 Round 1 `needs_fix` 与 work 第 1 轮修复回执）
+- 关联文档：[Plan](../plans/archive/014-large-directories.md)（评审期间未改 Plan；进入时 frontmatter 为 `status: execution_done`、`plan_revision: 2`、`current_step: 4`、`total_steps: 6`，T-01..T-04 `[x]`、T-05/T-06 `[ ]`，§9 已含 Round 1 `needs_fix` 与 work 第 1 轮修复回执）
 
 | 文件 / 工具 | Round 2 实测 SHA-256（`993b9fe`） | Round 1 实测 SHA-256（`6d99e2f`，历史） |
 |---|---|---|
