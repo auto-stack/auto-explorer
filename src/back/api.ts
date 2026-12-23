@@ -185,3 +185,27 @@ export async function fs_first_batch(path: string, req_seq: number, meta_limit: 
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
 }
+
+export interface DirSizePage {
+    ok: boolean;
+    req_seq: number;
+    scan_seq: number;
+    panel_id: string;
+    files: number;
+    bytes: number;
+    err_kind: string;
+    dirs_join: string;
+    link_dirs: number;
+    file_errs: number;
+    trunc: boolean;
+}
+
+export async function fs_dir_size_page(path: string, req_seq: number, scan_seq: number, panel_id: string): Promise<DirSizePage> {
+    const response = await fetch(`/api/fs/dir-size-page`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, req_seq, scan_seq, panel_id }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}

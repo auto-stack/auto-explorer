@@ -578,7 +578,7 @@ fn meta_page_err(path str, req_seq int, batch int, cursor int, kind str) MetaPag
     return MetaPage {
         ok: false, path: path, req_seq: req_seq, batch: batch,
         cursor: cursor, next_cursor: cursor, total: -1, done: true,
-        error_kind: kind, sizes_json: "[]", mtimes_json: "[]", isdirs_json: "[]"
+        error_kind: kind, sizes_json: "[]", mtimes_json: "[]", isdirs_json: ""
     }
 }
 
@@ -659,7 +659,7 @@ pub type FirstBatch = {
 fn first_batch_err(path str, req_seq int, kind str) FirstBatch {
     return FirstBatch {
         ok: false, path: path, req_seq: req_seq, total: -1, meta_count: 0,
-        error_kind: kind, names_json: "[]", sizes_json: "[]", mtimes_json: "[]", isdirs_json: "[]"
+        error_kind: kind, names_json: "[]", sizes_json: "[]", mtimes_json: "[]", isdirs_json: ""
     }
 }
 
@@ -718,4 +718,113 @@ fn impl_first_batch(path str, req_seq int, meta_limit int) FirstBatch {
 #[api(method = "POST", path = "/api/fs/first-batch")]
 pub fn fs_first_batch(path str, req_seq int, meta_limit int) FirstBatch {
     return impl_first_batch(path, req_seq, meta_limit)
+}
+
+pub type DirSizePage = {
+    ok: bool
+    req_seq: int
+    scan_seq: int
+    panel_id: str
+    files: int
+    bytes: int
+    err_kind: str
+    dirs_join: str
+    link_dirs: int
+    file_errs: int
+    trunc: bool
+}
+
+fn dir_page_norm(p str) str {
+    var s str = p.replace("\\", "/").lower()
+    if s.starts_with("//?/") {
+        s = s.sub(4, s.len())
+    }
+    if s.len() > 3 && s.ends_with("/") {
+        s = s.sub(0, s.len() - 1)
+    }
+    return s
+}
+
+fn dir_size_err(req_seq int, scan_seq int, panel_id str, kind str) DirSizePage {
+    return DirSizePage {
+        ok: false, req_seq: req_seq, scan_seq: scan_seq, panel_id: panel_id,
+        files: 0, bytes: 0, err_kind: kind, dirs_join: "",
+        link_dirs: 0, file_errs: 0, trunc: false
+    }
+}
+
+fn impl_dir_size_page(path str, req_seq int, scan_seq int, panel_id str) DirSizePage {
+    if path == "" {
+        return dir_size_err(req_seq, scan_seq, panel_id, "not_found")
+    }
+    let can str = fs.canonical(path)
+    if can == "" {
+        if File.exists(path) {
+            return dir_size_err(req_seq, scan_seq, panel_id, "denied")
+        }
+        return dir_size_err(req_seq, scan_seq, panel_id, "not_found")
+    }
+    if !fs.is_dir(can) {
+        return dir_size_err(req_seq, scan_seq, panel_id, "not_dir")
+    }
+    let raw str = fs.read_dir(can)
+    if raw == "" {
+        if File.exists(can) {
+            return dir_size_err(req_seq, scan_seq, panel_id, "denied")
+        }
+        return dir_size_err(req_seq, scan_seq, panel_id, "read")
+    }
+    let names List = json.parse(raw)
+    let total int = names.len()
+    var lim int = total
+    var tr bool = false
+    if lim > 1500 {
+        lim = 1500
+        tr = true
+    }
+    var dirs = []
+    var bytes int = 0
+    var files int = 0
+    var links int = 0
+    var ferrs int = 0
+    var i int = 0
+    while i < lim {
+        let nm str = "" + names[i]
+        let full str = fs.join(can, nm)
+        if fs.is_dir(full) {
+            let c2 str = fs.canonical(full)
+            if c2 != "" && dir_page_norm(c2) != dir_page_norm(full) {
+                links = links + 1
+            } else {
+                dirs.push(full)
+            }
+        } else {
+            let sz int = fs.metadata(full)
+            if sz >= 0 {
+                bytes = bytes + sz
+                files = files + 1
+            } else {
+                ferrs = ferrs + 1
+            }
+        }
+        i = i + 1
+    }
+    var dj str = ""
+    var di int = 0
+    while di < dirs.len() {
+        if di > 0 { dj = dj + "\u001e" }
+        dj = dj + ("" + dirs[di])
+        di = di + 1
+    }
+    return DirSizePage {
+        ok: true, req_seq: req_seq, scan_seq: scan_seq, panel_id: panel_id,
+        files: files, bytes: bytes, err_kind: "", dirs_join: dj,
+        link_dirs: links, file_errs: ferrs, trunc: tr
+    }
+}
+
+/// POST /api/fs/dir-size-page — PLAN-015 按需目录统计单层步进（不跟随目录链接/联接点）
+#[api(method = "POST", path = "/api/fs/dir-size-page")]
+pub fn fs_dir_size_page(path str, req_seq int, scan_seq int, panel_id str) DirSizePage {
+    return impl_dir_size_page(path, req_seq, scan_seq, panel_id)
 }

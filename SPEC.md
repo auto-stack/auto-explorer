@@ -95,8 +95,8 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   先收纳低频动作（星标收藏 `xl:flex` 内联，`<1280` 进更多扩展条文字项）→
   次要列（类型列 `hidden lg:flex`，日期列 `hidden xl:flex`；`list_col_*` 样式
   常量统一表头与行宽）→ 侧栏宽度分档 `w-36 md:w-40 lg:w-44 xl:w-56`（用户可用
-  `ToggleSidebar` 折叠，侧栏内类型计数始终显示）→ 预览宽度 `w-52 lg:w-60 xl:w-64`
-  内联保留。搜索框宽 `w-36 md:w-44 lg:w-52 xl:w-64`。三档尺寸与三种布局尺寸图、
+  `ToggleSidebar` 折叠，侧栏内类型计数始终显示）→ 预览宽度（PLAN-015 SD-02 起由固定类改为
+  模型可调像素宽 `preview_w`/`preview_style`，默认 240px、范围 180..520px，详见 §1.8 SD-02）。搜索框宽 `w-36 md:w-44 lg:w-52 xl:w-64`。三档尺寸与三种布局尺寸图、
   PLAN-013 面板最小可用宽（≥380px）与预览覆盖层阈值（L3 `<xl`）详见
   `docs/design/explorer-layout.md`。
 - **双面板槽位与身份（PLAN-013 SD-01）**：默认单面板（`dual_on=false`）。左右
@@ -181,6 +181,33 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   `controller` 与 `onscroll`（探针：`onscroll` 未入 `package_actions`，`scroll_to`
   返回 true 而 `scroll_state` 恒 0），故模型层以 `scroll_anchor_path`（焦点路径）
   与 `anchor_id` 作为跨收起/刷新保留的滚动锚点事实源，不伪称读取像素级滚动偏移。
+- **PLAN-015 SD-01 导航历史锚点与逐目录显示偏好（现行覆盖）**：
+  - 会话内每侧历史列表（`history`/`history_idx`/`can_back`/`can_forward`）仍按槽位独立镜像；
+    离开不同目录（非 `demo://`）前在窗口级会话锚点存储按 `panel_id + "\u001e" + dir_path`
+    记录位置锚点（焦点路径 `sa_focus`、窗口内焦点偏移 `sa_off`、焦点在 `view_indices` 的绝对
+    位置 `sa_pos`、窗口容量 `sa_cap`），平行标量数组保存、按 `panel_id` 上限 48 条清退最旧项。
+    `NavTo`（含 `GoBack`/`GoForward`/`GoUp`/`OpenItem`/`PaneNavTo` 等全部经 `NavTo` 的入口）
+    在数据到达后先按目录应用跨会话偏好，再按路径在当前 `view_indices` 找回焦点锚点；非 VM 深位置
+    恢复直接发布已入 `d_name` 的全名表计数（零新增枚举 syscall、`enum_calls` 不增），通过
+    `view_win_start` 有界滑动窗口物化（单次物化 ≤48 行，`RefreshView` 循环改为
+    `view_indices[win_start + f2]` 且行 `id` 仍为 `files_view` 内下标 `f2`），不将 `render_cap`
+    撑大到数千行。`view_win_start` 与 `col_w_size`/`col_size_style` 作为槽位字段在全部标准镜像块
+    与 `sw_`/`sw_cl_` 交换块同步。
+  - 锚点被删/不在当前筛选排序视图时按离开时的绝对位置定位相邻可见项（`restore_state =
+    "neighbor"`），目录无可见项时回退列表开头/空态（`restore_state = "start"`，
+    `selected_id=-1`、`scroll_anchor_path=""`）。命中为 `"anchor"`。`ResetDirectory` 立即清空
+    旧预览全部内容字段并递增 `pv_seq`/`pv_scan_seq` 作废在途令牌；恢复只重建焦点不恢复批量选择
+    （`ResetDirectory`→`ResetSelection` 已清空 `sel_paths`/`sel_count`，锚点恢复不写选择集）。
+  - 跨会话逐目录偏好仅记 `view_mode`、`sort_col`、`sort_dir`、`col_w_size`（大小列宽 px，
+    56..200）、`preview_on` 与 `preview_w`（预览宽 px，180..520），编码为
+    `dir\u001eview\u001esort_col\u001esort_dir\u001ecol_w\u001epv_on(0/1)\u001epv_w\u001eseq`
+    记录以 `\u001f` 连接存入 `storage` 键 `fileman.dir_prefs`（所有轨道均读写，不再仅 VM）。
+    **上限 24 条**、编码总长 ≤12000 字符，按最近写入序号 `seq` 单调递增、从队首清退最久未写入项。
+    仅在显式修改设置（`SetViewMode`/`SortBy*`/`SetColWidth`/`PreviewToggle`/`PreviewWider`/
+    `PreviewNarrower`）时写入；仅在 `NavTo` 进入某目录时应用该目录已存合法记录，**不实时推送**给
+    已打开同路径的另一面板，也不因未存过偏好的目录重置当前设置。损坏 JSON（宿主层回退空表）、
+    畸形字段/非数字/越界值（纯函数严格校验跳过）、目录不存在（目录消失时 `NavTo` 失败不进入应用分支）
+    或持久化不可用时回退默认/继承当前显示设置，不影响启动。
 - **双面板键位裁定（PLAN-013 T-02 真窗定稿）**：ACE 包面 `actions` shortcut 对
   `Ctrl+字母` 归一为小写而宿主事件为大写、`F5/F6/F7`/`Ctrl+Tab`/`Ctrl+方向键` 不在
   `component_shortcut_key` 输出集，均不绑定。改用原始键名 `bind`（真窗探针实证
@@ -213,14 +240,70 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
 - 递归删除：File.remove_dir_all（分级确认带项数；批量逐项 + 失败计数）。
 
 - PLAN-010 · 全选、反选、表头全选与清除面向整个筛选结果（含窗口外行，最多 5000 项），排除当前隐藏及未匹配条目。条件变化或目录重载清理批选。排序和过滤按路径重新定位焦点，路径不在渲染窗口时清除焦点及预览。
+- PLAN-015 SD-01 · 历史后退/前进/上一级及普通导航返回已访问目录时按路径恢复焦点与窗口相对偏移（详见 §1.5 SD-01），不恢复跨目录或历史位置遗留的批量勾选（批选仅属于当前目录现场，`ResetDirectory` 清空）；锚点文件已删除时定位相邻可见项并在目录无可见项时回退列表开头，同时明确清理旧预览。
 - PLAN-014 · 名称枚举未完成（`load_active=true` 且非子树搜索结果）时 `SelectResults`（含 `SelectAll`/`InvertSel`/表头 `HeaderSelToggle`）拒绝执行全选：保持原选择不变并给出包含已加载数与最终总数的明确提示；枚举完成后对全部匹配索引（非仅当前窗口）做全选并排除隐藏与未匹配项，5000 项选择上限与 500 项传输上限独立保留。焦点路径跨排序/元数据收敛由 `scroll_anchor_path` 保持（焦点在新窗口内恢复 `selected_id`，在窗口外保留 `scroll_anchor_path`，进入窗口后恢复 `selected_id` 定位）。
 
-## 1.8 预览面板（PLAN-003、010）
+## 1.8 预览面板（PLAN-003、010；PLAN-015 SD-02 现行覆盖）
 
-- 右侧 w-52/lg:w-60/xl:w-64 面板，工具栏开关与 Alt+P 动作声明；全窗口共享一份，双面板下跟随活动侧（`active_side`/`active_pane_id`）的焦点行刷新（非活动侧后台刷新恢复原活动侧现场，不抢占预览），预览头常显来源徽标 `preview_source_label`（`预览 · 左侧面板`/`预览 · 右侧面板`）。上一项、下一项和关闭按钮复用导航与预览动作。各形态均展示名称、类型、修改时间及路径，文件另有大小。关闭或失焦清理旧内容和目录统计队列。
-- 代码、TXT、Markdown、日志和 CSV 读取前 8192 字节，显示分块结果中的 UTF-8 正文，分块解码或读取失败给提示。PDF 和 Word 仅展示元信息。
-- 有 VM 媒体和目录能力时使用 512 图片缩略图、Tick 目录统计，其他运行环境降级为图片提示或目录信息。无焦点时提供选择提示。
-- 列表行图片缩略图（16px，窗口内排队）。
+- **结构、宽度与入口（SD-02）**：全窗口共享一份预览，跟随活动侧（`active_side`/`active_pane_id`）
+  焦点行刷新并常显来源徽标 `preview_source_label`（`预览 · 左侧面板`/`预览 · 右侧面板`）。
+  宽度由固定断点类 `w-52 lg:w-60 xl:w-64` 改为模型可调像素宽度 `preview_w`（默认 240px，
+  范围 `180..520px`，步进 40，经 `PreviewWider`/`PreviewNarrower` 及预览头 `-`/`+` 按钮调整，
+  `preview_style` 生成 `w-[<N>px] shrink-0 border-l ...`）。保留工具栏预览开关与 `Alt+P`
+  （`PreviewToggle`），提供「上一项」「下一项」（`NavUp`/`NavDown`）与「关闭」按钮。
+- **快速查看浮层（Quick View）**：`QuickViewToggle`/`QuickViewOpen`/`QuickViewClose` 及
+  `QuickViewPrev`/`QuickViewNext` 提供快速查看浮层（`alert-dialog` 承载，复用同一份
+  `preview_*` 共享状态与来源徽标）。快捷键经 `bind { "F3" -> .QuickViewToggle }` 绑定
+  （裸空格在 `component_shortcut_key` 归一为 `" "` 且与按钮/勾选激活及多选语义冲突，故不绑空格）；
+  保留工具栏「快看」与预览头「快速查看」按钮入口。输入聚焦、地址编辑、右键菜单、更多菜单或
+  模态打开时 F3/打开入口直接拒绝。浮层打开期间 `focus_owner = "quick-view"`；关闭（按钮、F3
+  再次切换或关闭预览 `PreviewToggle`）只关浮层并令 `focus_owner = "main-list"`、
+  `focus_return_count` 递增、必要时恢复有效行焦点，**不清除批量选择**（`sel_count` 不变）。
+  `Esc` 保持既有 `ClearSelFilter` 多选/筛选/弹层语义不被抢占（基线 `ClearSelFilter` 懒批次约
+  4.2MB 超出本工具 8MiB 瞬时 CAS 双缓冲存盘预算、每会话必然重编译，故本计划不将其拉入
+  测试/预热调用集，也不在 `ClearSelFilter` 内追加分支）。
+- **预览请求令牌绑定与竞态丢弃**：每次 `PreviewRun` 递增全局单调序号 `pv_seq` 并递增
+  `pv_scan_seq` 取消在跑目录统计，绑定面板身份 `panel_id`、导航序号 `dir_load_seq`、焦点路径
+  `preview_f_path` 与预览序号 `pv_seq`（记录于 `pv_cur_pid/dseq/path/seq`）。文本结果统一经
+  `PvCommitText(pid, tok, dseq, path, txt, total)` 提交，图片 URI 统一经 `PvImgApply(tok, pid, dseq,
+  path, uri)` 提交；提交前核对全部令牌与 `preview_on`/`preview_kind`，迟到或跨面板/跨导航序号的
+  回包只递增 `pv_stale_dropped` 并丢弃，不覆盖当前预览内容。切换活动面板（`FocusPaneLeft`/
+  `FocusPaneRight`/`PaneTabKey` 等）末尾调用 `PreviewRun` 使预览跟随新活动侧焦点并作废旧侧在途回包。
+- **支持类型、8KB 上限与明确回退**：代码、TXT、Markdown、日志、CSV 读取 UTF-8 前 8192 字节
+  （VM `file.read_text_range`，非 VM `fs_text`），显示正文及「前 8 KB · 全文 N」注脚；文本含 NUL
+  字节或解码/读取失败时明确回退为 `other` 文件信息卡并显示 `preview_note` 说明。PDF/DOC/DOCX
+  仅展示元信息并显示 `preview_note`（`PDF/Word 文档仅展示元信息，不展开正文`）。其他二进制或不支持格式一律
+  `preview_kind = "other"` 显示明确格式反馈与名称/类型/大小/修改时间/路径元信息卡。无焦点且预览
+  开启时显示选择提示。关闭预览（`preview_on=false`）清空全部 `preview_*` 正文/队列字段。
+- **图片按宿主能力**：VM 轨用 `image.thumb(pth, 512)` 生成大图 URI 并经 `PvImgApply` 令牌守卫
+  赋给 `preview_img`；非 VM（Windows ACE 等无 `image.thumb` 包面能力宿主）显示图片类型与元信息
+  及明确宿主能力提示 `preview_note`（不伪造大图 URI）。列表行 16px 缩略图规则见 §2.5。
+- **目录大小按需统计（SD-02 覆盖旧「Tick 自动 BFS 目录统计」口径）**：选中文件夹初始
+  `preview_kind = "dir"`、`preview_dir_state = "idle"`，只展示已知属性（名称/类型/修改时间/路径）
+  与「未计算 / 点击计算大小」提示，**不启动任何递归遍历**（统计读取计数器 `pv_dir_reads` 增量
+  为 0，纯选择不增加目录枚举 `enum_calls`）。仅当用户点击「计算大小」或触发 `PreviewCalcSize`
+  时置 `preview_dir_state = "running"`、初始化 `preview_queue=[焦点目录]` 并递增 `pv_scan_seq`；
+  点击本身不同步扫完，之后由 `Tick` 驱动 `PreviewSizeStep` 分片步进：
+  - 非 VM（ACE/vue）每步仅对队首一个目录调用后端 `fs_dir_size_page(path, req_seq, scan_seq,
+    panel_id)`（`src/back/api.at` `POST /api/fs/dir-size-page`）一次单层读取（`pv_dir_reads` 精确
+    计一次；`pv_step_busy` 守卫保证同时至多一个在途大小 `.wait`，绝不并发堆叠 `.wait`）。后端
+    不递归、每目录最多处理 1500 项（超出置 `trunc=true` 计入部分失败/不完整标记），仅累加当前层
+    普通文件 `bytes`/`files` 并返回非链接子目录列表 `dirs_json`；**不跟随目录符号链接或 Windows
+    联接点**（以 `fs.canonical(child)` 与词法子路径归一比较判定，异常/不等则跳过并计 `link_dirs`）。
+  - VM 轨每步同步处理最多 8 个目录（同样经 canonical 比较跳过链接并记录 `pv_link_skipped`、
+    失败目录计 `pv_dir_errors`）。
+  - 步进回包统一经 `PreviewSizeApply`（面板、扫描序号、根路径与标量统计字段/分隔串子目录直传）提交：核对 `preview_on`、
+    `preview_dir_state == "running"`、`tok == pv_scan_seq`、`pid == panel_id`、
+    `root == preview_dir_root == preview_f_path`；不符则递增 `dir_stale_dropped` 与
+    `pv_stale_dropped` 并丢弃。扫描中每次完成即更新进度标签（`preview_items_label` 已扫文件数、
+    `preview_bytes_label` 当前字节与已扫目录数并带「统计中」）。队首队列清空且无异常时
+    `preview_dir_state = "done"`、`preview_size_partial = false`、显示干净最终大小；只要有
+    读取失败/文件 stat 失败/单层超上限则 `preview_dir_state = "partial"`、
+    `preview_size_partial = true`，标签明确写「部分大小 · N 处异常，非完整总值」。
+  - 手动停止（`PreviewStopSize`）、切换焦点/目录/面板或关闭预览均立即取消：清空 `preview_queue`、
+    递增 `pv_scan_seq` 作废旧令牌、停止后续 Tick 步进。手动停止置 `preview_dir_state = "stopped"`、
+    `preview_size_partial = true`，标签标明「已停止 · 部分大小（非完整总值）」，绝不把部分大小当总值。
+  - 偏好隔离补充：`preview_on`/`preview_w` 随逐目录偏好持久化（见 §1.5 SD-01）。
 
 ## 1.9 搜索、筛选与收藏夹（PLAN-004、010）
 
@@ -338,6 +421,10 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   非 VM 不存在靠 250ms `Tick` 渐进解码浮现缩略图的行为。
 - vue 轨：`image.*` 走 ts_adapter VM-only 白名单 `__vmOnly` 降级（Plan 444
   形态），thumb_src 恒空 → FileIcon 回落（与既有 fs.* 桩同口径）。
+- **PLAN-015 SD-02 预览大图宿主能力口径（覆盖 §1.8 旧固定图片说明）**：侧边共享预览与
+  快速查看浮层的图片卡仅 VM 轨经 `image.thumb(path, 512)` 解码生成 URI（受 `PvImgApply`
+  令牌守卫）；非 VM ACE 轨图片预览不调用 `image.thumb`，展示图片元信息卡与宿主能力说明。
+  上述行内缩略图（列表行 `thumb_src`/`thumb_q`）规则不因预览改动而变化。
 - 驱逐卫生：thumb 原语 queue 后立即 release 配平引用——条目 30s 宽限后
   可驱逐，decoded LRU 保 URI 渲染直至预算压力（重导航自愈）。
 - Windows Shell 缩略图（IShellItemImageFactory/ thumbcache 复用）为后续

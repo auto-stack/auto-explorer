@@ -320,6 +320,45 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
   - 其他：类型卡（type_name/size/date/path 全量 tooltip 同源字段）。
 - vue 轨：api.at 新增 `GET /api/fs/text?path=`（thin 委托 impl_read_head，
   8KB 截断）；图片/目录摘要 VM 专属降级文案（既有守卫口径）。
+- **PLAN-015 现行实现回写（共享预览状态机、偏好迁移与位置锚点）**：
+  - **历史锚点与槽位分离**：每侧 `history`（路径栈）与 `history_idx` 仍按 `l_*`/`r_*` 槽位镜像
+    隔离；离开目录前的浏览位置写入窗口级会话锚点平行数组 `sa_keys/sa_focus/sa_off/sa_pos/sa_cap`
+    （键 `panel_id + U+001E + dir_path`，按面板各留 48 条），因此不依赖槽位镜像覆盖次数且跨
+    `SwapPanes`/收起展开仍按稳定 `panel_id` 归属正确面板。`NavTo` 数据到达后流程为
+    `PrefLoadCurrent → RefreshView → NavRestoreAnchor`：`NavRestoreAnchor` 先在当前排序/筛选
+    `view_indices` 中按名称/路径匹配 `sa_focus`，找不到时按原绝对位置 `sa_pos` 取相邻项、空视图
+    回退列表起点；随后设置有界 `view_win_start`（窗口容量钳在 12..48）二次 `RefreshView` 并经
+    `SelectItem` 恢复焦点与预览。`view_win_start` 使 `RefreshView` 只物化
+    `view_indices[ws + f2]`（行 `id` 与 `selected_id` 仍是 `files_view` 内下标），第 3200 项
+    恢复不会生成数千个 VNode。批选始终由 `ResetDirectory→ResetSelection` 清空，锚点记录不含选择集。
+  - **逐目录偏好存储与迁移（v1，`fileman.dir_prefs`）**：从旧的全局单值键
+    `fileman.view_mode/sort_col/sort_dir/preview_on`（仅 VM 读写）扩展为全轨道共用的逐目录记录表。
+    单键值为 `\u001f` 分隔记录、`\u001e` 分隔 8 字段（目录、视图、排序列、排序方向、大小列宽、
+    预览开关 0/1、预览宽、单调 `seq`）。上限 24 条 + 总长 12000 字符双门，超限时从头清退最旧
+    记录；每次写入重读现有合法记录并跳过当前路径旧项后追加新记录，保留最近写入序，天然跨进程
+    单调（读取时同步抬升内存 `pref_seq` 高水位）。读取侧采用「严格字段白名单/纯数字范围校验 +
+    `NavTo` 成功分支保证目录存在（目录消失时 `NavTo` 失败回退默认）、上限遍历前 64 条」三重防御：宿主 `storage.json` 整体损坏由宿主加载层回退空表，
+    键内单条损坏仅跳过该条，绝不因坏偏好中止 `Init` 或 `NavTo`。应用时机仅在导航进入目录时；
+    已打开同路径的另一槽位字段完全不被触碰（同目录两面板各自保留状态）。旧全局键在 VM 轨保留
+    兼容写入，新轨按目录键覆盖，无需破坏旧键迁移。
+  - **预览状态机与令牌世代**：侧边预览（`preview_on`）与快速查看浮层（`quick_view_open`）共享
+    同一 `preview_*` 数据面（单一焦点事实源，无副本漂移）。`PreviewRun` 每次将 `pv_seq` 与
+    `pv_scan_seq` 同时递增并清空内容字段：文本异步回包走 `PvCommitText`、图片 URI 走
+    `PvImgApply`、目录统计回包走 `PreviewSizeApply`，三个提交入口统一校验 `pv_seq`（或
+    `pv_scan_seq`）+ `panel_id` + `dir_load_seq`/`preview_f_path`/`preview_dir_root` 五元组，
+    失配只计 `pv_stale_dropped`/`dir_stale_dropped` 丢弃。目录大小状态机为
+    `idle →(PreviewCalcSize) running →(队列空且无错) done`、`running →(存在失败/截断) partial`、
+    `running →(PreviewStopSize) stopped`；`running` 之外或目标失配的所有步进回包均不落模型。
+    `PreviewCalcSize` 只建队列不立即遍历；非 VM 每个 `Tick` 最多发起一个单层
+    `fs_dir_size_page`（`pv_step_busy` 防并发 `.wait`），后端以 canonical 比对剔除目录链接/
+    联接点避免环遍历；任何手动停止、焦点切换、换目录或关闭预览都会递增 `pv_scan_seq` 并清空
+    队列，使在途慢回包（含左侧旧面板统计）无法写到右侧新预览。快速查看关闭统一回到发起列表
+    上下文（`focus_owner="main-list"`、`focus_return_count` 递增、`sel_count` 不变）。
+  - **宿主媒体与大小入口能力差异**：VM 轨图片大图用 `image.thumb(path,512)` 真 URI，目录统计步进
+    用同步 `fs.*` 原生（每步 ≤8 目录）；Windows ACE 非 VM 包面无 `image.thumb`/`fs.read_dir` 前端
+    内联原语，图片显示元信息卡+能力提示，目录大小通过后端单层端点按需读取（实测链路与 VM 同字段
+    状态机）。vue 轨后端接口同步在 `src/back/api.ts` 补齐类型与封装，生成/交互未在本计划 ACE
+    车道实跑（沿 ROADMAP 记既有生成与宿主阻断债）。
 
 ## 10. 递归搜索（P1，计划 004）
 

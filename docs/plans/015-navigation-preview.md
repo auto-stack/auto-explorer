@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-015
-status: drafting
+status: executing
 feature_name: "导航现场恢复与快速预览"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -82,6 +82,8 @@ AutoUI、AutoLang、现有 storage、媒体缩略图与文本读取接口。Wind
 
 ## 9. 复审记录
 
+- 2026-12-23 · stage: work · PLAN-015 r2 · outcome: implementing_verifying · 进展与外部占用如实记录：产品代码与 SD-01/SD-02（`SPEC.md` §1.5/1.7/1.8/2.5）、`docs/DESIGN.md` §9、`README.md` 已落地；体外 `--prepare` 多次实测收敛到 `cache_ready=true`、预热趟 `lazy=0` 且 `owner_fail=0`（最近一次预热 72 消息 `prepare_wall_s=1231.981s`，pass 1 `lazy=72` / pass 2 `lazy=0`，debug 工具 SHA-256 `3b63eeaca156948cd772c581750c369ff3216fb68a6c835c46598ec1d8a7df4b` 未变，未跑其他计划套件）。专项套件 `tests/test_navigation_preview.py` 在机器较空闲的一轮（formal_run2）已有 16/23 通过且逐例 `lazy=0`/`owner_fails=0`/≤10s，其余暴露的问题已逐项定位并修复：真实 bug 修复含①目录大小统计在预览开启但未开启宿主定时器 `running` 时不自动推进（`PreviewCalcSize` 开启 `running=true`，`PreviewSizeFinish`/`PreviewStopSize`/`PreviewRun` 恢复 `running=(load_active && !load_paused)`）；②后端 ACL 拒绝目录因 `fs.canonical` 失败返回空串曾被误判为链接跳过，改为仅 canonical 非空且路径不同才判链接跳过（真实拒绝读取计部分失败）；测试侧拆小 5000 项单次 handler 指令量（避免超 60M 步上限）与减少跨消息状态发布往返。随后外部其他代理在 `.wt/edit-035` 的多个 `auto-ui-tool` 测试窗口及 `node` 等任务将整机 CPU 拉至 93–100%（差分实测约 9 个他方窗口持续各耗 ~1.1 核），formal_run3 在并发争抢下 19 例超时（`lazy=0`、`owner_fails=0`）。按 test-discipline 不杀他方进程、不并发抢跑，已启动后台 ≤20s 分片占用观察脚本，待连续两次整机 CPU ≤45% 后自动执行正式套件并回执耗时与结果。`ClearSelFilter` 基线懒批次约 4.2MB 超本工具 8MiB 瞬时 CAS 双缓冲预算属既有框架边界，本计划不改动该基线处理器也不在测试中调用它（快速查看关闭用 `F3` 切换与按钮入口，SPEC/README 已同步）。
+- 2026-12-23 · stage: work · PLAN-015 r2 · outcome: executing_started · 检出 `D:/autostack/auto-explorer`（`main`，起点 `5fe3934ae86addcd37312502787aeda78bd5a3cd` = `origin/main`，按 §8 同一检出不建独立 worktree；启动时工作区干净）。依赖回执：C=PLAN-013 已归档（`docs/plans/archive/013-dual-pane.md`），D=PLAN-014 已归档（`docs/plans/archive/014-large-directories.md`，merge 终态 `5fe3934`）；B=PLAN-012 已归档。§10 决定：跨会话逐目录偏好上限定为 24 条（LRU 按最近写入序从队首清退，编码总长上限 12000 字符）；快速查看键位定为 `F3`（`bind` 原始键名注册，避开 `actions` 大小写归一与 `component_shortcut_key` 裸空格 `" "` 命名；空格保留给原生按钮/勾选激活与多选语义，F3 不触发文本输入或批量选择，并保留预览头「快速查看」与工具栏「快看」双按钮入口；输入聚焦/地址编辑/菜单/模态守卫统一拦截），沿用 `Alt+P` 切换侧边预览。
 - 2026-12-22 · stage: new · PLAN-015 r1 · outcome: pass · next: 待启动 work，先确认 C、D 的锚点和请求接口。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-015 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 

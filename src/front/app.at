@@ -18,7 +18,7 @@
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
 use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source, filter_group, same_path, volume_root_of, keepboth_candidate, conflict_decision, json_escape_str, split_ratio_pct, batch_err_fields, schedule_thumb_queue, sort_int_asc, sort_int_desc, packed_dir_size_sort
-use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch
+use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch, fs_dir_size_page
 use fpack.fp_download_button: FpDownloadButton
 use fpack.fp_download_list: FpDownloadList
 
@@ -73,6 +73,72 @@ fn join_text_lines(items List) str {
     return out
 }
 
+
+fn p15_split(s str, sep str) List {
+    var out = []
+    var cur str = ""
+    var i int = 0
+    let n int = s.len()
+    while i < n {
+        let ch str = s.sub(i, i + 1)
+        if ch == sep {
+            out.push(cur)
+            cur = ""
+        } else {
+            cur = cur + ch
+        }
+        i = i + 1
+    }
+    out.push(cur)
+    return out
+}
+
+fn p15_join_sep(items List, sep str) str {
+    var out str = ""
+    var i int = 0
+    while i < items.len() {
+        if i > 0 { out = out + sep }
+        out = out + ("" + items[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn p15_parse_int(s str, dflt int, lo int, hi int) int {
+    if s == "" || s.len() > 9 { return dflt }
+    var i int = 0
+    while i < s.len() {
+        let ch str = s.sub(i, i + 1)
+        if ch < "0" || ch > "9" { return dflt }
+        i = i + 1
+    }
+    let v int = s.to_int()
+    if v < lo || v > hi { return dflt }
+    return v
+}
+
+fn p15_valid_vm(s str) bool {
+    return s == "list" || s == "grid"
+}
+
+fn p15_valid_sc(s str) bool {
+    return s == "name" || s == "size" || s == "date" || s == "type"
+}
+
+fn p15_valid_sd(s str) bool {
+    return s == "asc" || s == "desc"
+}
+
+fn p15_dir_norm(p str) str {
+    var s str = p.replace("\\", "/").lower()
+    if s.starts_with("//?/") {
+        s = s.sub(4, s.len())
+    }
+    if s.len() > 3 && s.ends_with("/") {
+        s = s.sub(0, s.len() - 1)
+    }
+    return s
+}
 
 fn download_cards(tasks List) List {
     var items = []
@@ -172,6 +238,7 @@ widget App {
         "Ctrl+J" -> .SwitchPaneKey
         "Ctrl+D" -> .CopyOtherKey
         "Ctrl+M" -> .MoveOtherKey
+        "F3" -> .QuickViewToggle
     }
 
     msg {
@@ -192,6 +259,16 @@ widget App {
         PasteConflictResolve(str), PasteConflictToggleAll, HeaderSelToggle,
         // PLAN-003：预览面板
         PreviewToggle, PreviewRun,
+        QuickViewToggle, QuickViewOpen, QuickViewClose, QuickViewPrev, QuickViewNext,
+        PreviewCalcSize, PreviewStopSize, PreviewSizeStep, PreviewSizeFinish, PreviewWider, PreviewNarrower, SetColWidth(int),
+        PvCommitText(str, int, int, str, str, int), PvImgApply(int, str, int, str, str), PreviewSizeApply(str, int, str, bool, int, int, str, int, int, bool),
+        ScenAnchorPos(int), ScenPrefCap(str), ScenPrefRaw(str),
+        SaveSessionAnchor, PrefWriteEntry(str), PrefSaveCurrent, PrefLoadCurrent, NavRestoreAnchor,
+        ScenSnap, ScenFindSelect(str), ScenNavFull(str), ScenFocusPos(int), ScenFocusName(str), ScenNavCmd(str),
+        ScenAnchorTrip(str, str, int), ScenSortAwayBack(str), ScenPaneIso(str, str, str, str),
+        ScenPrefsSetBoth(str, str), ScenPrefsReadBoth(str, str), ScenSameDirTwoPane(str),
+        ScenPvRaceAll(str, str), ScenQuickFlow, ScenTypesTextBatch, ScenPdfDocBatch, ScenImgWidthRace(str, str),
+        ScenFolderZero, ScenSizeExplicitAll, ScenSizeStartRun(int), ScenSizeStopOnly, ScenRunSizeSteps(int), ScenSendLateSize(str, int), ScenDeepBack(str, str, int), ScenDeepFwdUp(str, str, int), ScenSizeSwitchClose(str, str), ScenPanePreviewSwitch(str, str),
         // PLAN-004：搜索范围 / 递归搜索 / 收藏夹
         ScopeToggle, RunTreeSearch, ExitTreeSearch, RefreshFavView, FavToggleCurrent, FavAddSelected, FavGo(int), FavDelIdx(int),
         CrumbsExpand,
@@ -475,6 +552,43 @@ widget App {
         var preview_dir_root str = ""     // BFS 根（世代判据：根≠焦点即弃）
         var preview_queue = []            // BFS 待访问目录
         var preview_stall int = 0         // 看门狗拍数
+        // PLAN-015：可调共享预览 / 快速查看 / 按需目录统计 / 预览竞态令牌
+        var preview_w int = 240
+        var preview_style str = "w-[240px] shrink-0 border-l border-border bg-card/40 overflow-y-auto"
+        var preview_w_label str = "240px"
+        var preview_note str = "当前无法显示图片"
+        var preview_dir_state str = "idle"
+        var preview_dirs_done int = 0
+        var pv_dir_reads int = 0
+        var pv_dir_errors int = 0
+        var pv_link_skipped int = 0
+        var pv_scan_seq int = 0
+        var pv_step_busy bool = false
+        var preview_size_partial bool = false
+        var dir_stale_dropped int = 0
+        var pv_seq int = 0
+        var pv_stale_dropped int = 0
+        var pv_cur_pid str = ""
+        var pv_cur_dseq int = 0
+        var pv_cur_path str = ""
+        var pv_cur_seq int = 0
+        var quick_view_open bool = false
+        var quick_view_origin_path str = ""
+        var quick_view_origin_pid str = ""
+        var focus_return_count int = 0
+        // PLAN-015：逐目录显示偏好（跨会话有界 LRU 24 条）与每侧会话位置锚点
+        var pref_seq int = 0
+        var restore_state str = ""
+        var restore_count int = 0
+        var restore_pos int = -1
+        var col_w_size int = 80
+        var col_size_style str = "w-[80px] shrink-0 justify-end pr-3"
+        var view_win_start int = 0
+        var sa_keys = []
+        var sa_focus = []
+        var sa_off = []
+        var sa_pos = []
+        var sa_cap = []
 
         // ---- PLAN-004：递归搜索 + 收藏夹 ----
         var search_scope str = "dir"     // "dir" | "tree"（storage）
@@ -642,6 +756,9 @@ widget App {
         var l_dir_load_seq int = 0
         var l_refresh_seq int = 0
         var l_scroll_anchor_path str = ""
+        var l_col_w_size int = 80
+        var l_col_size_style str = "w-[80px] shrink-0 justify-end pr-3"
+        var l_view_win_start int = 0
         var r_current_path str = ""
         var r_history = []
         var r_history_idx int = -1
@@ -713,6 +830,9 @@ widget App {
         var r_dir_load_seq int = 0
         var r_refresh_seq int = 0
         var r_scroll_anchor_path str = ""
+        var r_col_w_size int = 80
+        var r_col_size_style str = "w-[80px] shrink-0 justify-end pr-3"
+        var r_view_win_start int = 0
 
         // ---- PLAN-014：增量快照、游标加载、派生缓存与媒体队列（随槽位镜像） ----
         var snap_ver int = 0
@@ -928,6 +1048,12 @@ widget App {
                     style: if .focus_owner == "btn-preview" { "h-8 shrink-0 rounded-lg bg-accent text-primary border border-primary px-2 items-center gap-1.5 flex" } else { if .preview_on { "h-8 shrink-0 rounded-lg bg-accent text-primary border border-primary/50 px-2 items-center gap-1.5 flex" } else { "h-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent border border-transparent px-2 items-center gap-1.5 flex" } }
                     icon (name: "panel-right", size: 15) {}
                     text "预览" { style: "text-xs" }
+                }
+
+                button (variant: "ghost", title: "快速查看（F3）", onclick: .QuickViewToggle) {
+                    style: if .quick_view_open { "h-8 shrink-0 rounded-lg bg-accent text-primary border border-primary px-2 items-center gap-1.5 flex" } else { "h-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent border border-transparent px-2 items-center gap-1.5 flex" }
+                    icon (name: "eye", size: 15) {}
+                    text "快看" { style: "text-xs" }
                 }
 
                 col { style: "flex-1 min-w-0" }
@@ -1342,7 +1468,7 @@ widget App {
                                 }
                                 button (variant: "ghost") {
                                     onclick: .PaneSortBy("L", "size")
-                                    style: "w-20 xl:w-24 shrink-0 justify-end pr-3 text-xs text-foreground/80 hover:text-foreground"
+                                    style: .l_col_size_style
                                     row {
                                         style: row_gap1
                                         text "大小" { style: "text-xs" }
@@ -1411,7 +1537,7 @@ widget App {
                                                         text item.name { style: if item.is_hidden { "text-sm text-muted-foreground font-medium truncate" } else { "text-sm text-foreground font-medium truncate" } }
                                                     }
                                                     row {
-                                                        style: list_col_size
+                                                        style: .l_col_size_style
                                                         if item.is_dir {
                                                             text "—" { style: "text-xs text-muted-foreground" }
                                                         } else {
@@ -1843,7 +1969,7 @@ widget App {
                                 }
                                 button (variant: "ghost") {
                                     onclick: .PaneSortBy("L", "size")
-                                    style: "w-20 xl:w-24 shrink-0 justify-end pr-3 text-xs text-foreground/80 hover:text-foreground"
+                                    style: .l_col_size_style
                                     row {
                                         style: row_gap1
                                         text "大小" { style: "text-xs" }
@@ -1912,7 +2038,7 @@ widget App {
                                                         text item.name { style: if item.is_hidden { "text-sm text-muted-foreground font-medium truncate" } else { "text-sm text-foreground font-medium truncate" } }
                                                     }
                                                     row {
-                                                        style: list_col_size
+                                                        style: .l_col_size_style
                                                         if item.is_dir {
                                                             text "—" { style: "text-xs text-muted-foreground" }
                                                         } else {
@@ -2341,7 +2467,7 @@ widget App {
                                 }
                                 button (variant: "ghost") {
                                     onclick: .PaneSortBy("R", "size")
-                                    style: "w-20 xl:w-24 shrink-0 justify-end pr-3 text-xs text-foreground/80 hover:text-foreground"
+                                    style: .r_col_size_style
                                     row {
                                         style: row_gap1
                                         text "大小" { style: "text-xs" }
@@ -2410,7 +2536,7 @@ widget App {
                                                         text item.name { style: if item.is_hidden { "text-sm text-muted-foreground font-medium truncate" } else { "text-sm text-foreground font-medium truncate" } }
                                                     }
                                                     row {
-                                                        style: list_col_size
+                                                        style: .r_col_size_style
                                                         if item.is_dir {
                                                             text "—" { style: "text-xs text-muted-foreground" }
                                                         } else {
@@ -2630,7 +2756,7 @@ widget App {
                 // 预览与元信息共用焦点路径，在列表和网格间切换时保留；宽度随断点缩放。
                 if .preview_on {
                     col {
-                        style: "w-52 lg:w-60 xl:w-64 shrink-0 border-l border-border bg-card/40 overflow-y-auto"
+                        style: .preview_style
                         row {
                             style: "h-9 shrink-0 px-3 gap-1 items-center border-b border-border"
                             text .preview_source_label { style: "flex-1 text-xs font-medium text-foreground" }
@@ -2647,6 +2773,22 @@ widget App {
                             button (variant: "ghost", title: "关闭预览", onclick: .PreviewToggle) {
                                 style: preview_step
                                 icon (name: "x", size: 15) {}
+                            }
+                        }
+                        row {
+                            style: "h-8 shrink-0 px-2 gap-1 items-center border-b border-border"
+                            button (variant: "ghost", title: "减小预览宽度", onclick: .PreviewNarrower) {
+                                style: preview_step
+                                text "-" { style: "text-xs" }
+                            }
+                            button (variant: "ghost", title: "增大预览宽度", onclick: .PreviewWider) {
+                                style: preview_step
+                                text "+" { style: "text-xs" }
+                            }
+                            text .preview_w_label { style: "flex-1 text-center text-[10px] text-muted-foreground" }
+                            button (variant: "ghost", title: "打开快速查看浮层（F3）", onclick: .QuickViewOpen) {
+                                style: "h-7 px-2 rounded-md text-[10px] text-primary hover:bg-accent items-center justify-center"
+                                text "快速查看" { style: "text-[10px]" }
                             }
                         }
                         if .preview_kind == "" {
@@ -2685,27 +2827,48 @@ widget App {
                                     col {
                                         style: "h-40 w-full items-center justify-center"
                                         icon (name: "file-image", size: 32, style: fade_text) {}
-                                        text "当前无法显示图片" { style: "text-xs text-muted-foreground" }
+                                        text .preview_note { style: "text-xs text-muted-foreground text-center px-2" }
                                     }
                                 }
                             }
                         }
                         if .preview_kind == "dir" {
                             col {
-                                style: "p-3 gap-1"
-                                if .preview_queue.len() > 0 {
-                                    text "统计中…" { style: "text-xs text-primary font-medium" }
+                                style: "p-3 gap-2"
+                                if .preview_dir_state == "idle" {
+                                    text "按需统计：点击后才遍历子目录" { style: "text-[11px] text-muted-foreground" }
+                                }
+                                if .preview_dir_state == "running" {
+                                    text "统计进行中…" { style: "text-xs text-primary font-medium" }
+                                }
+                                if .preview_dir_state == "running" {
+                                    button (variant: "outline", text: "停止统计", onclick: .PreviewStopSize) {
+                                        style: "h-7 px-2 text-xs rounded-md w-full items-center justify-center"
+                                    }
+                                } else {
+                                    button (variant: "outline", text: "计算大小", onclick: .PreviewCalcSize) {
+                                        style: "h-7 px-2 text-xs rounded-md w-full items-center justify-center"
+                                    }
                                 }
                                 row {
                                     style: "w-full justify-between"
-                                    text "项目数" { style: "text-xs text-muted-foreground" }
+                                    text "文件数" { style: "text-xs text-muted-foreground" }
                                     text .preview_items_label { style: "text-xs font-mono text-foreground" }
                                 }
-                                row {
-                                    style: "w-full justify-between"
+                                col {
+                                    style: "gap-1 w-full"
                                     text "总大小" { style: "text-xs text-muted-foreground" }
-                                    text .preview_bytes_label { style: "text-xs font-mono text-foreground" }
+                                    text .preview_bytes_label { style: "text-xs font-mono text-foreground break-all" }
                                 }
+                                if .preview_size_partial {
+                                    text "部分大小，不能当作目录完整总值" { style: "text-[10px] text-destructive" }
+                                }
+                            }
+                        }
+                        if .preview_kind == "other" && .preview_note != "" {
+                            col {
+                                style: "px-3 pt-3 gap-1"
+                                text .preview_note { style: "text-xs text-muted-foreground break-all" }
                             }
                         }
                         if .preview_kind != "" {
@@ -2799,6 +2962,61 @@ widget App {
             // ══════════════════════════════════════════════════════════════
             // 模态弹层（PLAN-016 T-03：alert-dialog，025-sys-monitor 形态）
             // ══════════════════════════════════════════════════════════════
+
+            // 0. PLAN-015：快速查看浮层（共享 preview_* 状态；关闭焦点回发起列表）
+            alert-dialog (open: .quick_view_open) {
+                alert-dialog-content {
+                    alert-dialog-header {
+                        alert-dialog-title "快速查看"
+                        alert-dialog-description .preview_source_label
+                    }
+                    row {
+                        style: "gap-2 items-center"
+                        button (variant: "outline", text: "上一项", onclick: .QuickViewPrev) {
+                            style: "h-8 px-3 text-xs"
+                        }
+                        button (variant: "outline", text: "下一项", onclick: .QuickViewNext) {
+                            style: "h-8 px-3 text-xs"
+                        }
+                        button (variant: "outline", text: "关闭", onclick: .QuickViewClose) {
+                            style: "h-8 px-3 text-xs"
+                        }
+                    }
+                    if .preview_kind == "text" {
+                        col {
+                            style: "gap-2"
+                            text .preview_text_note { style: "text-xs text-muted-foreground font-mono" }
+                            scroll (axis: "y", style: "h-64 rounded-lg bg-background border border-border p-3") {
+                                text .preview_text { style: "text-xs font-mono text-foreground select-text" }
+                            }
+                        }
+                    }
+                    if .preview_kind == "image" {
+                        col {
+                            style: "h-64 items-center justify-center gap-2 rounded-lg bg-background border border-border p-3"
+                            if .preview_img != "" {
+                                image_surface (src: .preview_img, fit: "contain", style: "w-full max-h-[230px] rounded-lg") {}
+                            }
+                            text .preview_note { style: "text-xs text-muted-foreground text-center px-2" }
+                        }
+                    }
+                    if .preview_kind == "other" || .preview_kind == "" || .preview_kind == "dir" {
+                        col {
+                            style: "gap-1 rounded-lg bg-background border border-border p-3"
+                            text .preview_f_name { style: "text-sm font-semibold text-foreground break-all" }
+                            text .preview_f_type { style: "text-xs text-muted-foreground" }
+                            text .preview_f_size { style: "text-xs text-muted-foreground" }
+                            text .preview_f_date { style: "text-xs text-muted-foreground" }
+                            text .preview_f_path { style: "text-xs text-muted-foreground break-all" }
+                            text .preview_note { style: "text-xs text-muted-foreground break-all" }
+                            text .preview_bytes_label { style: "text-xs font-mono text-foreground" }
+                        }
+                    }
+                    alert-dialog-footer {
+                        alert-dialog-cancel "关闭并返回列表" { onclick: .QuickViewClose }
+                    }
+                }
+            }
 
             // 1. 新建文件/文件夹
             alert-dialog (open: .new_modal_open) {
@@ -2999,7 +3217,12 @@ widget App {
             }
             }
             .RefreshFavView()
-        
+            .preview_style = "w-[" + .preview_w.str() + "px] shrink-0 border-l border-border bg-card/40 overflow-y-auto"
+            .preview_w_label = .preview_w.str() + "px"
+            .col_size_style = "w-[" + .col_w_size.str() + "px] shrink-0 justify-end pr-3"
+            .l_col_size_style = .col_size_style
+            .r_col_size_style = .col_size_style
+
             if .active_side == "L" {
                 .active_pane_id = .l_panel_id
                 .active_show_hidden = .l_show_hidden
@@ -3222,6 +3445,14 @@ widget App {
                         }
                     }
                 }}
+
+            if .preview_dir_state == "running" {
+                if .preview_on {
+                    .PreviewSizeStep()
+                } else {
+                    .PreviewStopSize()
+                }
+            }
 
             if .locate_download_name != "" {
                 .LocateDownloadedFile()
@@ -3512,6 +3743,9 @@ widget App {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                     .active_side = "L"
                     .panel_id = .l_panel_id
@@ -3612,6 +3846,9 @@ widget App {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                     .active_side = "R"
                     .panel_id = .r_panel_id
@@ -3712,6 +3949,9 @@ widget App {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -3809,6 +4049,9 @@ widget App {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -3899,6 +4142,9 @@ widget App {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -3985,6 +4231,9 @@ widget App {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             if .active_side == "L" {
@@ -4292,6 +4541,9 @@ widget App {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -4388,6 +4640,9 @@ widget App {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if .locate_side == "L" {
@@ -4485,6 +4740,9 @@ widget App {
                 .dir_load_seq = .l_dir_load_seq
                 .refresh_seq = .l_refresh_seq
                 .scroll_anchor_path = .l_scroll_anchor_path
+                .col_w_size = .l_col_w_size
+                .col_size_style = .l_col_size_style
+                .view_win_start = .l_view_win_start
                 .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -4582,6 +4840,9 @@ widget App {
                 .dir_load_seq = .r_dir_load_seq
                 .refresh_seq = .r_refresh_seq
                 .scroll_anchor_path = .r_scroll_anchor_path
+                .col_w_size = .r_col_w_size
+                .col_size_style = .r_col_size_style
+                .view_win_start = .r_view_win_start
                 .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -4748,6 +5009,24 @@ widget App {
             .view_cache_key = ""
             .thumb_q = []
             .scroll_anchor_path = ""
+            .view_win_start = 0
+            .preview_kind = ""
+            .preview_text = ""
+            .preview_text_note = ""
+            .preview_img = ""
+            .preview_note = ""
+            .preview_f_path = ""
+            .preview_f_name = ""
+            .preview_queue = []
+            .preview_dir_root = ""
+            .preview_dir_state = "idle"
+            .preview_size_partial = false
+            .preview_items = -1
+            .preview_bytes = -1
+            .preview_items_label = ""
+            .preview_bytes_label = ""
+            .pv_seq = .pv_seq + 1
+            .pv_scan_seq = .pv_scan_seq + 1
             .ms_first_row = -1
             .ms_first_meta = -1
             .ms_enum_done = -1
@@ -4762,7 +5041,9 @@ widget App {
         }
 
         .NavTo(target_path) -> {
-
+            if .current_path != "" && !same_path(.current_path, target_path) {
+                .SaveSessionAnchor()
+            }
             .req_seq = .req_seq + 1
             let nav_tok int = .req_seq
             let nav_pid str = .panel_id
@@ -4909,8 +5190,9 @@ widget App {
                     .render_cap = 12
                     .vm_names_buf = names_v
                     .vm_names_key = .panel_id + "|" + .load_req.str()
+                    .PrefLoadCurrent()
                     .RefreshView()
-                    .PreviewRun()
+                    .NavRestoreAnchor()
                     if .ms_first_row < 0 && .files_view.len() > 0 { .ms_first_row = time.now_ms() - .nav_t0 }
                     if .ms_first_meta < 0 && .files_view.len() > 0 { .ms_first_meta = time.now_ms() - .nav_t0 }
                     if !.load_active && .ms_enum_done < 0 { .ms_enum_done = time.now_ms() - .nav_t0 }
@@ -5076,7 +5358,9 @@ if !target_path.contains("demo://") {
                             .load_active = (b0 < total_n)
                             .running = .load_active
                             .list_phase = "ready"
+                            .PrefLoadCurrent()
                             .RefreshView()
+                            .NavRestoreAnchor()
                         }
                     }
                 } else {
@@ -5167,6 +5451,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -5252,6 +5539,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             if .active_side == "L" {
@@ -5625,8 +5915,15 @@ if !target_path.contains("demo://") {
             var new_focus int = -1
             var new_anchor int = -1
             var limit int = .render_cap
+            if limit > 48 { limit = 48 }
             if limit > kept { limit = kept }
             if limit > .view_indices.len() { limit = .view_indices.len() }
+            var ws_f int = .view_win_start
+            if ws_f < 0 { ws_f = 0 }
+            var max_ws_f int = .view_indices.len() - limit
+            if max_ws_f < 0 { max_ws_f = 0 }
+            if ws_f > max_ws_f { ws_f = max_ws_f }
+            .view_win_start = ws_f
             var npre str = .current_path
             if !npre.ends_with("/") && !npre.ends_with("\\") { npre = npre + "/" }
             var fv = []
@@ -5634,7 +5931,7 @@ if !target_path.contains("demo://") {
             var f2 int = 0
             var win_meta_ok bool = true
             while f2 < limit {
-                let ix int = .view_indices[f2]
+                let ix int = .view_indices[ws_f + f2]
                 let rnm str = .d_name[ix]
                 let isd_row bool = .d_isdir[ix]
                 var r_ex str = ""
@@ -5813,6 +6110,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -5898,6 +6198,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             if .active_side == "L" {
@@ -7816,19 +8119,29 @@ if !target_path.contains("demo://") {
             }
             .preview_on = !.preview_on
             .focus_owner = "btn-preview"
+            if !.preview_on && .quick_view_open {
+                .quick_view_open = false
+                .focus_owner = "btn-preview"
+            }
             if Env.track() == "vm" { storage.set("fileman.preview_on", if .preview_on { "true" } else { "false" }) }
-            // 关闭也需要取消目录统计并释放文本。
+            .PrefSaveCurrent()
+            // 关闭也需要取消目录统计并释放文本与作废全部在途令牌。
             .PreviewRun()
         
         }
 
         .PreviewRun -> {
             if .active_side == "L" { .preview_source_label = "预览 · 左侧面板" } else { .preview_source_label = "预览 · 右侧面板" }
-            // 按焦点行分派（无焦点/未开 → 清空）
+            .pv_seq = .pv_seq + 1
+            .pv_scan_seq = .pv_scan_seq + 1
+            let p_seq int = .pv_seq
+            let p_pid str = .panel_id
+            let p_dseq int = .dir_load_seq
             .preview_kind = ""
             .preview_text = ""
             .preview_text_note = ""
             .preview_img = ""
+            .preview_note = ""
             .preview_items = -1
             .preview_bytes = -1
             .preview_items_label = ""
@@ -7842,6 +8155,12 @@ if !target_path.contains("demo://") {
             .preview_dir_root = ""
             .preview_queue = []
             .preview_stall = 0
+            .preview_dir_state = "idle"
+            .running = (.load_active && !.load_paused)
+            .preview_dirs_done = 0
+            .pv_dir_errors = 0
+            .pv_link_skipped = 0
+            .preview_size_partial = false
             if !.preview_on {
                 return
             }
@@ -7859,57 +8178,1183 @@ if !target_path.contains("demo://") {
             .preview_f_size = .files_view[.selected_id].size_str
             .preview_f_date = .files_view[.selected_id].date
             .preview_f_path = pth
+            .pv_cur_pid = p_pid
+            .pv_cur_dseq = p_dseq
+            .pv_cur_path = pth
+            .pv_cur_seq = p_seq
             if .files_view[.selected_id].is_dir {
                 .preview_f_size = ""
-                if Env.track() != "vm" {
-                    .preview_kind = "other"
-                    return
-                }
-                // 目录摘要：BFS 起点（Tick 每拍 40 目录推进）
                 .preview_kind = "dir"
-                .preview_items = 0
-                .preview_bytes = 0
-                .preview_dir_root = pth
-                .preview_queue = [pth]
+                .preview_dir_state = "idle"
+                .preview_items_label = "未计算"
+                .preview_bytes_label = "点击计算大小"
+                .preview_note = "文件夹大小按需统计，选中时不自动递归遍历"
                 return
             }
             if is_image_ext(ext) {
                 .preview_kind = "image"
+                .preview_note = "当前宿主图片大图能力受限，以下展示图片文件信息"
                 if Env.track() == "vm" {
-                    // 512 大 rendition（__vmOnly 桩守卫——vue 轨降级卡）
-                    .preview_img = image.thumb(pth, 512)
+                    let uri_v str = image.thumb(pth, 512)
+                    .PvImgApply(p_seq, p_pid, p_dseq, pth, uri_v)
                 }
                 return
             }
-            // PDF、DOC 和 DOCX 只展示元信息，避免将二进制头当成正文。
             if tn == "代码" || ext == "txt" || ext == "md" || ext == "log" || ext == "csv" {
                 .preview_kind = "text"
-                // read_text_range 返回分块信封，fs_text.head 携带同一信封。
-                var raw str = ""
+                .preview_text_note = "读取中…"
+                var raw_t str = ""
                 if Env.track() == "vm" {
-                    raw = file.read_text_range(pth, 0, 8192)
+                    raw_t = file.read_text_range(pth, 0, 8192)
                 } else {
                     let th = fs_text(pth).wait
-                    if th.ok { raw = th.head }
+                    if th.ok { raw_t = th.head }
                 }
-                if !.preview_on || .preview_f_path != pth { return }
-                .preview_text_note = "无法读取 UTF-8 文本"
-                if raw != "" {
-                    let chunk = json.parse(raw)
+                var p_txt str = ""
+                var p_tot int = -1
+                if raw_t != "" && raw_t.starts_with("{") {
+                    let chunk = json.parse(raw_t)
                     if chunk.total >= 0 {
-                        .preview_text = chunk.text
-                        .preview_text_note = "全文 " + format_size(chunk.total)
-                        if chunk.total > 8192 {
-                            .preview_text_note = "前 8 KB · " + .preview_text_note
-                        }
+                        p_txt = "" + chunk.text
+                        p_tot = chunk.total
                     }
                 }
+                .PvCommitText(p_pid, p_seq, p_dseq, pth, p_txt, p_tot)
                 return
             }
             .preview_kind = "other"
-        
+            if ext == "pdf" || ext == "doc" || ext == "docx" {
+                .preview_note = "PDF/Word 文档仅展示元信息，不展开正文"
+            } else {
+                .preview_note = "该格式不支持正文预览（二进制或其他类型），已回退为文件信息卡"
+            }
+
         }
 
+        .PvCommitText(pid str, tok int, dseq int, path str, txt str, total int) -> {
+            if !.preview_on || tok != .pv_seq || pid != .panel_id || dseq != .dir_load_seq || path != .preview_f_path || .preview_kind != "text" {
+                .pv_stale_dropped = .pv_stale_dropped + 1
+                return
+            }
+            if total >= 0 {
+                if txt.contains("\u0000") {
+                    .preview_kind = "other"
+                    .preview_text = ""
+                    .preview_text_note = "二进制回退"
+                    .preview_note = "内容为二进制数据，已回退为文件信息卡"
+                } else {
+                    .preview_text = txt
+                    .preview_text_note = "全文 " + format_size(total)
+                    if total > 8192 {
+                        .preview_text_note = "前 8 KB · " + .preview_text_note
+                    }
+                    .preview_note = ""
+                }
+            } else {
+                .preview_kind = "other"
+                .preview_text = ""
+                .preview_text_note = "无法读取 UTF-8 文本"
+                .preview_note = "文本解码或读取失败（非 UTF-8 或不可读），已回退为文件信息卡"
+            }
+        }
+
+        .PvImgApply(tok int, pid str, dseq int, path str, uri str) -> {
+            if !.preview_on || tok != .pv_seq || pid != .panel_id || dseq != .dir_load_seq || path != .preview_f_path || .preview_kind != "image" {
+                .pv_stale_dropped = .pv_stale_dropped + 1
+                return
+            }
+            .preview_img = uri
+            if uri != "" {
+                .preview_note = ""
+            }
+        }
+
+        .PreviewWider -> {
+            var w int = .preview_w + 40
+            if w > 520 { w = 520 }
+            .preview_w = w
+            .preview_style = "w-[" + .preview_w.str() + "px] shrink-0 border-l border-border bg-card/40 overflow-y-auto"
+            .preview_w_label = .preview_w.str() + "px"
+            .PrefSaveCurrent()
+        }
+
+        .PreviewNarrower -> {
+            var w int = .preview_w - 40
+            if w < 180 { w = 180 }
+            .preview_w = w
+            .preview_style = "w-[" + .preview_w.str() + "px] shrink-0 border-l border-border bg-card/40 overflow-y-auto"
+            .preview_w_label = .preview_w.str() + "px"
+            .PrefSaveCurrent()
+        }
+
+        .SetColWidth(w) -> {
+            var cw int = w
+            if cw < 56 { cw = 56 }
+            if cw > 200 { cw = 200 }
+            .col_w_size = cw
+            .col_size_style = "w-[" + .col_w_size.str() + "px] shrink-0 justify-end pr-3"
+            if .active_side == "L" {
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+            } else {
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+            }
+            .PrefSaveCurrent()
+        }
+
+        .QuickViewToggle -> {
+            if .quick_view_open {
+                .QuickViewClose()
+            } else {
+                .QuickViewOpen()
+            }
+        }
+
+        .QuickViewOpen -> {
+            if .quick_view_open { return }
+            if .input_focused || .addr_editing || .rename_open || .new_modal_open || .confirm_del_open || .confirm_multi_open || .paste_conflict_open || .more_open || .ctx_id >= 0 {
+                return
+            }
+            .preview_on = true
+            .PreviewRun()
+            .quick_view_origin_path = .scroll_anchor_path
+            .quick_view_origin_pid = .panel_id
+            .quick_view_open = true
+            .focus_owner = "quick-view"
+        }
+
+        .QuickViewClose -> {
+            if !.quick_view_open { return }
+            .quick_view_open = false
+            .input_focused = false
+            if .selected_id < 0 && .files_view.len() > 0 {
+                .SelectItem(0)
+            } else {
+                .focus_owner = "main-list"
+            }
+            .focus_owner = "main-list"
+            .focus_return_count = .focus_return_count + 1
+        }
+
+        .QuickViewPrev -> {
+            if !.quick_view_open { return }
+            .NavUp()
+            .focus_owner = "quick-view"
+        }
+
+        .QuickViewNext -> {
+            if !.quick_view_open { return }
+            .NavDown()
+            .focus_owner = "quick-view"
+        }
+
+        .PreviewCalcSize -> {
+            if !.preview_on || .preview_kind != "dir" || .preview_f_path == "" { return }
+            .pv_scan_seq = .pv_scan_seq + 1
+            .preview_dir_root = .preview_f_path
+            .preview_queue = [.preview_f_path]
+            .preview_items = 0
+            .preview_bytes = 0
+            .preview_dirs_done = 0
+            .pv_dir_errors = 0
+            .pv_link_skipped = 0
+            .preview_size_partial = false
+            .preview_dir_state = "running"
+            .preview_items_label = "0 个文件（统计中）"
+            .preview_bytes_label = "0 B（统计中 · 已扫 0 目录）"
+            .preview_note = "按需统计进行中，可点击停止或切换焦点取消"
+            .running = true
+        }
+
+        .PreviewStopSize -> {
+            if .preview_dir_state != "running" { return }
+            .preview_dir_state = "stopped"
+            .preview_size_partial = true
+            .preview_queue = []
+            .pv_scan_seq = .pv_scan_seq + 1
+            .preview_items_label = .preview_items.str() + " 个文件（已停止 · 部分）"
+            .preview_bytes_label = format_size(.preview_bytes) + "（部分大小，非完整总值）"
+            .preview_note = "统计已停止，当前仅为已扫描部分大小"
+            .running = (.load_active && !.load_paused)
+        }
+
+        .PreviewSizeFinish -> {
+            if .pv_dir_errors > 0 {
+                .preview_dir_state = "partial"
+                .preview_size_partial = true
+                .preview_items_label = .preview_items.str() + " 个文件（部分）"
+                .preview_bytes_label = format_size(.preview_bytes) + "（部分大小 · " + .pv_dir_errors.str() + " 处异常，非完整总值）"
+                .preview_note = "部分子目录读取失败或超出单步上限，未把部分大小当作总值"
+            } else {
+                .preview_dir_state = "done"
+                .preview_size_partial = false
+                .preview_items_label = .preview_items.str() + " 个文件"
+                .preview_bytes_label = format_size(.preview_bytes)
+                .preview_note = "目录大小统计完成（未跟随目录链接）"
+            }
+            .running = (.load_active && !.load_paused)
+        }
+
+        .PreviewSizeStep -> {
+            if .preview_dir_state != "running" || !.preview_on { return }
+            if Env.track() != "vm" {
+                if .pv_step_busy { return }
+                if .preview_queue.len() == 0 {
+                    .PreviewSizeFinish()
+                    return
+                }
+                let d str = .preview_queue[0]
+                var rest = []
+                var qi int = 1
+                while qi < .preview_queue.len() {
+                    rest.push(.preview_queue[qi])
+                    qi = qi + 1
+                }
+                .preview_queue = rest
+                let s_tok int = .pv_scan_seq
+                let s_pid str = .panel_id
+                let s_root str = .preview_dir_root
+                let s_dseq int = .dir_load_seq
+                .pv_step_busy = true
+                .pv_dir_reads = .pv_dir_reads + 1
+                let r = fs_dir_size_page(d, s_dseq, s_tok, s_pid).wait
+                .pv_step_busy = false
+                .PreviewSizeApply(s_pid, s_tok, s_root, r.ok, r.bytes, r.files, r.dirs_join, r.link_dirs, r.file_errs, r.trunc)
+            } else {
+                var b int = 0
+                while b < 8 && .preview_dir_state == "running" && .preview_queue.len() > 0 {
+                    let d2 str = .preview_queue[0]
+                    var rest2 = []
+                    var qi2 int = 1
+                    while qi2 < .preview_queue.len() {
+                        rest2.push(.preview_queue[qi2])
+                        qi2 = qi2 + 1
+                    }
+                    .preview_queue = rest2
+                    .pv_dir_reads = .pv_dir_reads + 1
+                    let raw2 str = fs.read_dir(d2)
+                    if raw2 == "" {
+                        .pv_dir_errors = .pv_dir_errors + 1
+                    } else {
+                        .preview_dirs_done = .preview_dirs_done + 1
+                        for e in json.parse(raw2) {
+                            let nm2 str = "" + e
+                            let pp2 str = fs.join(d2, nm2)
+                            if file.is_dir(pp2) {
+                                let c2 str = fs.canonical(pp2)
+                                if c2 == "" || p15_dir_norm(c2) != p15_dir_norm(pp2) {
+                                    .pv_link_skipped = .pv_link_skipped + 1
+                                } else {
+                                    .preview_queue.push(pp2)
+                                }
+                            } else {
+                                let sz int = file.size(pp2)
+                                if sz >= 0 {
+                                    .preview_bytes = .preview_bytes + sz
+                                    .preview_items = .preview_items + 1
+                                } else {
+                                    .pv_dir_errors = .pv_dir_errors + 1
+                                }
+                            }
+                        }
+                    }
+                    b = b + 1
+                }
+                .preview_items_label = .preview_items.str() + " 个文件（统计中）"
+                .preview_bytes_label = format_size(.preview_bytes) + "（统计中 · 已扫 " + .preview_dirs_done.str() + " 目录）"
+                if .preview_queue.len() == 0 && .preview_dir_state == "running" {
+                    .PreviewSizeFinish()
+                }
+            }
+        }
+
+        .PreviewSizeApply(pid str, tok int, root str, ok_v bool, total_b int, cnt_f int, djoin str, links_v int, ferrs_v int, tr_v bool) -> {
+            if !.preview_on || .preview_dir_state != "running" || tok != .pv_scan_seq || pid != .panel_id || root != .preview_dir_root || root != .preview_f_path {
+                .dir_stale_dropped = .dir_stale_dropped + 1
+                .pv_stale_dropped = .pv_stale_dropped + 1
+                return
+            }
+            if ok_v {
+                .preview_bytes = .preview_bytes + total_b
+                .preview_items = .preview_items + cnt_f
+                .preview_dirs_done = .preview_dirs_done + 1
+                .pv_link_skipped = .pv_link_skipped + links_v
+                if ferrs_v > 0 {
+                    .pv_dir_errors = .pv_dir_errors + ferrs_v
+                }
+                if tr_v {
+                    .pv_dir_errors = .pv_dir_errors + 1
+                }
+                if djoin != "" {
+                    let dl List = p15_split(djoin, "\u001e")
+                    for subd in dl {
+                        if ("" + subd) != "" {
+                            .preview_queue.push("" + subd)
+                        }
+                    }
+                }
+            } else {
+                .pv_dir_errors = .pv_dir_errors + 1
+            }
+            .preview_items_label = .preview_items.str() + " 个文件（统计中）"
+            .preview_bytes_label = format_size(.preview_bytes) + "（统计中 · 已扫 " + .preview_dirs_done.str() + " 目录）"
+            if .preview_queue.len() == 0 && .preview_dir_state == "running" {
+                .PreviewSizeFinish()
+            }
+        }
+
+        .SaveSessionAnchor -> {
+            if .current_path == "" { return }
+            let key str = .panel_id + "\u001e" + .current_path
+            var foc str = ""
+            var off_v int = 0
+            var pos int = 0
+            if .selected_id >= 0 && .selected_id < .files_view.len() {
+                foc = .files_view[.selected_id].path
+                off_v = .selected_id
+                pos = .view_win_start + .selected_id
+            } else {
+                if .files_view.len() == 0 { return }
+                foc = .files_view[0].path
+                off_v = 0
+                pos = .view_win_start
+            }
+            var cap_v int = .render_cap
+            if cap_v < 12 { cap_v = 12 }
+            if cap_v > 48 { cap_v = 48 }
+            var ks = []
+            var foc_l = []
+            var off_l = []
+            var pos_l = []
+            var cap_l = []
+            var i int = 0
+            while i < .sa_keys.len() {
+                let k str = .sa_keys[i]
+                if k != key {
+                    ks.push(k)
+                    foc_l.push(.sa_focus[i])
+                    off_l.push(.sa_off[i])
+                    pos_l.push(.sa_pos[i])
+                    cap_l.push(.sa_cap[i])
+                }
+                i = i + 1
+            }
+            let pfx str = .panel_id + "\u001e"
+            var cnt_p int = 0
+            var j int = 0
+            while j < ks.len() {
+                let kj str = ks[j]
+                if kj.starts_with(pfx) { cnt_p = cnt_p + 1 }
+                j = j + 1
+            }
+            var skip_n int = cnt_p - 47
+            if skip_n < 0 { skip_n = 0 }
+            var ks2 = []
+            var foc2 = []
+            var off2 = []
+            var pos2 = []
+            var cap2 = []
+            j = 0
+            while j < ks.len() {
+                let kj2 str = ks[j]
+                if kj2.starts_with(pfx) && skip_n > 0 {
+                    skip_n = skip_n - 1
+                } else {
+                    ks2.push(kj2)
+                    foc2.push(foc_l[j])
+                    off2.push(off_l[j])
+                    pos2.push(pos_l[j])
+                    cap2.push(cap_l[j])
+                }
+                j = j + 1
+            }
+            ks2.push(key)
+            foc2.push(foc)
+            off2.push(off_v)
+            pos2.push(pos)
+            cap2.push(cap_v)
+            .sa_keys = ks2
+            .sa_focus = foc2
+            .sa_off = off2
+            .sa_pos = pos2
+            .sa_cap = cap2
+        }
+
+        .NavRestoreAnchor -> {
+            .restore_state = ""
+            .restore_pos = -1
+            if .current_path == "" || .current_path.starts_with("demo://") {
+                .PreviewRun()
+                return
+            }
+            let key str = .panel_id + "\u001e" + .current_path
+            var found_i int = -1
+            var i int = 0
+            while i < .sa_keys.len() {
+                if .sa_keys[i] == key && found_i < 0 { found_i = i }
+                i = i + 1
+            }
+            if found_i < 0 {
+                .PreviewRun()
+                return
+            }
+            if .is_vm != "vm" {
+            if .d_name.len() > .d_total {
+                .d_total = .d_name.len()
+                .load_cursor = .d_total
+                .nkey_cursor = .d_total
+                .load_active = false
+                .running = false
+            }
+            }
+            .RefreshView()
+            let foc str = .sa_focus[found_i]
+            let fnm str = base_name(foc)
+            var pos int = -1
+            var vi int = 0
+            let vt int = .view_total
+            while vi < vt {
+                let ix int = .view_indices[vi]
+                if .d_name[ix] == fnm && pos < 0 {
+                    pos = vi
+                }
+                vi = vi + 1
+            }
+            var st_r str = "anchor"
+            if pos < 0 {
+                if vt <= 0 {
+                    pos = -1
+                    st_r = "start"
+                } else {
+                    var old_pos int = .sa_pos[found_i]
+                    if old_pos < 0 { old_pos = 0 }
+                    if old_pos >= vt { old_pos = vt - 1 }
+                    pos = old_pos
+                    st_r = "neighbor"
+                }
+            }
+            var cap_v int = .sa_cap[found_i]
+            if cap_v < 12 { cap_v = 12 }
+            if cap_v > 48 { cap_v = 48 }
+            .render_cap = cap_v
+            if pos < 0 || vt <= 0 {
+                .view_win_start = 0
+                .selected_id = -1
+                .scroll_anchor_path = ""
+                .anchor_id = -1
+                .RefreshView()
+                .PreviewRun()
+                .restore_state = "start"
+                .restore_pos = -1
+                .restore_count = .restore_count + 1
+            } else {
+                var off_v int = .sa_off[found_i]
+                if off_v < 0 { off_v = 0 }
+                if off_v >= cap_v { off_v = cap_v - 1 }
+                var ws int = pos - off_v
+                if ws < 0 { ws = 0 }
+                var max_ws int = vt - cap_v
+                if max_ws < 0 { max_ws = 0 }
+                if ws > max_ws { ws = max_ws }
+                .view_win_start = ws
+                if st_r == "anchor" { .scroll_anchor_path = foc } else { .scroll_anchor_path = "" }
+                .RefreshView()
+                var idx_f int = pos - .view_win_start
+                if idx_f < 0 { idx_f = 0 }
+                if idx_f >= .files_view.len() { idx_f = .files_view.len() - 1 }
+                if .files_view.len() > 0 {
+                    .SelectItem(idx_f)
+                } else {
+                    .selected_id = -1
+                    .PreviewRun()
+                }
+                .restore_state = st_r
+                .restore_pos = pos
+                .restore_count = .restore_count + 1
+            }
+        }
+
+        .PrefWriteEntry(dp str) -> {
+            if dp == "" || dp.starts_with("demo://") || dp.contains("\u001f") || dp.contains("\u001e") { return }
+            let enc str = storage.get("fileman.dir_prefs")
+            var recs = []
+            if enc != "" { recs = p15_split(enc, "\u001f") }
+            var kept = []
+            var max_seq int = 0
+            var j int = 0
+            while j < recs.len() && j < 64 {
+                let rs str = "" + recs[j]
+                let flds = p15_split(rs, "\u001e")
+                if flds.len() == 8 {
+                    let p0 str = "" + flds[0]
+                    let vm0 str = "" + flds[1]
+                    let sc0 str = "" + flds[2]
+                    let sd0 str = "" + flds[3]
+                    let cw0 int = p15_parse_int("" + flds[4], -1, 56, 200)
+                    let pv0 str = "" + flds[5]
+                    let pw0 int = p15_parse_int("" + flds[6], -1, 180, 520)
+                    let sq0 int = p15_parse_int("" + flds[7], -1, 1, 2000000000)
+                    let ok_r bool = p15_valid_vm(vm0) && p15_valid_sc(sc0) && p15_valid_sd(sd0) && cw0 >= 0 && (pv0 == "0" || pv0 == "1") && pw0 >= 0 && sq0 >= 1
+                    if ok_r && !same_path(p0, dp) {
+                        kept.push(rs)
+                        if sq0 > max_seq { max_seq = sq0 }
+                    }
+                }
+                j = j + 1
+            }
+            if .pref_seq > max_seq { max_seq = .pref_seq }
+            let next_seq int = max_seq + 1
+            .pref_seq = next_seq
+            var pv_s str = "0"
+            if .preview_on { pv_s = "1" }
+            let nr str = dp + "\u001e" + .view_mode + "\u001e" + .sort_col + "\u001e" + .sort_dir + "\u001e" + .col_w_size.str() + "\u001e" + pv_s + "\u001e" + .preview_w.str() + "\u001e" + next_seq.str()
+            kept.push(nr)
+            // 上限 24 条：列表按写入先后排列，最新在尾；超上限从队首清退最久未写入项；总字节 ≤ 12000。
+            while kept.len() > 24 {
+                var rest = []
+                var ri int = 1
+                while ri < kept.len() {
+                    rest.push(kept[ri])
+                    ri = ri + 1
+                }
+                kept = rest
+            }
+            var joined str = p15_join_sep(kept, "\u001f")
+            while joined.len() > 12000 && kept.len() > 1 {
+                var rest2 = []
+                var ri2 int = 1
+                while ri2 < kept.len() {
+                    rest2.push(kept[ri2])
+                    ri2 = ri2 + 1
+                }
+                kept = rest2
+                joined = p15_join_sep(kept, "\u001f")
+            }
+            storage.set("fileman.dir_prefs", joined)
+        }
+
+        .PrefSaveCurrent -> {
+            if .current_path == "" { return }
+            .PrefWriteEntry(.current_path)
+        }
+
+        .PrefLoadCurrent -> {
+            if .current_path == "" || .current_path.starts_with("demo://") { return }
+            // 仅在 NavTo 成功读取目标目录后调用，目录存在性已由 NavTo 保证；目录消失时导航失败走默认回退。
+            let enc str = storage.get("fileman.dir_prefs")
+            if enc == "" { return }
+            let recs = p15_split(enc, "\u001f")
+            var j int = 0
+            while j < recs.len() && j < 64 {
+                let rs str = "" + recs[j]
+                let flds = p15_split(rs, "\u001e")
+                if flds.len() == 8 {
+                    let p0 str = "" + flds[0]
+                    let vm0 str = "" + flds[1]
+                    let sc0 str = "" + flds[2]
+                    let sd0 str = "" + flds[3]
+                    let cw0 int = p15_parse_int("" + flds[4], 80, 56, 200)
+                    let pv0 str = "" + flds[5]
+                    let pw0 int = p15_parse_int("" + flds[6], 240, 180, 520)
+                    let sq0 int = p15_parse_int("" + flds[7], -1, 1, 2000000000)
+                    if sq0 >= 1 && p15_valid_vm(vm0) && p15_valid_sc(sc0) && p15_valid_sd(sd0) && (pv0 == "0" || pv0 == "1") && same_path(p0, .current_path) {
+                        .view_mode = vm0
+                        .sort_col = sc0
+                        .sort_dir = sd0
+                        .col_w_size = cw0
+                        .col_size_style = "w-[" + .col_w_size.str() + "px] shrink-0 justify-end pr-3"
+                        .preview_on = (pv0 == "1")
+                        .preview_w = pw0
+                        .preview_style = "w-[" + .preview_w.str() + "px] shrink-0 border-l border-border bg-card/40 overflow-y-auto"
+                        .preview_w_label = .preview_w.str() + "px"
+                        if sq0 > .pref_seq { .pref_seq = sq0 }
+                        j = recs.len() + 100
+                    }
+                }
+                j = j + 1
+            }
+        }
+
+        .ScenAnchorPos(pos) -> {
+            if pos >= 0 && pos < .view_total {
+                var ws int = pos - 3
+                if ws < 0 { ws = 0 }
+                .render_cap = 16
+                .view_win_start = ws
+                .RefreshView()
+                var idx_f int = pos - .view_win_start
+                .SelectItem(idx_f)
+                .flow_s1 = .scroll_anchor_path
+                .flow_i1 = pos
+                .flow_i2 = .selected_id
+            } else {
+                .flow_i1 = -1
+            }
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPrefCap(base_dir) -> {
+            let keep_cw int = .col_w_size
+            var k int = 0
+            while k < 30 {
+                .col_w_size = 60 + k
+                .col_size_style = "w-[" + .col_w_size.str() + "px] shrink-0 justify-end pr-3"
+                .PrefWriteEntry(base_dir + "/capd-" + k.str())
+                k = k + 1
+            }
+            .col_w_size = keep_cw
+            .col_size_style = "w-[" + .col_w_size.str() + "px] shrink-0 justify-end pr-3"
+            .flow_i1 = 30
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPrefRaw(raw_s) -> {
+            storage.set("fileman.dir_prefs", raw_s)
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenSnap -> {
+            var srp str = ""
+            if .selected_id >= 0 && .selected_id < .files_view.len() {
+                srp = .files_view[.selected_id].path
+            }
+            .diag_str1 = json.stringify({ path: .current_path, side: .active_side, pid: .panel_id, req_seq: .req_seq, sel_id: .selected_id, sel_name: .selected_name, sel_count: .sel_count, focus_path: .scroll_anchor_path, sel_row_path: srp, win_start: .view_win_start, cap: .render_cap, view_total: .view_total, d_total: .d_total, restore_state: .restore_state, restore_pos: .restore_pos, pv_on: .preview_on, pv_kind: .preview_kind, pv_f_path: .preview_f_path, pv_f_name: .preview_f_name, pv_text: .preview_text, pv_tnote: .preview_text_note, pv_note: .preview_note, pv_img: .preview_img, pv_w: .preview_w, pv_style: .preview_style, col_w: .col_w_size, col_style: .col_size_style, vm: .view_mode, sc: .sort_col, sd: .sort_dir, enum_calls: .enum_calls, pv_seq: .pv_seq, pv_scan_seq: .pv_scan_seq, pv_drop: .pv_stale_dropped, dir_drop: .dir_stale_dropped, dir_reads: .pv_dir_reads, dir_state: .preview_dir_state, dir_done: .preview_dirs_done, dir_bytes: .preview_bytes, dir_files: .preview_items, dir_errs: .pv_dir_errors, link_skip: .pv_link_skipped, dir_partial: .preview_size_partial, dir_bl: .preview_bytes_label, dir_il: .preview_items_label, focus_owner: .focus_owner, qv_open: .quick_view_open, fret: .focus_return_count, input_f: .input_focused, dual_on: .dual_on, l_vm: .l_view_mode, r_vm: .r_view_mode, l_cw: .l_col_w_size, r_cw: .r_col_w_size, l_path: .l_current_path, r_path: .r_current_path, more_open: .more_open, src_label: .preview_source_label })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenFindSelect(name str) -> {
+            var idx int = -1
+            var i int = 0
+            while i < .files_view.len() {
+                if .files_view[i].name == name && idx < 0 { idx = i }
+                i = i + 1
+            }
+            if idx < 0 {
+                var vp int = -1
+                var vi int = 0
+                while vi < .view_total {
+                    let ix int = .view_indices[vi]
+                    if .d_name[ix] == name && vp < 0 { vp = vi }
+                    vi = vi + 1
+                }
+                if vp >= 0 {
+                    var ws int = vp - 4
+                    if ws < 0 { ws = 0 }
+                    if .render_cap < 24 { .render_cap = 24 }
+                    .view_win_start = ws
+                    .RefreshView()
+                    i = 0
+                    while i < .files_view.len() {
+                        if .files_view[i].name == name && idx < 0 { idx = i }
+                        i = i + 1
+                    }
+                }
+            }
+            if idx >= 0 {
+                .SelectItem(idx)
+            }
+        }
+
+        .ScenNavFull(p str) -> {
+            .NavTo(p)
+            if .is_vm != "vm" {
+                if .d_name.len() > .d_total {
+                    .d_total = .d_name.len()
+                    .load_cursor = .d_total
+                    .nkey_cursor = .d_total
+                    .load_active = false
+                    .running = false
+                }
+                .RefreshView()
+            }
+            .ScenSnap()
+        }
+
+        .ScenFocusPos(pos int) -> {
+            if pos >= 0 && pos < .view_total {
+                var ws int = pos - 4
+                if ws < 0 { ws = 0 }
+                .render_cap = 24
+                .view_win_start = ws
+                .RefreshView()
+                var idx_f int = pos - .view_win_start
+                if idx_f < 0 { idx_f = 0 }
+                if idx_f >= .files_view.len() { idx_f = .files_view.len() - 1 }
+                if .files_view.len() > 0 {
+                    .SelectItem(idx_f)
+                }
+            }
+            .ScenSnap()
+        }
+
+        .ScenFocusName(nm str) -> {
+            .ScenFindSelect(nm)
+            .ScenSnap()
+        }
+
+        .ScenNavCmd(cmd str) -> {
+            if cmd == "back" { .GoBack() }
+            if cmd == "fwd" { .GoForward() }
+            if cmd == "up" { .GoUp() }
+            .ScenSnap()
+        }
+
+        .ScenAnchorTrip(a str, b str, pos int) -> {
+            .NavTo(a)
+            if .is_vm != "vm" {
+                if .d_name.len() > .d_total {
+                    .d_total = .d_name.len()
+                    .load_cursor = .d_total
+                    .nkey_cursor = .d_total
+                    .load_active = false
+                    .running = false
+                }
+                .RefreshView()
+            }
+            var ws0 int = pos - 4
+            if ws0 < 0 { ws0 = 0 }
+            .render_cap = 24
+            .view_win_start = ws0
+            .RefreshView()
+            var idx_f int = pos - .view_win_start
+            if idx_f < 0 { idx_f = 0 }
+            if idx_f >= .files_view.len() { idx_f = .files_view.len() - 1 }
+            if .files_view.len() > 0 { .SelectItem(idx_f) }
+            let i_foc str = .scroll_anchor_path
+            let i_ws int = .view_win_start
+            let i_sid int = .selected_id
+            let i_pos int = .view_win_start + .selected_id
+            let enum0 int = .enum_calls
+            .ToggleSel(0)
+            .ToggleSel(1)
+            let sel0 int = .sel_count
+            .NavTo(b)
+            let c_sel int = .sel_count
+            .GoBack()
+            let b_p str = .current_path
+            let b_foc str = .scroll_anchor_path
+            let b_ws int = .view_win_start
+            let b_sid int = .selected_id
+            let b_pos int = .view_win_start + .selected_id
+            let b_st str = .restore_state
+            let b_sc int = .sel_count
+            let b_pv str = .preview_f_path
+            let enum_b int = .enum_calls
+            .GoForward()
+            let f_p str = .current_path
+            .GoUp()
+            let u_p str = .current_path
+            let u_foc str = .scroll_anchor_path
+            let u_pos int = .view_win_start + .selected_id
+            let u_sc int = .sel_count
+            .diag_str1 = json.stringify({ init_pos: i_pos, init_ws: i_ws, init_sid: i_sid, init_foc: i_foc, sel0: sel0, c_sel: c_sel, b_p: b_p, b_foc: b_foc, b_ws: b_ws, b_sid: b_sid, b_pos: b_pos, b_st: b_st, b_sc: b_sc, b_pv: b_pv, f_p: f_p, u_p: u_p, u_foc: u_foc, u_pos: u_pos, u_sc: u_sc, enum0: enum0, enum_b: enum_b })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenSortAwayBack(away str) -> {
+            .SortByName()
+            let sd_after str = .sort_dir
+            .NavTo(away)
+            .GoBack()
+            var srp2 str = ""
+            if .selected_id >= 0 && .selected_id < .files_view.len() { srp2 = .files_view[.selected_id].path }
+            .diag_str1 = json.stringify({ sd_after: sd_after, path: .current_path, state: .restore_state, foc: .scroll_anchor_path, srp: srp2, sel_id: .selected_id, sel_count: .sel_count })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPaneIso(l_dir str, l_sub str, r_dir str, r_name str) -> {
+            .NavTo(l_dir)
+            .NavTo(l_sub)
+            let l_before str = .current_path
+            .ToggleDualPane()
+            .PaneNavTo("R", r_dir)
+            .ScenFindSelect(r_name)
+            let r_sel_before str = .selected_name
+            .FocusPaneLeft()
+            .GoBack()
+            let l_back_p str = .current_path
+            let l_r_p str = .r_current_path
+            .FocusPaneRight()
+            let r_after_p str = .current_path
+            let r_after_sel str = .selected_name
+            .diag_str1 = json.stringify({ l_before: l_before, l_back_p: l_back_p, r_path_at_l: l_r_p, r_after_p: r_after_p, r_sel_before: r_sel_before, r_after_sel: r_after_sel })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPrefsSetBoth(a str, b str) -> {
+            .NavTo(a)
+            .SetViewMode("grid")
+            .SortBySize()
+            .SetColWidth(136)
+            .PreviewWider()
+            if !.preview_on { .PreviewToggle() }
+            let a_vm str = .view_mode
+            let a_sc str = .sort_col
+            let a_sd str = .sort_dir
+            let a_cw int = .col_w_size
+            let a_po bool = .preview_on
+            let a_pw int = .preview_w
+            .NavTo(b)
+            .SetViewMode("list")
+            .SetColWidth(72)
+            if .preview_on { .PreviewToggle() }
+            let b_vm str = .view_mode
+            let b_sc str = .sort_col
+            let b_sd str = .sort_dir
+            let b_cw int = .col_w_size
+            let b_po bool = .preview_on
+            let b_pw int = .preview_w
+            .diag_str1 = json.stringify({ a_vm: a_vm, a_sc: a_sc, a_sd: a_sd, a_cw: a_cw, a_po: a_po, a_pw: a_pw, b_vm: b_vm, b_sc: b_sc, b_sd: b_sd, b_cw: b_cw, b_po: b_po, b_pw: b_pw })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPrefsReadBoth(a str, b str) -> {
+            .NavTo(a)
+            let a_vm str = .view_mode
+            let a_sc str = .sort_col
+            let a_sd str = .sort_dir
+            let a_cw int = .col_w_size
+            let a_po bool = .preview_on
+            let a_pw int = .preview_w
+            let a_pst str = .preview_style
+            let a_cst str = .col_size_style
+            .NavTo(b)
+            let b_vm str = .view_mode
+            let b_sc str = .sort_col
+            let b_sd str = .sort_dir
+            let b_cw int = .col_w_size
+            let b_po bool = .preview_on
+            let b_pw int = .preview_w
+            .diag_str1 = json.stringify({ a_vm: a_vm, a_sc: a_sc, a_sd: a_sd, a_cw: a_cw, a_po: a_po, a_pw: a_pw, a_pst: a_pst, a_cst: a_cst, b_vm: b_vm, b_sc: b_sc, b_sd: b_sd, b_cw: b_cw, b_po: b_po, b_pw: b_pw })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenSameDirTwoPane(d str) -> {
+            .NavTo(d)
+            .SetViewMode("grid")
+            .SetColWidth(136)
+            .ToggleDualPane()
+            .PaneNavTo("R", d)
+            .SetViewMode("list")
+            .SetColWidth(90)
+            let l_vm_before_sw str = .l_view_mode
+            let r_vm_before_sw str = .r_view_mode
+            .FocusPaneLeft()
+            .diag_str1 = json.stringify({ l_vm_mid: l_vm_before_sw, r_vm_mid: r_vm_before_sw, vm: .view_mode, r_vm: .r_view_mode, l_vm: .l_view_mode, cw: .col_w_size, l_cw: .l_col_w_size, r_cw: .r_col_w_size })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPvRaceAll(a_name str, b_name str) -> {
+            if !.preview_on { .PreviewToggle() }
+            .ScenFindSelect(a_name)
+            let ta int = .pv_seq
+            let da int = .dir_load_seq
+            let pida str = .panel_id
+            let pa str = .preview_f_path
+            let txta str = .preview_text
+            .ScenFindSelect(b_name)
+            let tb int = .pv_seq
+            let pb str = .preview_f_path
+            let txtb str = .preview_text
+            let slbl str = .preview_source_label
+            let d0 int = .pv_stale_dropped
+            .PvCommitText(pida, ta, da, pa, "LATE-ALPHA-TEXT", 17)
+            let drop1 int = .pv_stale_dropped - d0
+            let txt_after1 str = .preview_text
+            let p_after1 str = .preview_f_path
+            .PvCommitText("P-WRONG", tb, da, pb, "WRONG-PID-TEXT", 14)
+            let drop2 int = .pv_stale_dropped - d0
+            let txt_after2 str = .preview_text
+            .PvCommitText(pida, tb, da + 99, pb, "WRONG-DSEQ-TEXT", 15)
+            let drop3 int = .pv_stale_dropped - d0
+            let txt_after3 str = .preview_text
+            .PvCommitText(pida, .pv_seq, .dir_load_seq, pb, "CONTROL-OK-TEXT", 16)
+            let ctrl_txt str = .preview_text
+            .diag_str1 = json.stringify({ txt_a: txta, txt_b: txtb, path_b: pb, slbl: slbl, drop1: drop1, drop2: drop2, drop3: drop3, txt_after1: txt_after1, txt_after2: txt_after2, txt_after3: txt_after3, ctrl_txt: ctrl_txt, path_still_b: p_after1 })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenQuickFlow -> {
+            .ToggleSel(0)
+            let s0 int = .sel_count
+            .QuickViewOpen()
+            let o_b bool = .quick_view_open
+            let o_fo str = .focus_owner
+            let o_pn str = .preview_f_name
+            .QuickViewNext()
+            let next_n str = .preview_f_name
+            .QuickViewPrev()
+            let prev_n str = .preview_f_name
+            let fr0 int = .focus_return_count
+            .QuickViewClose()
+            let c_b bool = .quick_view_open
+            let c_fo str = .focus_owner
+            let fr_d int = .focus_return_count - fr0
+            let s_after_c int = .sel_count
+            .QuickViewToggle()
+            let tg_o bool = .quick_view_open
+            .QuickViewToggle()
+            let tg_c bool = .quick_view_open
+            let tg_s int = .sel_count
+            .InputFocus()
+            .QuickViewToggle()
+            let qv_in bool = .quick_view_open
+            .InputBlur()
+            .MoreToggle()
+            .QuickViewToggle()
+            let qv_more bool = .quick_view_open
+            .MoreToggle()
+            .diag_str1 = json.stringify({ s0: s0, o_b: o_b, o_fo: o_fo, o_pn: o_pn, next_n: next_n, prev_n: prev_n, c_b: c_b, c_fo: c_fo, fr_d: fr_d, s_after_c: s_after_c, tg_o: tg_o, tg_c: tg_c, tg_s: tg_s, qv_in: qv_in, qv_more: qv_more })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenTypesTextBatch -> {
+            .ScenFindSelect("long.txt")
+            let l_k str = .preview_kind
+            let l_len int = .preview_text.len()
+            let l_tn str = .preview_text_note
+            .ScenFindSelect("blob.bin")
+            let b_k str = .preview_kind
+            let b_nt str = .preview_note
+            let b_sz str = .preview_f_size
+            .ScenFindSelect("nul.txt")
+            let n_k str = .preview_kind
+            let n_nt str = .preview_note
+            .ScenFindSelect("badutf.txt")
+            let u_k str = .preview_kind
+            let u_nt str = .preview_note
+            let u_tn str = .preview_text_note
+            .diag_str1 = json.stringify({ l_k: l_k, l_len: l_len, l_tn: l_tn, b_k: b_k, b_nt: b_nt, b_sz: b_sz, n_k: n_k, n_nt: n_nt, u_k: u_k, u_nt: u_nt, u_tn: u_tn })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPdfDocBatch -> {
+            .ScenFindSelect("report.pdf")
+            let p_k str = .preview_kind
+            let p_nt str = .preview_note
+            .ScenFindSelect("notes.docx")
+            let w_k str = .preview_kind
+            let w_nt str = .preview_note
+            .diag_str1 = json.stringify({ p_k: p_k, p_nt: p_nt, w_k: w_k, w_nt: w_nt })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenImgWidthRace(a_name str, b_name str) -> {
+            if !.preview_on { .PreviewToggle() }
+            .ScenFindSelect(a_name)
+            let ia_k str = .preview_kind
+            let ia_nt str = .preview_note
+            let ta int = .pv_seq
+            let da int = .dir_load_seq
+            let pida str = .panel_id
+            let pa str = .preview_f_path
+            .ScenFindSelect(b_name)
+            let tb int = .pv_seq
+            let pb str = .preview_f_path
+            let d0 int = .pv_stale_dropped
+            .PvImgApply(ta, pida, da, pa, "file:///stale-a.png")
+            let d_img int = .pv_stale_dropped - d0
+            let img_after str = .preview_img
+            let p_still str = .preview_f_path
+            .PreviewWider()
+            let w1 int = .preview_w
+            var g int = 0
+            while g < 12 {
+                .PreviewWider()
+                g = g + 1
+            }
+            let w_max int = .preview_w
+            while g < 30 {
+                .PreviewNarrower()
+                g = g + 1
+            }
+            let w_min int = .preview_w
+            let w_min_sty str = .preview_style
+            .diag_str1 = json.stringify({ ia_k: ia_k, ia_nt: ia_nt, tb_gt_ta: tb > ta, d_img: d_img, img_after: img_after, p_still_eq_b: p_still == pb, w1: w1, w_max: w_max, w_min: w_min, w_min_sty: w_min_sty })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenFolderZero -> {
+            if !.preview_on { .PreviewToggle() }
+            let r0 int = .pv_dir_reads
+            let e0 int = .enum_calls
+            var n_dirs int = 0
+            var saw_run bool = false
+            var i int = 0
+            while i < .files_view.len() {
+                if .files_view[i].is_dir && n_dirs < 5 {
+                    n_dirs = n_dirs + 1
+                    .SelectItem(i)
+                    if .preview_dir_state == "running" { saw_run = true }
+                    if .preview_kind != "dir" { saw_run = true }
+                }
+                i = i + 1
+            }
+            .NavDown()
+            .NavUp()
+            .PreviewToggle()
+            .PreviewToggle()
+            .diag_str1 = json.stringify({ n_dirs: n_dirs, r_d: .pv_dir_reads - r0, e_d: .enum_calls - e0, saw_run: saw_run, reads_end: .pv_dir_reads, st: .preview_dir_state, il: .preview_items_label })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenSizeExplicitAll -> {
+            .PreviewCalcSize()
+            let st_click str = .preview_dir_state
+            let r_click int = .pv_dir_reads
+            .PreviewSizeStep()
+            let s1_state str = .preview_dir_state
+            let s1_reads int = .pv_dir_reads
+            let s1_done int = .preview_dirs_done
+            let s1_bytes int = .preview_bytes
+            let s1_bl str = .preview_bytes_label
+            var g int = 0
+            while .preview_dir_state == "running" && g < 80 {
+                .PreviewSizeStep()
+                g = g + 1
+            }
+            .diag_str1 = json.stringify({ st_click: st_click, r_click: r_click, s1_state: s1_state, s1_reads: s1_reads, s1_done: s1_done, s1_bytes: s1_bytes, s1_bl: s1_bl, fin_state: .preview_dir_state, fin_bytes: .preview_bytes, fin_files: .preview_items, fin_dirs: .preview_dirs_done, fin_reads: .pv_dir_reads, fin_partial: .preview_size_partial, fin_errs: .pv_dir_errors, link_skip: .pv_link_skipped, fin_bl: .preview_bytes_label, fin_il: .preview_items_label })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenSizeStartRun(n int) -> {
+            .PreviewCalcSize()
+            var k int = 0
+            while k < n && .preview_dir_state == "running" {
+                .PreviewSizeStep()
+                k = k + 1
+            }
+            .ScenSnap()
+        }
+
+        .ScenSizeStopOnly -> {
+            .PreviewStopSize()
+            .ScenSnap()
+        }
+
+        .ScenRunSizeSteps(n int) -> {
+            var k int = 0
+            while k < n {
+                .PreviewSizeStep()
+                k = k + 1
+            }
+            .ScenSnap()
+        }
+
+        .ScenSendLateSize(root str, tok int) -> {
+            .PreviewSizeApply(.panel_id, tok, root, true, 888888, 40, "", 0, 0, false)
+            .ScenSnap()
+        }
+
+        .ScenDeepBack(a str, b str, pos int) -> {
+            .NavTo(a)
+            if .is_vm != "vm" {
+                if .d_name.len() > .d_total {
+                    .d_total = .d_name.len()
+                    .load_cursor = .d_total
+                    .nkey_cursor = .d_total
+                    .load_active = false
+                }
+            }
+            var ws0 int = pos - 4
+            if ws0 < 0 { ws0 = 0 }
+            .render_cap = 24
+            .view_win_start = ws0
+            .RefreshView()
+            var idx_f int = pos - .view_win_start
+            if idx_f < 0 { idx_f = 0 }
+            if idx_f >= .files_view.len() { idx_f = .files_view.len() - 1 }
+            if .files_view.len() > 0 { .SelectItem(idx_f) }
+            let i_foc str = .scroll_anchor_path
+            let i_ws int = .view_win_start
+            let i_sid int = .selected_id
+            .NavTo(b)
+            .GoBack()
+            let b_st str = .restore_state
+            .diag_str1 = json.stringify({ i_foc: i_foc, i_ws: i_ws, i_sid: i_sid, b_st: b_st, b_path: .current_path, b_foc: .scroll_anchor_path, b_ws: .view_win_start, b_sid: .selected_id, b_pos: .view_win_start + .selected_id, b_pv: .preview_f_path, b_sc: .sel_count })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenDeepFwdUp(a str, b str, pos int) -> {
+            .NavTo(a)
+            if .is_vm != "vm" {
+                if .d_name.len() > .d_total {
+                    .d_total = .d_name.len()
+                    .load_cursor = .d_total
+                    .nkey_cursor = .d_total
+                    .load_active = false
+                }
+            }
+            var ws0 int = pos - 4
+            if ws0 < 0 { ws0 = 0 }
+            .render_cap = 24
+            .view_win_start = ws0
+            .RefreshView()
+            var idx_f int = pos - .view_win_start
+            if idx_f < 0 { idx_f = 0 }
+            if idx_f >= .files_view.len() { idx_f = .files_view.len() - 1 }
+            if .files_view.len() > 0 { .SelectItem(idx_f) }
+            let i_foc str = .scroll_anchor_path
+            .NavTo(b)
+            .GoBack()
+            .GoForward()
+            let f_p str = .current_path
+            .GoUp()
+            .diag_str1 = json.stringify({ i_foc: i_foc, f_p: f_p, u_p: .current_path, u_st: .restore_state, u_foc: .scroll_anchor_path, u_pos: .view_win_start + .selected_id })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenPanePreviewSwitch(r_dir str, r_name str) -> {
+            if !.preview_on { .PreviewToggle() }
+            .ScenFindSelect("alpha.txt")
+            .ToggleDualPane()
+            .PaneNavTo("R", r_dir)
+            .ScenFindSelect(r_name)
+            let r_pv str = .preview_f_path
+            let r_lbl str = .preview_source_label
+            let r_txt str = .preview_text
+            .FocusPaneLeft()
+            let l_lbl str = .preview_source_label
+            let l_pv str = .preview_f_path
+            let l_txt str = .preview_text
+            .FocusPaneRight()
+            .diag_str1 = json.stringify({ r_pv: r_pv, r_lbl: r_lbl, r_txt: r_txt, l_lbl: l_lbl, l_pv: l_pv, l_txt: l_txt, r2_pv: .preview_f_path, r2_lbl: .preview_source_label })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .ScenSizeSwitchClose(a_name str, b_name str) -> {
+            if !.preview_on { .PreviewToggle() }
+            .ScenFindSelect(a_name)
+            .PreviewCalcSize()
+            var k int = 0
+            while k < 2 && .preview_dir_state == "running" {
+                .PreviewSizeStep()
+                k = k + 1
+            }
+            let tok1 int = .pv_scan_seq
+            let root1 str = .preview_dir_root
+            .ScenFindSelect(b_name)
+            let sw_name str = .preview_f_name
+            let sw_state str = .preview_dir_state
+            let r_sw int = .pv_dir_reads
+            .PreviewSizeStep()
+            .PreviewSizeStep()
+            let r_after_steps int = .pv_dir_reads
+            let dd1 int = .dir_stale_dropped
+            .PreviewSizeApply(.panel_id, tok1, root1, true, 888888, 40, "", 0, 0, false)
+            let d2 int = .dir_stale_dropped - dd1
+            let sw_bytes int = .preview_bytes
+
+            .PreviewCalcSize()
+            .PreviewToggle()
+            let cl_on bool = .preview_on
+            let r_close int = .pv_dir_reads
+            .PreviewSizeStep()
+            .PreviewSizeStep()
+            .diag_str1 = json.stringify({ sw_name: sw_name, sw_state: sw_state, r_sw: r_sw, r_after_steps: r_after_steps, d2: d2, sw_bytes: sw_bytes, cl_on: cl_on, r_close: r_close, r_end: .pv_dir_reads, cl_state: .preview_dir_state })
+            .diag_seq = .diag_seq + 1
+        }
         .HeaderSelToggle -> {
             if .sel_count > 0 && .sel_count == .view_total {
                 .ClearSel()
@@ -7972,6 +9417,7 @@ if !target_path.contains("demo://") {
         .SetViewMode(mode) -> {
             .view_mode = mode
             if Env.track() == "vm" { storage.set("fileman.view_mode", mode) }
+            .PrefSaveCurrent()
             if .active_side == "L" {
                 .l_current_path = .current_path
                 .l_history = .history
@@ -8067,6 +9513,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -8163,6 +9612,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
         }
@@ -8181,6 +9633,7 @@ if !target_path.contains("demo://") {
                 storage.set("fileman.sort_dir", .sort_dir)
             }
             .RefreshView()
+            .PrefSaveCurrent()
         
         }
 
@@ -8198,6 +9651,7 @@ if !target_path.contains("demo://") {
                 storage.set("fileman.sort_dir", .sort_dir)
             }
             .RefreshView()
+            .PrefSaveCurrent()
         
         }
 
@@ -8215,6 +9669,7 @@ if !target_path.contains("demo://") {
                 storage.set("fileman.sort_dir", .sort_dir)
             }
             .RefreshView()
+            .PrefSaveCurrent()
         
         }
 
@@ -8232,6 +9687,7 @@ if !target_path.contains("demo://") {
                 storage.set("fileman.sort_dir", .sort_dir)
             }
             .RefreshView()
+            .PrefSaveCurrent()
         
         }
 
@@ -8361,6 +9817,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -8457,6 +9916,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
         }
@@ -8588,6 +10050,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -8684,6 +10149,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
         }
@@ -8803,6 +10271,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -8899,6 +10370,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
         }
@@ -9002,6 +10476,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -9098,6 +10575,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
         }
@@ -9202,6 +10682,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -9298,6 +10781,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
         }
@@ -9399,6 +10885,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -9485,6 +10974,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
         
@@ -10314,8 +11806,17 @@ if !target_path.contains("demo://") {
                         .l_refresh_seq = .r_refresh_seq
                         .r_refresh_seq = sw_cl_refresh_seq
                         let sw_cl_scroll_anchor_path = .l_scroll_anchor_path
+                        let sw_cl_col_w_size = .l_col_w_size
+                        let sw_cl_col_size_style = .l_col_size_style
+                        let sw_cl_view_win_start = .l_view_win_start
                         .l_scroll_anchor_path = .r_scroll_anchor_path
+                        .l_col_w_size = .r_col_w_size
+                        .l_col_size_style = .r_col_size_style
+                        .l_view_win_start = .r_view_win_start
                         .r_scroll_anchor_path = sw_cl_scroll_anchor_path
+                        .r_col_w_size = sw_cl_col_w_size
+                        .r_col_size_style = sw_cl_col_size_style
+                        .r_view_win_start = sw_cl_view_win_start
                         let sw_cl_panel_id = .l_panel_id
                         .l_panel_id = .r_panel_id
                         .r_panel_id = sw_cl_panel_id
@@ -10418,6 +11919,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -10514,6 +12018,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             } else {
@@ -10628,6 +12135,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -10724,6 +12234,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                     if prev_side_d == "L" {
@@ -10823,6 +12336,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                     } else {
                         .active_side = "L"
@@ -10921,6 +12437,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                     }
                     .NavTo(init_dir_d)
@@ -11019,6 +12538,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -11115,6 +12637,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                     if prev_side_d == "L" {
@@ -11214,6 +12739,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                     } else {
                         .active_side = "R"
@@ -11312,6 +12840,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                     }
                     .sync_busy = false
@@ -11501,6 +13032,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -11597,6 +13131,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             let sw_current_path = .l_current_path
@@ -11810,8 +13347,17 @@ if !target_path.contains("demo://") {
             .l_refresh_seq = .r_refresh_seq
             .r_refresh_seq = sw_refresh_seq
             let sw_scroll_anchor_path = .l_scroll_anchor_path
+            let sw_col_w_size = .l_col_w_size
+            let sw_col_size_style = .l_col_size_style
+            let sw_view_win_start = .l_view_win_start
             .l_scroll_anchor_path = .r_scroll_anchor_path
+            .l_col_w_size = .r_col_w_size
+            .l_col_size_style = .r_col_size_style
+            .l_view_win_start = .r_view_win_start
             .r_scroll_anchor_path = sw_scroll_anchor_path
+            .r_col_w_size = sw_col_w_size
+            .r_col_size_style = sw_col_size_style
+            .r_view_win_start = sw_view_win_start
             let sw_panel_id = .l_panel_id
             .l_panel_id = .r_panel_id
             .r_panel_id = sw_panel_id
@@ -12001,6 +13547,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -12097,6 +13646,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .r_current_path
@@ -12193,6 +13745,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                 .active_side = "R"
                 .ctx_id = -1
@@ -12380,6 +13935,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -12476,6 +14034,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .l_current_path
@@ -12572,6 +14133,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                 .active_side = "L"
                 .ctx_id = -1
@@ -12762,6 +14326,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -12858,6 +14425,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .l_current_path
@@ -12954,6 +14524,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                 .active_side = "L"
                 .ctx_id = -1
@@ -13144,6 +14717,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -13240,6 +14816,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .r_current_path
@@ -13336,6 +14915,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                 .active_side = "R"
                 .ctx_id = -1
@@ -13529,6 +15111,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -13625,6 +15210,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .r_current_path
@@ -13721,6 +15309,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                 .active_side = "R"
                 .ctx_id = -1
@@ -13908,6 +15499,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -14004,6 +15598,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .l_current_path
@@ -14100,6 +15697,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                 .active_side = "L"
                 .ctx_id = -1
@@ -14292,6 +15892,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -14388,6 +15991,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .r_current_path
@@ -14484,6 +16090,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                 .active_side = "R"
                 .ctx_id = -1
@@ -14671,6 +16280,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -14767,6 +16379,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             .current_path = .l_current_path
@@ -14863,6 +16478,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                 .active_side = "L"
                 .ctx_id = -1
@@ -15055,6 +16673,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -15151,6 +16772,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             let sw_current_path = .l_current_path
@@ -15364,8 +16988,17 @@ if !target_path.contains("demo://") {
             .l_refresh_seq = .r_refresh_seq
             .r_refresh_seq = sw_refresh_seq
             let sw_scroll_anchor_path = .l_scroll_anchor_path
+            let sw_col_w_size = .l_col_w_size
+            let sw_col_size_style = .l_col_size_style
+            let sw_view_win_start = .l_view_win_start
             .l_scroll_anchor_path = .r_scroll_anchor_path
+            .l_col_w_size = .r_col_w_size
+            .l_col_size_style = .r_col_size_style
+            .l_view_win_start = .r_view_win_start
             .r_scroll_anchor_path = sw_scroll_anchor_path
+            .r_col_w_size = sw_col_w_size
+            .r_col_size_style = sw_col_size_style
+            .r_view_win_start = sw_view_win_start
             let sw_panel_id = .l_panel_id
             .l_panel_id = .r_panel_id
             .r_panel_id = sw_panel_id
@@ -15775,6 +17408,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -15871,6 +17507,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             if prev_side_s == "L" {
@@ -15968,6 +17607,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                 .active_side = "R"
             } else {
@@ -16065,6 +17707,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                 .active_side = "L"
             }
@@ -16166,6 +17811,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -16262,6 +17910,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
             if prev_side_s == "L" {
@@ -16359,6 +18010,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .l_dir_load_seq
             .refresh_seq = .l_refresh_seq
             .scroll_anchor_path = .l_scroll_anchor_path
+            .col_w_size = .l_col_w_size
+            .col_size_style = .l_col_size_style
+            .view_win_start = .l_view_win_start
             .panel_id = .l_panel_id
                 .active_side = "L"
             } else {
@@ -16456,6 +18110,9 @@ if !target_path.contains("demo://") {
             .dir_load_seq = .r_dir_load_seq
             .refresh_seq = .r_refresh_seq
             .scroll_anchor_path = .r_scroll_anchor_path
+            .col_w_size = .r_col_w_size
+            .col_size_style = .r_col_size_style
+            .view_win_start = .r_view_win_start
             .panel_id = .r_panel_id
                 .active_side = "R"
             }
@@ -17098,6 +18755,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -17194,6 +18854,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -17291,6 +18954,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -17388,6 +19054,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -17578,6 +19247,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -17674,6 +19346,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -17771,6 +19446,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -17868,6 +19546,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -18058,6 +19739,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -18154,6 +19838,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -18251,6 +19938,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -18348,6 +20038,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -18538,6 +20231,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -18634,6 +20330,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -18731,6 +20430,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -18828,6 +20530,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -19018,6 +20723,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -19114,6 +20822,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -19211,6 +20922,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -19308,6 +21022,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -19498,6 +21215,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -19594,6 +21314,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -19691,6 +21414,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -19788,6 +21514,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -19978,6 +21707,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -20074,6 +21806,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -20171,6 +21906,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -20268,6 +22006,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -20458,6 +22199,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -20554,6 +22298,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -20651,6 +22398,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -20748,6 +22498,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -20938,6 +22691,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -21034,6 +22790,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -21131,6 +22890,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -21228,6 +22990,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -21418,6 +23183,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -21514,6 +23282,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -21611,6 +23382,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -21708,6 +23482,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -21898,6 +23675,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -21994,6 +23774,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -22091,6 +23874,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -22188,6 +23974,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -22378,6 +24167,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -22474,6 +24266,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -22571,6 +24366,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -22668,6 +24466,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -22858,6 +24659,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -22954,6 +24758,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -23051,6 +24858,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -23148,6 +24958,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -23338,6 +25151,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -23434,6 +25250,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -23531,6 +25350,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -23628,6 +25450,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -23818,6 +25643,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -23914,6 +25742,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -24011,6 +25842,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -24108,6 +25942,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -24298,6 +26135,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -24394,6 +26234,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -24491,6 +26334,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -24588,6 +26434,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -24778,6 +26627,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -24874,6 +26726,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -24971,6 +26826,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -25068,6 +26926,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -25258,6 +27119,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -25354,6 +27218,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -25451,6 +27318,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -25548,6 +27418,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -25738,6 +27611,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -25834,6 +27710,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -25931,6 +27810,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -26028,6 +27910,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -26218,6 +28103,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -26314,6 +28202,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -26411,6 +28302,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -26508,6 +28402,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -26698,6 +28595,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -26794,6 +28694,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -26891,6 +28794,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -26988,6 +28894,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -27178,6 +29087,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -27274,6 +29186,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -27371,6 +29286,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -27468,6 +29386,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -27663,6 +29584,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -27759,6 +29683,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -27856,6 +29783,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -27953,6 +29883,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -28194,6 +30127,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -28290,6 +30226,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -28387,6 +30326,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -28484,6 +30426,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -28725,6 +30670,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -28821,6 +30769,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -28918,6 +30869,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -29015,6 +30969,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
@@ -29314,6 +31271,9 @@ if !target_path.contains("demo://") {
                 .l_dir_load_seq = .dir_load_seq
                 .l_refresh_seq = .refresh_seq
                 .l_scroll_anchor_path = .scroll_anchor_path
+                .l_col_w_size = .col_w_size
+                .l_col_size_style = .col_size_style
+                .l_view_win_start = .view_win_start
                 .l_panel_id = .panel_id
             } else {
                 .r_current_path = .current_path
@@ -29410,6 +31370,9 @@ if !target_path.contains("demo://") {
                 .r_dir_load_seq = .dir_load_seq
                 .r_refresh_seq = .refresh_seq
                 .r_scroll_anchor_path = .scroll_anchor_path
+                .r_col_w_size = .col_w_size
+                .r_col_size_style = .col_size_style
+                .r_view_win_start = .view_win_start
                 .r_panel_id = .panel_id
             }
                 if side == "L" {
@@ -29507,6 +31470,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .l_dir_load_seq
                     .refresh_seq = .l_refresh_seq
                     .scroll_anchor_path = .l_scroll_anchor_path
+                    .col_w_size = .l_col_w_size
+                    .col_size_style = .l_col_size_style
+                    .view_win_start = .l_view_win_start
                     .panel_id = .l_panel_id
                     .active_side = "L"
                 } else {
@@ -29604,6 +31570,9 @@ if !target_path.contains("demo://") {
                     .dir_load_seq = .r_dir_load_seq
                     .refresh_seq = .r_refresh_seq
                     .scroll_anchor_path = .r_scroll_anchor_path
+                    .col_w_size = .r_col_w_size
+                    .col_size_style = .r_col_size_style
+                    .view_win_start = .r_view_win_start
                     .panel_id = .r_panel_id
                     .active_side = "R"
                 }
