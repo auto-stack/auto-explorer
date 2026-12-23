@@ -143,12 +143,12 @@ A 外部基线（来自 PLAN-011 外部点击到截图帧上界口径，含宿�
 
 ## 5. 剩余边界、未测项与移交台账（拟登记 AutoOS `docs/plans/DEBTS.md`）
 
-以下各项**未在本计划中宣称闭环**，对应 AutoOS 台账条目 ID 在 merge 阶段注册（`EXPLORER-014-*` 风格与既有 `EXPLORER-013-*` 一致）：
+以下各项**未在本计划中宣称闭环**，已登记在 AutoOS `docs/plans/DEBTS.md`（远端提交 [`39c8575`](https://github.com/auto-stack/auto-os/commit/39c85759c9a88634dd7edf912f09d9b66bdc43bd)，AutoOS 远端 `origin/main` 已核对为该提交）：
 
-1. **AC-04 性能未达标及测量口径/小样本局限**（拟 `EXPLORER-014-AC04-PERF`）：500 `ms_first_meta` 162–179ms 未达 150、5000 `first` 冷 442–456ms 未达 400、5000/10000 冷排序/隐藏/过滤未达 80/100ms（热缓存命中达标）；内部 `last_derive_ms` 与 A 外部帧口径差异、`nc/nh=1` 单样本退化、`"file-0"` 宽前缀、≤510 计数快路径代表 A 尺寸分布、A 基线 500 跨规模参考与 10000 空基线。
-2. **>480 项真实元数据不自动补齐及 `d_isdir` 占位分类影响**（拟 `EXPLORER-014-META-ENRICH`）：F-02 修复只让 `d_total` 名称计数自动推进并停表；`EnrichChunk` 无任何产品 UI 绑定，第 480 项之后 `size`/`mtime`/`is_dir` 保持 `"--"`/`false` 占位，不仅 `size_str` 不准还影响 `filter_kind` 种类过滤与目录优先排序分类；显式 `EnrichChunk` 补齐后还需触发派生刷新才恢复正确分类。登记复现/补测与关闭条件（如产品接入有界可见区属性调度或按规格正式决策调整边界）。
-3. **外部并发双挂起 `NavTo` 乱序回包动态触发缺口**（拟 `EXPLORER-014-CONCURRENT-PARK`）：宿主多实例并发 `.wait` 第二挂起 >11s 不结算；`req_seq+panel_id` 双守卫与 `stale_dropped_total` 已静态核对及面板 ID/顺序隔离验证，但并发乱序动态增量未触发实测。
-4. **字典序/统计字段/注入与窗口边界精度**（拟 `EXPLORER-014-ORDER-BOUNDARY` 或合并并入性能/精度债项）：`name` 为字典序目录优先非数字自然序；`fk==0` 不累计 `total_bytes`；`d_path`/`d_ext`/`d_type`/`d_nkey` 平行大数组不维护内容（行与全选路径现算）；`ScenDualRight` 正式用例测右导航+选择（右搜索隔离另有复审/R1 探针证据）；`view_total=5001` 超上限测试为配平 `view_d_total` 的标量注入边界；500 全序 oracle 在 `meta_ready=500` 下验证；缩略图预算样本窗口小。
+1. **AC-04 性能未达标及测量口径/小样本局限**（已登记 `EXPLORER-014-AC04-PERF`）：500 `ms_first_meta` 162–179ms 未达 150、5000 `first` 冷 442–456ms 未达 400、5000/10000 冷排序/隐藏/过滤未达 80/100ms（热缓存命中达标）；内部 `last_derive_ms` 与 A 外部帧口径差异、`nc/nh=1` 单样本退化、`"file-0"` 宽前缀、≤510 计数快路径代表 A 尺寸分布、A 基线 500 跨规模参考与 10000 空基线。
+2. **>480 项真实元数据不自动补齐及 `d_isdir` 占位分类影响**（已登记 `EXPLORER-014-META-ENRICH`）：F-02 修复只让 `d_total` 名称计数自动推进并停表；`EnrichChunk` 无任何产品 UI 绑定，第 480 项之后 `size`/`mtime`/`is_dir` 保持 `"--"`/`false` 占位，不仅 `size_str` 不准还影响 `filter_kind` 种类过滤与目录优先排序分类；显式 `EnrichChunk` 补齐后还需触发派生刷新才恢复正确分类。登记复现/补测与关闭条件（如产品接入有界可见区属性调度或按规格正式决策调整边界）。
+3. **外部并发双挂起 `NavTo` 乱序回包动态触发缺口**（已登记 `EXPLORER-014-CONCURRENT-PARK`）：宿主多实例并发 `.wait` 第二挂起 >11s 不结算；`req_seq+panel_id` 双守卫与 `stale_dropped_total` 已静态核对及面板 ID/顺序隔离验证，但并发乱序动态增量未触发实测。
+4. **字典序/统计字段/注入与窗口边界精度**（已登记 `EXPLORER-014-ORDER-BOUNDARY`）：`name` 为字典序目录优先非数字自然序；`fk==0` 不累计 `total_bytes`；`d_path`/`d_ext`/`d_type`/`d_nkey` 平行大数组不维护内容（行与全选路径现算）；`ScenDualRight` 正式用例测右导航+选择（右搜索隔离另有复审/R1 探针证据）；`view_total=5001` 超上限测试为配平 `view_d_total` 的标量注入边界；500 全序 oracle 在 `meta_ready=500` 下验证；缩略图预算样本窗口小。
 5. **平台车道与物理输入未测**（复用/关联既有债项）：物理 `SendInput`/真实像素点击抓帧未重测（使用 MCP `autoui_state`/`msg`/`fixture` 车道，符合不抢前台纪律；关联既有 `EXPLORER-013-SENDINPUT`）；Vue `fpack` 轨未测（既有阻断）；Linux ARM64 A2R 包未出（既有 `OS108-EXPLORER-A2R-EMITTER-GAPS`）；冷启动 `running` 初值 false 的既有引导行为。
 6. **测试宿主调度与外部编译并发敏感性**：测试子窗口默认固定 4 核亲和性 `0xF0` 抗跨 vCPU 尾抖；无亲和诊断轮在出现外部 `rustc` 时 `10000_sort` 出现 1 例内层超时（但 36/36 墙钟仍 ≤10s）。本机存在其他代理间歇 `cargo`/`rustc` 构建与测试窗口，评审/重跑须按 test-discipline 做有界占用检查。
 7. **统一全套回归待七项后**：PLAN-011 至 PLAN-017 全部归档后独立执行一次 Explorer 全功能回归（见 [ROADMAP](../ROADMAP.md#plan-011-至-017-验证安排)），本报告不将其标为已通过。
@@ -157,4 +157,9 @@ A 外部基线（来自 PLAN-011 外部点击到截图帧上界口径，含宿�
 
 - 正式 Review：[docs/reviews/plan-014.md](../reviews/plan-014.md)（Round 1 原文 + Round 2 §8 closure，自包含 36 例×3 轮精确墙钟与 AC-04 原始数组表）。
 - 归档 Plan：[docs/plans/archive/014-large-directories.md](../plans/archive/014-large-directories.md)（§9 含 work 三轮全绿回执、Round 1 `needs_fix`、Round 2 `pass` 与 merge `cleaned` 回执）。
-- 仓外证据根：`D:/autostack/plan-artifacts/plan-014/explorer/`（注意 `D:/autostack/plan-artifacts/plan-014/` 顶层属于其他 Reader 留存，绝不纳入本计划清理范围）。合并清理后保留具名证据子集（`review-evidence/`、`repair-evidence/`、`work-evidence/` 核心回放/关键 JSON、`repair-runs/` 全绿轮日志/timings/metrics 与失败轮摘要记录、预热回执副本等）并在 `D:/autostack/plan-artifacts/.retention/policy.json` 注册 `explorer-plan-014` 持有条目（写明精确保留子集、原因与释放条件）；大缓存命名空间（含 `old-cache-backup`）、临时工作目录、一次性探针临时产物与 ACL 特殊语料在恢复权限后删除。
+- **AutoOS 组合指针与 DEBTS（远端已验证）**：
+  - Explorer 交付/归档 pin 目标：`2a1dc5d0c517cc8ad93af6117c745ce083008958`（已在 Explorer 远端 `origin/main`；其 `src`/`tests`/`SPEC.md` 树与 `reviewed_commit` `993b9feba78b784e08b1bd6c1a3f8eb87d1fb8f3` 完全一致）。
+  - AutoOS pin 提交：`b33606284d91620dbd9716b0c2075afa108e9e16`（`https://github.com/auto-stack/auto-os/commit/b33606284d91620dbd9716b0c2075afa108e9e16`），将 `apps/auto-explorer` gitlink 推进到上述 `2a1dc5d0c517cc8ad93af6117c745ce083008958`；pin 后 AutoOS 远端 `git ls-tree origin/main apps/auto-explorer` 实测为 `160000 commit 2a1dc5d0c517cc8ad93af6117c745ce083008958`。
+  - AutoOS DEBTS 提交：`39c85759c9a88634dd7edf912f09d9b66bdc43bd`（`https://github.com/auto-stack/auto-os/commit/39c85759c9a88634dd7edf912f09d9b66bdc43bd`），也是实测 AutoOS 远端 `origin/main` SHA `39c85759c9a88634dd7edf912f09d9b66bdc43bd`；4 条 `EXPLORER-014-AC04-PERF`、`EXPLORER-014-META-ENRICH`、`EXPLORER-014-CONCURRENT-PARK`、`EXPLORER-014-ORDER-BOUNDARY` 均实测存在于远端 `docs/plans/DEBTS.md`。
+  - 健康门：隔离临时 clone 内 pin 前（初始化递归子模块后）、pin 推送后、DEBTS 推送后三次 `pwsh scripts/check-app-submodules.ps1` 均 `rc=0` 输出 `healthy`（`manifest_repo_entries=28 missing_pac_at=0`）；临时 clone 已全部删除，`D:/autostack` 下无 `tmp-plan014-os-closeout-*` 残留，本机 `/d/autostack/auto-os` 本地工作区/分支/子模块状态未被触碰。
+- **具名留存（retention）**：仓外证据根下仅保留具名子集 `D:/autostack/plan-artifacts/plan-014/explorer/retained/`（约 1.55 MB、209 个主要证据文件，含 `review-evidence/`（Round 1 与 `round2/`）、`work-evidence/`、`repair-evidence/`、`repair-runs/`、`scripts/` 与 `cleanup-summary.json`）；`explorer/` 下其余缓存/语料/探针/日志已全部删除（释放约数百 MB 缓存），`D:/autostack/plan-artifacts/plan-014/` 顶层 Reader/其他数字命名空间共享项前后逐项核对完全未动。已在 `D:/autostack/plan-artifacts/.retention/policy.json` 的 `plans` 注册 `id: "explorer-plan-014"` 条目（写明精确 `scope`、保留项与释放条件，与 `reader-014` 等其他共享命名空间条目区分）。
