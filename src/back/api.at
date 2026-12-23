@@ -870,3 +870,285 @@ fn impl_open_file(path str) FsOpResult {
 pub fn fs_open(path str) FsOpResult {
     return impl_open_file(path)
 }
+
+// PLAN-016（2026-12 路线 F）：流式递归搜索单层游标页 + 后台文件任务逐项执行/盘上核验。
+// 后端无模块级 var、无遍历句柄；游标与待扫队列由前端会话持有，取消即停止后续派发并丢弃旧世代回包。
+pub type SearchPage = {
+    ok: bool
+    path: str
+    req_seq: int
+    scan_seq: int
+    panel_id: str
+    offset: int
+    next_offset: int
+    total: int
+    done: bool
+    error_kind: str
+    names_json: str
+    isdirs_json: str
+    sizes_json: str
+    mtimes_json: str
+    dirs_join: str
+    link_dirs: int
+}
+
+fn search_page_err(path str, offset int, req_seq int, scan_seq int, panel_id str, kind str) SearchPage {
+    return SearchPage {
+        ok: false, path: path, req_seq: req_seq, scan_seq: scan_seq, panel_id: panel_id,
+        offset: offset, next_offset: offset, total: -1, done: false, error_kind: kind,
+        names_json: "[]", isdirs_json: "[]", sizes_json: "[]", mtimes_json: "[]",
+        dirs_join: "", link_dirs: 0
+    }
+}
+
+fn impl_search_page(path str, offset int, limit int, req_seq int, scan_seq int, panel_id str) SearchPage {
+    if path == "" {
+        return search_page_err(path, offset, req_seq, scan_seq, panel_id, "not_found")
+    }
+    let can str = fs.canonical(path)
+    if can == "" {
+        if File.exists(path) {
+            return search_page_err(path, offset, req_seq, scan_seq, panel_id, "denied")
+        }
+        return search_page_err(path, offset, req_seq, scan_seq, panel_id, "not_found")
+    }
+    if !fs.is_dir(can) {
+        return search_page_err(path, offset, req_seq, scan_seq, panel_id, "not_dir")
+    }
+    let raw str = fs.read_dir(can)
+    if raw == "" {
+        if File.exists(can) {
+            return search_page_err(path, offset, req_seq, scan_seq, panel_id, "denied")
+        }
+        return search_page_err(path, offset, req_seq, scan_seq, panel_id, "read")
+    }
+    let names_arr List = json.parse(raw)
+    let total int = names_arr.len()
+    if offset < 0 || offset > total {
+        return search_page_err(can, offset, req_seq, scan_seq, panel_id, "bad_range")
+    }
+    var lim int = limit
+    if lim < 1 { lim = 1 }
+    if lim > 500 { lim = 500 }
+    var end int = offset + lim
+    if end > total { end = total }
+    var names_l = []
+    var isd_l = []
+    var sz_l = []
+    var mt_l = []
+    var dirs_l = []
+    var links int = 0
+    var c int = offset
+    while c < end {
+        let nm str = "" + names_arr[c]
+        let pp str = fs.join(can, nm)
+        let isd bool = fs.is_dir(pp)
+        let ce str = fs.canonical(pp)
+        var sz int = -1
+        var mt int = -1
+        if ce != "" {
+            sz = fs.metadata(pp)
+            mt = fs.mtime(pp)
+            if sz < 0 { sz = -1 }
+            if mt < 0 { mt = -1 }
+        }
+        names_l.push(nm)
+        isd_l.push(isd)
+        sz_l.push(sz)
+        mt_l.push(mt)
+        if isd {
+            if ce != "" && dir_page_norm(ce) != dir_page_norm(pp) {
+                links = links + 1
+            } else {
+                dirs_l.push(pp)
+            }
+        }
+        c = c + 1
+    }
+    var dj str = ""
+    var di int = 0
+    while di < dirs_l.len() {
+        if di > 0 { dj = dj + "\u001e" }
+        dj = dj + ("" + dirs_l[di])
+        di = di + 1
+    }
+    return SearchPage {
+        ok: true, path: can, req_seq: req_seq, scan_seq: scan_seq, panel_id: panel_id,
+        offset: offset, next_offset: end, total: total, done: end >= total, error_kind: "",
+        names_json: json.stringify(names_l), isdirs_json: json.stringify(isd_l),
+        sizes_json: json.stringify(sz_l), mtimes_json: json.stringify(mt_l),
+        dirs_join: dj, link_dirs: links
+    }
+}
+
+/// POST /api/fs/search-page — 单层有界游标页（limit 钳 1..500，属性不可读显式 -1 不冒充 0）
+#[api(method = "POST", path = "/api/fs/search-page")]
+pub fn fs_search_page(path str, offset int, limit int, req_seq int, scan_seq int, panel_id str) SearchPage {
+    return impl_search_page(path, offset, limit, req_seq, scan_seq, panel_id)
+}
+
+pub type TransferItemResult = {
+    ok: bool
+    error: str
+    path: str
+    dst_path: str
+    skipped: bool
+    renamed: bool
+    conflict: bool
+    src_kept: bool
+    job_seq: int
+}
+
+fn keepboth_name(name str, n int) str {
+    var stem str = name
+    var suffix str = ""
+    var i int = 1
+    var last int = -1
+    while i < name.len() {
+        if name.sub(i, i + 1) == "." { last = i }
+        i = i + 1
+    }
+    if last > 0 {
+        stem = name.sub(0, last)
+        suffix = name.sub(last, name.len())
+    }
+    return stem + " (" + n.str() + ")" + suffix
+}
+
+fn item_result(ok_v bool, err str, src str, dst str, sk bool, rn bool, cf bool, kept bool, seq_v int) TransferItemResult {
+    return TransferItemResult {
+        ok: ok_v, error: err, path: src, dst_path: dst,
+        skipped: sk, renamed: rn, conflict: cf, src_kept: kept, job_seq: seq_v
+    }
+}
+
+fn impl_transfer_item(src_path str, dst_dir str, name str, op str, choice str, job_seq int) TransferItemResult {
+    if !valid_entry_name(name) {
+        return item_result(false, "非法名称: " + name, src_path, dst_dir, false, false, false, false, job_seq)
+    }
+    let can_src str = fs.canonical(src_path)
+    if can_src == "" || !File.exists(can_src) {
+        return item_result(false, "源文件不存在", src_path, fs.join(dst_dir, name), false, false, false, File.exists(src_path), job_seq)
+    }
+    let kept_src bool = true
+    let can_dst str = fs.canonical(dst_dir)
+    if can_dst == "" || !fs.is_dir(can_dst) {
+        return item_result(false, "目标目录不存在", can_src, fs.join(dst_dir, name), false, false, false, kept_src, job_seq)
+    }
+    let is_move bool = op == "cut" || op == "move"
+    var target str = fs.join(can_dst, name)
+    var renamed_v bool = false
+    if choice == "keepboth" && File.exists(target) {
+        var n int = 2
+        var cand str = fs.join(can_dst, keepboth_name(name, n))
+        while File.exists(cand) && n < 100 {
+            n = n + 1
+            cand = fs.join(can_dst, keepboth_name(name, n))
+        }
+        if File.exists(cand) {
+            return item_result(false, "无法生成未占用名称: " + name, can_src, target, false, false, true, kept_src, job_seq)
+        }
+        target = cand
+        renamed_v = true
+    }
+    if same_path(can_src, target) {
+        return item_result(false, "源与目标为同一路径，已安全拦截: " + name, can_src, target, false, false, false, kept_src, job_seq)
+    }
+    if fs.is_dir(can_src) && inside_source(can_src, target) {
+        return item_result(false, "不能将文件夹放入自身内部: " + name, can_src, target, false, false, false, kept_src, job_seq)
+    }
+    if is_move {
+        let sv str = volume_root_of(can_src)
+        let dv str = volume_root_of(can_dst)
+        if sv != "" && dv != "" && sv != dv {
+            return item_result(false, "跨卷移动不受支持，已安全拒绝: " + name, can_src, target, false, false, false, kept_src, job_seq)
+        }
+    }
+    if File.exists(target) {
+        if choice == "ask" {
+            return item_result(false, "目标已存在同名项目", can_src, target, false, false, true, kept_src, job_seq)
+        }
+        if choice == "skip" {
+            return item_result(false, "冲突跳过（未写入）: " + name, can_src, target, true, false, true, kept_src, job_seq)
+        }
+        if choice != "overwrite" {
+            return item_result(false, "已存在同名项目: " + name, can_src, target, false, false, true, kept_src, job_seq)
+        }
+        if fs.is_dir(target) || fs.is_dir(can_src) {
+            return item_result(false, "涉及文件夹的同名项拒绝直接覆盖，请选保留两者或跳过: " + name, can_src, target, false, false, true, kept_src, job_seq)
+        }
+    }
+    if is_move {
+        var mv_failed bool = false
+        try {
+            fs.rename(can_src, target)
+        } catch {
+            mv_failed = true
+        }
+        if mv_failed || File.exists(can_src) || !File.exists(target) {
+            if choice == "overwrite" && File.exists(can_src) && File.exists(target) && !fs.is_dir(target) {
+                try {
+                    fs.delete(target)
+                } catch {
+                }
+                mv_failed = false
+                try {
+                    fs.rename(can_src, target)
+                } catch {
+                    mv_failed = true
+                }
+            }
+        }
+        if File.exists(can_src) || !File.exists(target) {
+            return item_result(false, "移动失败（权限被拒绝或目标占用）: " + name, can_src, target, false, false, File.exists(target), File.exists(can_src), job_seq)
+        }
+        return item_result(true, "", can_src, target, false, renamed_v, false, false, job_seq)
+    }
+    var cp_failed bool = false
+    try {
+        fs.copy_recursive(can_src, target)
+    } catch {
+        cp_failed = true
+    }
+    if cp_failed || !File.exists(target) {
+        return item_result(false, "复制失败（权限被拒绝或写入不完整）: " + name, can_src, target, false, false, false, File.exists(can_src), job_seq)
+    }
+    if !fs.is_dir(can_src) {
+        let ssz int = fs.metadata(can_src)
+        let dsz int = fs.metadata(target)
+        if ssz >= 0 && dsz != ssz {
+            return item_result(false, "复制后大小不一致，未确认成功: " + name, can_src, target, false, false, false, File.exists(can_src), job_seq)
+        }
+    }
+    return item_result(true, "", can_src, target, false, renamed_v, false, false, job_seq)
+}
+
+/// POST /api/fs/transfer-item — 后台任务逐项执行（不可变源/目标；choice=reject/ask/skip/keepboth/overwrite）
+#[api(method = "POST", path = "/api/fs/transfer-item")]
+pub fn fs_transfer_item(src_path str, dst_dir str, name str, op str, choice str, job_seq int) TransferItemResult {
+    return impl_transfer_item(src_path, dst_dir, name, op, choice, job_seq)
+}
+
+pub type VerifyPathsResult = {
+    ok: bool
+    exists_json: str
+    count: int
+}
+
+fn impl_verify_paths(paths_json str) VerifyPathsResult {
+    let parsed = json.parse(paths_json)
+    var out_l = []
+    var n int = 0
+    for p in parsed {
+        if n >= 600 { break }
+        out_l.push(File.exists("" + p))
+        n = n + 1
+    }
+    return VerifyPathsResult { ok: true, exists_json: json.stringify(out_l), count: n }
+}
+
+/// POST /api/fs/verify-paths — 重启后对日志逐项核验落盘存在性（不自动续传）
+#[api(method = "POST", path = "/api/fs/verify-paths")]
+pub fn fs_verify_paths(paths_json str) VerifyPathsResult {
+    return impl_verify_paths(paths_json)
+}

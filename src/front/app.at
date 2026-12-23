@@ -18,7 +18,7 @@
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
 use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source, filter_group, same_path, volume_root_of, keepboth_candidate, conflict_decision, json_escape_str, split_ratio_pct, batch_err_fields, schedule_thumb_queue, sort_int_asc, sort_int_desc, packed_dir_size_sort
-use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, fs_open, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch, fs_dir_size_page
+use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, fs_open, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch, fs_dir_size_page, fs_search_page, SearchPage, fs_transfer_item, TransferItemResult, fs_verify_paths, VerifyPathsResult
 use fpack.fp_download_button: FpDownloadButton
 use fpack.fp_download_list: FpDownloadList
 
@@ -45,6 +45,106 @@ style list_col_size = "w-20 xl:w-24 shrink-0 justify-end pr-3"
 style list_col_type = "hidden lg:flex lg:w-20 xl:w-24 shrink-0 justify-center"
 style list_col_date = "hidden xl:flex xl:w-36 shrink-0 px-2"
 style list_col_more = "w-10 xl:w-12 shrink-0 h-10 items-center justify-center"
+
+fn ts_join_path(dir_p str, nm str) str {
+    if dir_p == "" { return nm }
+    if dir_p.ends_with("/") || dir_p.ends_with("\\") { return dir_p + nm }
+    return dir_p + "/" + nm
+}
+
+fn ts_is_digits(s str) bool {
+    if s == "" { return false }
+    var i int = 0
+    while i < s.len() {
+        let ch str = s.sub(i, i + 1)
+        if ch < "0" || ch > "9" { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn ts_parse_bound(s str) int {
+    if s == "" { return -1 }
+    if s.len() > 14 { return -2 }
+    if !ts_is_digits(s) { return -2 }
+    var v int = 0
+    var i int = 0
+    while i < s.len() {
+        let d int = s.sub(i, i + 1).to_int()
+        v = v * 10 + d
+        i = i + 1
+    }
+    return v
+}
+
+fn ts_ymd_day(s str) int {
+    if s.len() != 10 { return -1 }
+    if s.sub(4, 5) != "-" || s.sub(7, 8) != "-" { return -1 }
+    if !ts_is_digits(s.sub(0, 4)) || !ts_is_digits(s.sub(5, 7)) || !ts_is_digits(s.sub(8, 10)) { return -1 }
+    let y0 int = s.sub(0, 4).to_int()
+    let m int = s.sub(5, 7).to_int()
+    let d int = s.sub(8, 10).to_int()
+    if y0 < 1970 || y0 > 9999 { return -1 }
+    if m < 1 || m > 12 { return -1 }
+    var mdays int = 31
+    if m == 4 || m == 6 || m == 9 || m == 11 { mdays = 30 }
+    if m == 2 {
+        mdays = 28
+        if y0 % 4 == 0 && (y0 % 100 != 0 || y0 % 400 == 0) { mdays = 29 }
+    }
+    if d < 1 || d > mdays { return -1 }
+    var y int = y0
+    if m <= 2 { y = y - 1 }
+    let era int = y / 400
+    let yoe int = y - era * 400
+    var mp int = m
+    if mp > 2 { mp = mp - 3 } else { mp = mp + 9 }
+    let doy int = (153 * mp + 2) / 5 + (d - 1)
+    let doe int = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    let days int = era * 146097 + doe - 719468
+    return days
+}
+
+fn ts_kind_ok(kind str, nm str, isd bool) bool {
+    if kind == "" || kind == "全部" { return true }
+    if kind == "文件夹" { return isd }
+    if isd { return false }
+    var kc int = 7
+    if nm.ends_with(".txt") {
+        kc = 2
+    } else {
+        let kg str = filter_group(type_label(ext_of(nm), false))
+        if kg == "文件夹" { kc = 1 }
+        if kg == "文档" { kc = 2 }
+        if kg == "图片" { kc = 3 }
+        if kg == "音视频" { kc = 4 }
+        if kg == "代码" { kc = 5 }
+        if kg == "压缩包" { kc = 6 }
+        if kg == "其他" { kc = 7 }
+    }
+    if kind == "文档" { return kc == 2 }
+    if kind == "图片" { return kc == 3 }
+    if kind == "音视频" { return kc == 4 }
+    if kind == "代码" { return kc == 5 }
+    if kind == "压缩包" { return kc == 6 }
+    if kind == "其他" { return kc == 7 }
+    return false
+}
+
+fn job_state_label_of(st str) str {
+    if st == "queued" { return "排队中" }
+    if st == "running" { return "执行中" }
+    if st == "waiting_conflict" { return "等待冲突决定" }
+    if st == "cancelling" { return "取消中" }
+    if st == "cancelled" { return "已取消" }
+    if st == "done" { return "已完成" }
+    if st == "partial_failure" { return "部分失败" }
+    if st == "failed" { return "全部失败" }
+    if st == "rejected_over_500" { return "已拒绝（超上限）" }
+    if st == "rejected_target" { return "已拒绝（目标不可用）" }
+    if st == "rejected_source" { return "已拒绝（无源项）" }
+    return "空闲"
+}
 
 fn state_label_of(st str) str {
     if st == "queued" { return "排队中" }
@@ -271,6 +371,11 @@ widget App {
         ScenFolderZero, ScenSizeExplicitAll, ScenSizeStartRun(int), ScenSizeStopOnly, ScenRunSizeSteps(int), ScenSendLateSize(str, int), ScenDeepBack(str, str, int), ScenDeepUpOnly(str, str, int), ScenSizeSwitchClose(str, str), ScenPanePreviewSwitch(str, str),
         // PLAN-004：搜索范围 / 递归搜索 / 收藏夹
         ScopeToggle, RunTreeSearch, ExitTreeSearch, RefreshFavView, FavToggleCurrent, FavAddSelected, FavGo(int), FavDelIdx(int),
+        // PLAN-016（2026-12 路线 F）：流式搜索与后台文件任务外部/绑定入口
+        SearchStep, SearchCancel, TsApplyPage(int, str, str, int, bool, int, int, bool, str, str, str, str, str, str, int),
+        SetTsFilter(str, str), SetTsSmin(str), SetTsSmax(str), SetTsDfrom(str), SetTsDto(str), ApplyTsFilters,
+        JobStep, JobCancel, JobRetryFailed, JobSetConflictPolicy(str), CycleConflictPolicy, JobDismiss, JobRestoreVerify,
+        Scen016Snap, Scen016TripleChange(str, str, str, str), Scen016CancelSearch, Scen016SearchSwitchKeep(str, str, str), Scen016WarmAll(str),
         CrumbsExpand,
         StartRename(int), SetEditName(str), CommitRename, CancelRename,
         ItemCtx(int), CtxClose, CtxOpen, CtxRename, CtxCopy, CtxCut, CtxPaste, CtxDelete, CtxSelect,
@@ -592,6 +697,100 @@ widget App {
 
         // ---- PLAN-004：递归搜索 + 收藏夹 ----
         var search_scope str = "dir"     // "dir" | "tree"（storage）
+        // PLAN-016：流式递归搜索会话与观测计数（ts_dirs 为待扫目录队列游标，无后端句柄）
+        var ts_gen int = 0
+        var ts_seq int = 0
+        var ts_pid str = ""
+        var ts_state str = "idle"
+        var ts_stop_reason str = ""
+        var ts_root str = ""
+        var ts_q str = ""
+        var ts_dirs = []
+        var ts_dcur int = 0
+        var ts_cur_dir str = ""
+        var ts_cur_off int = 0
+        var ts_step_busy bool = false
+        var ts_scanned int = 0
+        var ts_hits int = 0
+        var ts_skipped int = 0
+        var ts_err_dirs int = 0
+        var ts_attr_miss int = 0
+        var ts_dirs_scanned int = 0
+        var ts_pages_done int = 0
+        var ts_link_skipped int = 0
+        var ts_smin str = ""
+        var ts_smax str = ""
+        var ts_dfrom str = ""
+        var ts_dto str = ""
+        var ts_min_b int = -1
+        var ts_max_b int = -1
+        var ts_min_t int = -1
+        var ts_max_t int = -1
+        var ts_filter_note str = ""
+        var ts_page_limit int = 200
+        var ts_dispatched int = 0
+        var ts_last_disp_tok int = 0
+        var ts_stale_dropped int = 0
+        var ts_stale_writes int = 0
+        var ts_last_write_tok int = 0
+        var ts_inflight int = 0
+        var ts_inflight_returns int = 0
+        var ts_max_inflight int = 0
+        var ts_queue_released int = 0
+        var ts_invalidations int = 0
+        var ts_close_cancel int = 0
+        var ts_runs int = 0
+        var ts_start_ms int = 0
+        var ts_done_ms int = -1
+        var ts_first_ms int = -1
+        var ts_first_state str = ""
+        var ts_first_pages int = -1
+        var sess_a_pid str = ""
+        var sess_a_json str = ""
+        var sess_a_state str = ""
+        var sess_b_pid str = ""
+        var sess_b_json str = ""
+        var sess_b_state str = ""
+        // PLAN-016：窗口级后台文件任务（task_items/job_target_dir 提交后冻结，引擎只读它们）
+        var job_state str = "idle"
+        var job_state_label str = "空闲"
+        var job_id str = ""
+        var job_seq int = 0
+        var job_target_dir str = ""
+        var task_items = []
+        var job_is_cb bool = false
+        var ji_state = []
+        var ji_dst = []
+        var ji_err = []
+        var ji_line = []
+        var ji_src_kept = []
+        var ji_exec_n = []
+        var job_ok_count int = 0
+        var job_fail_count int = 0
+        var job_unexec_count int = 0
+        var job_sum_mismatch int = 0
+        var job_cancel_req bool = false
+        var job_cancel_count int = 0
+        var job_cancel_marked int = 0
+        var job_inflight int = 0
+        var job_inflight_returns int = 0
+        var job_inflight_at_cancel int = 0
+        var job_stale_dropped int = 0
+        var job_step_runs int = 0
+        var job_conflict_policy str = "host"
+        var job_conflict_idx int = -1
+        var job_retry_count int = 0
+        var job_card_open bool = false
+        var job_summary str = ""
+        var job_next_hint str = ""
+        var job_journal_raw str = ""
+        var job_journal_pending bool = false
+        var job_journal_saved int = 0
+        var job_restored bool = false
+        var job_disk_checked int = 0
+        var job_disk_dst_exists int = 0
+        var job_disk_ok_missing int = 0
+        var job_cut_src_missing int = 0
         var search_mode bool = false     // 搜索结果虚拟目录态
         var search_origin str = ""       // 搜索根（退出回这里）
         var search_label str = ""        // 状态串（预计算）
@@ -1381,16 +1580,20 @@ widget App {
                     // 面板头第二行：名称筛选（含 Aa 与范围）+ 视图切换 + 刷新
                     row {
                         style: "h-11 px-2 items-center gap-1.5 border-b border-border bg-background shrink-0"
-                        if .is_vm == "vm" {
-                            button (title: "切换搜索范围") {
+                        if .is_vm != "vue" {
+                            button (title: "切换搜索范围：当前目录过滤 / 含子目录搜索") {
                                 onclick: .PaneScopeToggle("L")
-                                style: "h-8 px-1.5 rounded-md text-xs text-muted-foreground hover:bg-accent items-center gap-1 flex shrink-0"
+                                style: if .l_search_scope == "tree" { "h-8 px-1.5 rounded-md text-xs items-center gap-1 flex shrink-0 bg-primary/15 text-primary font-semibold" } else { "h-8 px-1.5 rounded-md text-xs items-center gap-1 flex shrink-0 text-muted-foreground hover:bg-accent" }
                                 if .l_search_scope == "tree" {
                                     icon (name: "git-branch", size: 13) {}
                                 } else {
                                     icon (name: "folder", size: 13) {}
                                 }
-                                text "本目录" { style: "text-xs hidden xl:flex" }
+                                if .l_search_scope == "tree" {
+                                    text "含子目录" { style: "text-xs font-semibold" }
+                                } else {
+                                    text "当前目录" { style: "text-xs" }
+                                }
                             }
                         }
                         row {
@@ -1884,16 +2087,20 @@ widget App {
                     // 面板头第二行：名称筛选（含 Aa 与范围）+ 视图切换 + 刷新
                     row {
                         style: "h-11 px-2 items-center gap-1.5 border-b border-border bg-background shrink-0"
-                        if .is_vm == "vm" {
-                            button (title: "切换搜索范围") {
+                        if .is_vm != "vue" {
+                            button (title: "切换搜索范围：当前目录过滤 / 含子目录搜索") {
                                 onclick: .PaneScopeToggle("L")
-                                style: "h-8 px-1.5 rounded-md text-xs text-muted-foreground hover:bg-accent items-center gap-1 flex shrink-0"
+                                style: if .l_search_scope == "tree" { "h-8 px-1.5 rounded-md text-xs items-center gap-1 flex shrink-0 bg-primary/15 text-primary font-semibold" } else { "h-8 px-1.5 rounded-md text-xs items-center gap-1 flex shrink-0 text-muted-foreground hover:bg-accent" }
                                 if .l_search_scope == "tree" {
                                     icon (name: "git-branch", size: 13) {}
                                 } else {
                                     icon (name: "folder", size: 13) {}
                                 }
-                                text "本目录" { style: "text-xs hidden xl:flex" }
+                                if .l_search_scope == "tree" {
+                                    text "含子目录" { style: "text-xs font-semibold" }
+                                } else {
+                                    text "当前目录" { style: "text-xs" }
+                                }
                             }
                         }
                         row {
@@ -2384,16 +2591,20 @@ widget App {
                     // 面板头第二行：名称筛选（含 Aa 与范围）+ 视图切换 + 刷新
                     row {
                         style: "h-11 px-2 items-center gap-1.5 border-b border-border bg-background shrink-0"
-                        if .is_vm == "vm" {
-                            button (title: "切换搜索范围") {
+                        if .is_vm != "vue" {
+                            button (title: "切换搜索范围：当前目录过滤 / 含子目录搜索") {
                                 onclick: .PaneScopeToggle("R")
-                                style: "h-8 px-1.5 rounded-md text-xs text-muted-foreground hover:bg-accent items-center gap-1 flex shrink-0"
+                                style: if .r_search_scope == "tree" { "h-8 px-1.5 rounded-md text-xs items-center gap-1 flex shrink-0 bg-primary/15 text-primary font-semibold" } else { "h-8 px-1.5 rounded-md text-xs items-center gap-1 flex shrink-0 text-muted-foreground hover:bg-accent" }
                                 if .r_search_scope == "tree" {
                                     icon (name: "git-branch", size: 13) {}
                                 } else {
                                     icon (name: "folder", size: 13) {}
                                 }
-                                text "本目录" { style: "text-xs hidden xl:flex" }
+                                if .r_search_scope == "tree" {
+                                    text "含子目录" { style: "text-xs font-semibold" }
+                                } else {
+                                    text "当前目录" { style: "text-xs" }
+                                }
                             }
                         }
                         row {
@@ -2947,6 +3158,66 @@ widget App {
                     }
                 }
 
+                if .is_vm != "vue" && (.search_scope == "tree" || .search_mode) {
+                    row {
+                        style: "px-2 py-1 items-center gap-1.5 flex-wrap border-b border-border bg-card/30"
+                        text "子树筛选(B/UTC日期)" { style: "text-[11px] text-muted-foreground shrink-0" }
+                        input {
+                            value: .ts_smin
+                            oninput: .SetTsSmin
+                            placeholder: "下限B(含)"
+                            style: "h-7 w-20 px-1.5 text-xs bg-background border border-border rounded"
+                        }
+                        text "~" { style: "text-[11px] text-muted-foreground" }
+                        input {
+                            value: .ts_smax
+                            oninput: .SetTsSmax
+                            placeholder: "上限B(含)"
+                            style: "h-7 w-20 px-1.5 text-xs bg-background border border-border rounded"
+                        }
+                        input {
+                            value: .ts_dfrom
+                            oninput: .SetTsDfrom
+                            placeholder: "起YYYY-MM-DD"
+                            style: "h-7 w-28 px-1.5 text-xs bg-background border border-border rounded"
+                        }
+                        input {
+                            value: .ts_dto
+                            oninput: .SetTsDto
+                            placeholder: "止YYYY-MM-DD(含)"
+                            style: "h-7 w-28 px-1.5 text-xs bg-background border border-border rounded"
+                        }
+                        button (text: "应用筛选", title: "大小区间单位 B 闭区间；日期区间 UTC 当日 00:00:00-23:59:59 闭区间；仅约束普通文件", variant: "outline", onclick: .ApplyTsFilters) {}
+                        if .ts_state == "running" {
+                            button (text: "取消搜索", title: "停止遍历并保留当前已命中结果", variant: "ghost", onclick: .SearchCancel) {}
+                        }
+                        if .search_mode {
+                            button (text: "退出结果", title: "退出搜索视图并返回原根目录", variant: "ghost", onclick: .ExitTreeSearch) {}
+                        }
+                    }
+                }
+                if .job_card_open {
+                    col {
+                        style: "px-3 py-1.5 gap-1 border-t border-border bg-card/60"
+                        row {
+                            style: "items-center gap-2 flex-wrap"
+                            text .job_summary { style: "text-xs text-foreground font-medium flex-1 min-w-0 truncate" }
+                            if .job_state == "queued" || .job_state == "running" || .job_state == "waiting_conflict" || .job_state == "cancelling" {
+                                button (text: "取消任务", onclick: .XferCancel, variant: "ghost") {}
+                            }
+                            if .job_fail_count > 0 && .job_state != "running" && .job_state != "queued" && .job_state != "cancelling" {
+                                button (text: "重试失败项", onclick: .JobRetryFailed, variant: "outline") {}
+                            }
+                            button (text: "冲突策略", title: "切换冲突策略：host=按宿主能力（非VM拒绝/VM询问）, ask=询问, reject=拒绝", onclick: .CycleConflictPolicy, variant: "ghost") {}
+                            text .job_conflict_policy { style: "text-xs text-muted-foreground" }
+                            button (text: "关闭卡片", title: "仅关闭任务展示卡片，不影响已完成落盘文件", onclick: .JobDismiss, variant: "ghost") {}
+                        }
+                        if .job_next_hint != "" {
+                            text .job_next_hint { style: "text-[11px] text-muted-foreground" }
+                        }
+                    }
+                }
+
                 row {
                     style: "items-center gap-2 min-w-0 overflow-hidden"
                     if .x_label != "" {
@@ -3316,10 +3587,24 @@ widget App {
             .drag_op_label = dw
             .l_drop_label = "点击此处" + dw + "到左侧面板（目标：" + dir_disp_name(.l_current_path) + "）"
             .r_drop_label = "点击此处" + dw + "到右侧面板（目标：" + dir_disp_name(.r_current_path) + "）"
+            // PLAN-016：搜索范围与任务日志跨轨恢复（日志仅读串入缓存，核验延后到 boot 后首个 Tick）
+            let sc_all = storage.get("fileman.search_scope")
+            if sc_all == "tree" { .search_scope = "tree" }
+            if sc_all == "dir" { .search_scope = "dir" }
+            .l_search_scope = .search_scope
+            let jraw0 str = storage.get("fileman.job_journal")
+            if jraw0 != "" {
+                .job_journal_raw = jraw0
+                .job_journal_pending = true
+            }
         }
 
         .Tick -> {
             .tick_count = .tick_count + 1
+            if Env.track() != "vue" {
+                .SearchEnsureSide()
+                .TsPruneClosed()
+            }
             if .downloads_open && !.downloads_loading && .downloads_error == "" && .tick_count % 8 == 0 {
                 .RefreshDownloads()
             }
@@ -3652,10 +3937,10 @@ widget App {
                 let orig_side_t str = .active_side
                 var need_l_t bool = false
                 var need_r_t bool = false
-                if .l_current_path != "" && list_has(.xfer_affect_dirs, .l_current_path) {
+                if .l_current_path != "" && !.l_search_mode && list_has(.xfer_affect_dirs, .l_current_path) {
                     if .active_side == "L" || .dual_on { need_l_t = true }
                 }
-                if .r_current_path != "" && list_has(.xfer_affect_dirs, .r_current_path) {
+                if .r_current_path != "" && !.r_search_mode && list_has(.xfer_affect_dirs, .r_current_path) {
                     if .active_side == "R" || .dual_on { need_r_t = true }
                 }
                 if need_l_t {
@@ -4329,10 +4614,21 @@ widget App {
             .drag_op_label = dw
             .l_drop_label = "点击此处" + dw + "到左侧面板（目标：" + dir_disp_name(.l_current_path) + "）"
             .r_drop_label = "点击此处" + dw + "到右侧面板（目标：" + dir_disp_name(.r_current_path) + "）"
-        
-        
-        
-        
+
+            // PLAN-016：后台搜索/文件任务步进（每步预算有界，世代与面板身份守卫）
+            if Env.track() != "vue" {
+                if .job_journal_pending && .booted {
+                    .job_journal_pending = false
+                    .JobRestoreVerify()
+                }
+                if .ts_state == "running" && .ts_pid == .panel_id {
+                    .SearchStep()
+                }
+                if .job_state == "queued" || .job_state == "running" || .job_state == "cancelling" || .job_cancel_req {
+                    .JobStep()
+                }
+            }
+            .SyncTimerGate()
         }
 
         .ToggleDownloads -> {
@@ -4975,6 +5271,7 @@ widget App {
         }
 
         .ResetDirectory(path) -> {
+            if Env.track() != "vue" { .SearchAbortCurrent("nav") }
             if (.current_path != "" && .current_path != path) || .search_mode {
                 .search_q = ""
                 .filter_kind = "全部"
@@ -5655,7 +5952,9 @@ if !target_path.contains("demo://") {
             if .meta_ready < .d_total { meta_tag = "M0" }
             var dtot_key str = .d_total.str()
             if .load_active { dtot_key = "loading" }
-            let ck str = .panel_id + "|" + .current_path + "|" + .dir_load_seq.str() + "|" + .sort_col + "|" + .sort_dir + "|" + h_flag + "|" + c_flag + "|" + sb_q + "|" + .filter_kind + "|" + s_flag + "|" + meta_tag + "|" + dtot_key
+            var ts_ck str = "0"
+            if .search_mode { ts_ck = .ts_seq.str() }
+            let ck str = .panel_id + "|" + .current_path + "|" + .dir_load_seq.str() + "|" + .sort_col + "|" + .sort_dir + "|" + h_flag + "|" + c_flag + "|" + sb_q + "|" + .filter_kind + "|" + s_flag + "|" + meta_tag + "|" + dtot_key + "|" + ts_ck
 
             var hit_k int = -1
             var ki int = 0
@@ -5724,7 +6023,7 @@ if !target_path.contains("demo://") {
                 while i < dtot {
                     let nm str = dn[i]
                     var pass bool = show_h || !nm.starts_with(".")
-                    if pass && has_q {
+                    if pass && has_q && !.search_mode {
                         if .match_case {
                             pass = nm.contains(query)
                         } else {
@@ -5760,7 +6059,7 @@ if !target_path.contains("demo://") {
                         if kc == 4 { media = media + 1 } else {
                         if kc == 5 { code = code + 1 } else {
                         if kc == 6 { archives = archives + 1 } else { others = others + 1 } } } } } }
-                        if fk == 0 || kc == fk {
+                        if fk == 0 || kc == fk || .search_mode {
                             idxs.push(i)
                             if kc != 1 {
                                 let szv int = ds[i]
@@ -5955,7 +6254,11 @@ if !target_path.contains("demo://") {
                         r_ty = type_label(r_ex, false)
                     }
                 }
-                let rpath str = npre + rnm
+                var rpath str = npre + rnm
+                if ix >= 0 && ix < .d_path.len() {
+                    let dp_ix str = .d_path[ix]
+                    if .search_mode && dp_ix != "" { rpath = dp_ix }
+                }
                 if focus != "" && rpath == focus { new_focus = f2 }
                 if anchor != "" && rpath == anchor { new_anchor = f2 }
                 var thumb_src str = ""
@@ -6769,6 +7072,7 @@ if !target_path.contains("demo://") {
 
         .EnrichChunk(meta_limit) -> {
             if Env.track() == "vm" { return }
+            if .search_mode { return }
             if .pump_busy || .load_paused || .load_error != "" { return }
             let m_tot int = .d_real_total
             if !.load_active && .meta_cursor >= m_tot { return }
@@ -6841,7 +7145,11 @@ if !target_path.contains("demo://") {
                         r_ty = type_label(r_ex, false)
                     }
                 }
-                let rpath str = npre + rnm
+                var rpath str = npre + rnm
+                if ix >= 0 && ix < .d_path.len() {
+                    let dp_ix str = .d_path[ix]
+                    if .search_mode && dp_ix != "" { rpath = dp_ix }
+                }
                 var r_sz int = .d_size[ix]
                 var r_ssz str = "--"
                 if r_sz < 0 {
@@ -6996,7 +7304,11 @@ if !target_path.contains("demo://") {
             var i int = 0
             while i < .view_indices.len() {
                 let ix int = .view_indices[i]
-                let pth str = npre_s + .d_name[ix]
+                var pth str = npre_s + .d_name[ix]
+                if .search_mode && ix >= 0 && ix < .d_path.len() {
+                    let dps str = .d_path[ix]
+                    if dps != "" { pth = dps }
+                }
                 if !invert || !list_has(.sel_paths, pth) {
                     out.push(pth)
                     if !.d_isdir[ix] {
@@ -7681,15 +7993,26 @@ if !target_path.contains("demo://") {
         }
 
         .PasteConflictResolve(choice) -> {
-            if .job_queue.len() == 0 || .paste_i >= .job_queue.len() {
+            if .job_state != "waiting_conflict" || .job_conflict_idx < 0 || .job_conflict_idx >= .task_items.len() {
                 .paste_conflict_open = false
-                .cross_busy = false
-            } else {
-                .paste_conflict_open = false
-                if .paste_conflict_apply_all { .paste_all_choice = choice }
-                .PasteOne(choice)
-                .paste_i = .paste_i + 1
-                .PasteLoop()
+                return
+            }
+            let k int = .job_conflict_idx
+            var ch_use str = choice
+            if ch_use != "overwrite" && ch_use != "skip" && ch_use != "keepboth" { ch_use = "reject" }
+            if .paste_conflict_apply_all { .paste_all_choice = ch_use }
+            .paste_conflict_open = false
+            .job_conflict_idx = -1
+            .JobExecItem(k, ch_use)
+            if .job_state != "waiting_conflict" {
+                .paste_i = k + 1
+                if .job_cancel_req {
+                    .JobFinalize(true)
+                    return
+                }
+                .JobSetState("running")
+                .JobRecount()
+                .JobStep()
             }
         }
 
@@ -7699,48 +8022,44 @@ if !target_path.contains("demo://") {
         }
 
         .PasteFinish -> {
-            var msg str = "已完成 " + .paste_done.str() + " 项"
-            if .paste_skipped > 0 { msg = msg + "，跳过 " + .paste_skipped.str() + " 项" }
-            if .paste_renamed > 0 { msg = msg + "，保留两者 " + .paste_renamed.str() + " 项" }
-            if .paste_failed > 0 {
-                msg = msg + "，失败 " + .paste_failed.str() + " 项"
-                .job_last_status = "partial_failure"
-                .toast_kind = "error"
-            } else {
-                .job_last_status = "done"
-                .toast_kind = "success"
-            }
-            .job_done_count = .paste_done + .paste_skipped
-            .xfer_report_text = join_text_lines(.xfer_item_results)
-            if !.x_active { .toast_msg = msg }
-            if .job_from_clipboard && .clipboard_op == "cut" && .paste_failed == 0 {
-                .clipboard_op = ""
-                .clipboard_label = ""
-                .paste_queue = []
-            }
-            .cross_busy = .x_active
-            if !.x_active { .refresh_pending_task = true }
+            .JobRecount()
+            .SyncTimerGate()
         }
 
         .XferCancel -> {
             if .x_active {
                 .x_cancel = true
             }
-        
+            if .job_state == "queued" || .job_state == "running" || .job_state == "waiting_conflict" || .job_state == "cancelling" {
+                if !.job_cancel_req {
+                    .job_cancel_count = .job_cancel_count + 1
+                    .job_inflight_at_cancel = .job_inflight
+                }
+                .job_cancel_req = true
+                .JobSetState("cancelling")
+                .paste_conflict_open = false
+                .job_next_hint = "正在停止派发新项，等待在途项真实返回后收尾…"
+                .x_label = "取消中 · 成功 " + .job_ok_count.str() + " · 已提交 " + .job_total_count.str() + " 项（已完成项保留）"
+                .SyncTimerGate()
+            }
+        }
+
+        .JobCancel -> {
+            .XferCancel()
         }
 
         .XferFinish -> {
+            if !.x_active {
+                return
+            }
             let cancelled bool = .x_cancel
             .x_active = false
-            var msg str = ""
             if cancelled {
-                msg = "已取消复制：完成 " + .x_done.str() + "/" + .x_total.str() + " 项 · " + format_size(.x_bytes)
                 .toast_kind = "info"
-                .toast_msg = msg
+                .toast_msg = "已取消复制：完成 " + .x_done.str() + "/" + .x_total.str() + " 项"
             } else {
-                msg = "复制完成 " + .x_total.str() + " 项 · " + format_size(.x_bytes)
                 .toast_kind = "success"
-                .toast_msg = msg
+                .toast_msg = "复制完成 " + .x_total.str() + " 项"
             }
             .x_label = ""
             .x_src = []
@@ -7749,9 +8068,11 @@ if !target_path.contains("demo://") {
             .x_total = 0
             .x_bytes = 0
             .x_cancel = false
-            .cross_busy = false
+            if .job_state != "running" && .job_state != "queued" {
+                .cross_busy = false
+            }
             .refresh_pending_task = true
-        
+            .SyncTimerGate()
         }
 
         .DeleteSel -> {
@@ -7853,97 +8174,20 @@ if !target_path.contains("demo://") {
         
         }
 
-        .ScopeToggle -> {
-            if Env.track() != "vm" { return }
-            if .search_scope == "dir" {
-                .search_scope = "tree"
-            } else {
-                .search_scope = "dir"
-            }
-            if Env.track() == "vm" { storage.set("fileman.search_scope", .search_scope) }
-            if .search_scope == "tree" && .search_q != "" {
-                .RunTreeSearch()
-            } else {
-                if .search_mode {
-                    .ExitTreeSearch()
-                }
-            }
-        
+        .SyncTimerGate -> {
+            var want bool = false
+            if .ts_state == "running" { want = true }
+            if .preview_dir_state == "running" { want = true }
+            if .load_active && !.load_paused && .load_error == "" { want = true }
+            if .job_state == "queued" || .job_state == "running" || .job_state == "cancelling" || .job_cancel_req { want = true }
+            if .vm_job_start || .x_active { want = true }
+            .running = want
         }
 
-        .RunTreeSearch -> {
-            if Env.track() != "vm" {
-                .toast_kind = "info"
-                .toast_msg = "递归搜索仅在 VM 轨可用"
-                return
+        .SyncSearchArrays -> {
+            if .search_mode {
+                .item_count_str = .search_label
             }
-            if Env.track() == "vm" {
-                if .search_q == "" {
-                    return
-                }
-                let origin str = .current_path
-                var all = []
-                let raw str = fs.walk(origin)
-            // PLAN-006 / F-V3 收口：扫描上限 60000 条路径（60k × ~40 指令
-            // ≈ 2.4M，距 10M 预算墙余量充足）——巨树不再预算中止静默无
-            // 操作，截断诚实标注（capped_scan）。
-            var capped_scan bool = false
-            if raw != "" {
-                var mi int = 0
-                for e in json.parse(raw) {
-                    if mi >= 60000 {
-                        capped_scan = true
-                        break
-                    }
-                    all.push(e)
-                    mi = mi + 1
-                }
-            }
-            var names_l = []
-            var paths_l = []
-            var isdirs_l = []
-            var sizes_l = []
-            var mtimes_l = []
-            var exts_l = []
-            var types_l = []
-            var hidden_l = []
-            var nkeys_l = []
-            var ql str = .search_q.lower()
-            var hits int = 0
-            var i int = 0
-            var n int = all.len()
-            var capped bool = false
-            while i < n {
-                if hits >= 2000 {
-                    capped = true
-                    break
-                }
-                let full str = "" + all[i]
-                let nm str = base_name(full)
-                if nm.lower().contains(ql) {
-                    let isd bool = file.is_dir(full)
-                    let sz int = file.size(full)
-                    let mt int = fs.mtime(full)
-                    let ex str = fs.ext(nm).lower()
-                    names_l.push(nm)
-                    paths_l.push(full)
-                    isdirs_l.push(isd)
-                    sizes_l.push(sz)
-                    mtimes_l.push(mt)
-                    exts_l.push(ex)
-                    types_l.push(type_label(ex, isd))
-                    hidden_l.push(hidden_name(nm))
-                    nkeys_l.push(natural_key(nm))
-                    hits = hits + 1
-                }
-                i = i + 1
-            }
-            .d_name = names_l
-            .d_path = paths_l
-            .enum_ver = .enum_ver + 1
-            .meta_ready = .d_total
-            .load_active = false
-            .load_cursor = .d_total
             if .active_side == "L" {
                 .l_d_name = .d_name
                 .l_d_path = .d_path
@@ -7954,6 +8198,17 @@ if !target_path.contains("demo://") {
                 .l_d_type = .d_type
                 .l_d_hidden = .d_hidden
                 .l_d_nkey = .d_nkey
+                .l_d_total = .d_total
+                .l_d_real_total = .d_real_total
+                .l_d_trunc = .d_trunc
+                .l_meta_ready = .meta_ready
+                .l_search_scope = .search_scope
+                .l_search_mode = .search_mode
+                .l_search_origin = .search_origin
+                .l_search_label = .search_label
+                .l_search_q = .search_q
+                .l_match_case = .match_case
+                .l_filter_kind = .filter_kind
             } else {
                 .r_d_name = .d_name
                 .r_d_path = .d_path
@@ -7964,56 +8219,1553 @@ if !target_path.contains("demo://") {
                 .r_d_type = .d_type
                 .r_d_hidden = .d_hidden
                 .r_d_nkey = .d_nkey
+                .r_d_total = .d_total
+                .r_d_real_total = .d_real_total
+                .r_d_trunc = .d_trunc
+                .r_meta_ready = .meta_ready
+                .r_search_scope = .search_scope
+                .r_search_mode = .search_mode
+                .r_search_origin = .search_origin
+                .r_search_label = .search_label
+                .r_search_q = .search_q
+                .r_match_case = .match_case
+                .r_filter_kind = .filter_kind
             }
-            .d_isdir = isdirs_l
-            .d_size = sizes_l
-            .d_mtime = mtimes_l
-            .d_ext = exts_l
-            .d_type = types_l
-            .d_hidden = hidden_l
-            .d_nkey = nkeys_l
-            .d_total = hits
-            .d_real_total = hits
+        }
+
+        .TsSaveSession -> {
+            if .ts_pid == "" || .ts_seq <= 0 { return }
+            let sjs str = json.stringify({ seq: .ts_seq, state: .ts_state, stop: .ts_stop_reason, root: .ts_root, q: .ts_q, scope: .search_scope, smin: .ts_smin, smax: .ts_smax, dfrom: .ts_dfrom, dto: .ts_dto, min_b: .ts_min_b, max_b: .ts_max_b, min_t: .ts_min_t, max_t: .ts_max_t, dirs: .ts_dirs, dcur: .ts_dcur, cdir: .ts_cur_dir, coff: .ts_cur_off, scanned: .ts_scanned, hits: .ts_hits, skipped: .ts_skipped, err_dirs: .ts_err_dirs, attr_miss: .ts_attr_miss, dirs_sc: .ts_dirs_scanned, pages: .ts_pages_done, links: .ts_link_skipped, start_ms: .ts_start_ms, done_ms: .ts_done_ms, first_ms: .ts_first_ms, first_state: .ts_first_state, first_pages: .ts_first_pages, label: .search_label, mode: .search_mode })
+            var done_s bool = false
+            if .sess_a_pid == .ts_pid { .sess_a_json = sjs; .sess_a_state = .ts_state; done_s = true }
+            if .sess_b_pid == .ts_pid { .sess_b_json = sjs; .sess_b_state = .ts_state; done_s = true }
+            if !done_s {
+                if .sess_a_pid == "" { .sess_a_pid = .ts_pid; .sess_a_json = sjs; .sess_a_state = .ts_state } else { .sess_b_pid = .ts_pid; .sess_b_json = sjs; .sess_b_state = .ts_state }
+            }
+        }
+
+        .TsLoadSession -> {
+            var sjson str = ""
+            if .sess_a_pid == .panel_id { sjson = .sess_a_json }
+            if .sess_b_pid == .panel_id { sjson = .sess_b_json }
+            .ts_pid = .panel_id
+            if sjson == "" {
+                .ts_seq = 0
+                .ts_state = "idle"
+                .ts_stop_reason = ""
+                .ts_root = ""
+                .ts_q = ""
+                .ts_dirs = []
+                .ts_dcur = 0
+                .ts_cur_dir = ""
+                .ts_cur_off = 0
+                .ts_scanned = 0
+                .ts_hits = 0
+                .ts_skipped = 0
+                .ts_err_dirs = 0
+                .ts_attr_miss = 0
+                .ts_dirs_scanned = 0
+                .ts_pages_done = 0
+                .ts_link_skipped = 0
+                .ts_min_b = -1
+                .ts_max_b = -1
+                .ts_min_t = -1
+                .ts_max_t = -1
+                .ts_first_ms = -1
+                .ts_first_state = ""
+                .ts_first_pages = -1
+                .ts_done_ms = -1
+                return
+            }
+            let js = json.parse(sjson)
+            let seq_v int = js.seq
+            let st_v str = js.state
+            let stop_v str = js.stop
+            let root_v str = js.root
+            let q_v str = js.q
+            let smin_v str = js.smin
+            let smax_v str = js.smax
+            let df_v str = js.dfrom
+            let dt_v str = js.dto
+            .ts_seq = seq_v
+            .ts_state = st_v
+            .ts_stop_reason = stop_v
+            .ts_root = root_v
+            .ts_q = q_v
+            .ts_smin = smin_v
+            .ts_smax = smax_v
+            .ts_dfrom = df_v
+            .ts_dto = dt_v
+            .ts_min_b = js.min_b
+            .ts_max_b = js.max_b
+            .ts_min_t = js.min_t
+            .ts_max_t = js.max_t
+            .ts_dirs = []
+            let dirs_l List = js.dirs
+            for d in dirs_l {
+                .ts_dirs.push("" + d)
+            }
+            .ts_dcur = js.dcur
+            .ts_cur_dir = js.cdir
+            .ts_cur_off = js.coff
+            .ts_scanned = js.scanned
+            .ts_hits = js.hits
+            .ts_skipped = js.skipped
+            .ts_err_dirs = js.err_dirs
+            .ts_attr_miss = js.attr_miss
+            .ts_dirs_scanned = js.dirs_sc
+            .ts_pages_done = js.pages
+            .ts_link_skipped = js.links
+            .ts_start_ms = js.start_ms
+            .ts_done_ms = js.done_ms
+            .ts_first_ms = js.first_ms
+            .ts_first_state = js.first_state
+            .ts_first_pages = js.first_pages
+            .ts_step_busy = false
+        }
+
+        .TsClearSessionFor(pid_v str) -> {
+            if .sess_a_pid == pid_v { .sess_a_pid = ""; .sess_a_json = ""; .sess_a_state = "" }
+            if .sess_b_pid == pid_v { .sess_b_pid = ""; .sess_b_json = ""; .sess_b_state = "" }
+        }
+
+        .SearchEnsureSide -> {
+            if .ts_pid == .panel_id { return }
+            if .ts_pid != "" { .TsSaveSession() }
+            .TsLoadSession()
+        }
+
+        .TsPruneClosed -> {
+            if .dual_on { return }
+            if .sess_a_pid != "" && .sess_a_pid != .panel_id {
+                if .sess_a_state == "running" { .ts_close_cancel = .ts_close_cancel + 1 }
+                .ts_gen = .ts_gen + 1
+                .ts_invalidations = .ts_invalidations + 1
+                .sess_a_pid = ""; .sess_a_json = ""; .sess_a_state = ""
+            }
+            if .sess_b_pid != "" && .sess_b_pid != .panel_id {
+                if .sess_b_state == "running" { .ts_close_cancel = .ts_close_cancel + 1 }
+                .ts_gen = .ts_gen + 1
+                .ts_invalidations = .ts_invalidations + 1
+                .sess_b_pid = ""; .sess_b_json = ""; .sess_b_state = ""
+            }
+        }
+
+        .SearchAbortCurrent(reason str) -> {
+            .SearchEnsureSide()
+            if .ts_state == "running" {
+                .ts_queue_released = .ts_queue_released + 1
+                .ts_state = "cancelled"
+            } else {
+                .ts_state = "idle"
+            }
+            .ts_stop_reason = reason
+            .ts_gen = .ts_gen + 1
+            .ts_seq = .ts_gen
+            .ts_invalidations = .ts_invalidations + 1
+            .ts_dirs = []
+            .ts_dcur = 0
+            .ts_cur_dir = ""
+            .ts_cur_off = 0
+            .ts_root = ""
+            .ts_q = ""
+            .TsClearSessionFor(.panel_id)
+        }
+
+        .ScopeToggle -> {
+            if Env.track() == "vue" {
+                .toast_kind = "info"
+                .toast_msg = "vue 调试轨不支持含子目录搜索，保留当前目录过滤"
+                return
+            }
+            .SearchEnsureSide()
+            if .search_scope == "dir" { .search_scope = "tree" } else { .search_scope = "dir" }
+            storage.set("fileman.search_scope", .search_scope)
+            if .search_scope == "tree" {
+                .SearchAbortCurrent("scope")
+                if .search_q != "" {
+                    .RunTreeSearch()
+                } else {
+                    .RefreshView()
+                    .SyncSearchArrays()
+                }
+            } else {
+                if .search_mode || .ts_state == "running" {
+                    .ExitTreeSearch()
+                } else {
+                    .SearchAbortCurrent("scope")
+                    .RefreshView()
+                    .SyncSearchArrays()
+                }
+            }
+            .SyncTimerGate()
+        }
+
+        .RunTreeSearch -> {
+            if Env.track() == "vue" {
+                .toast_kind = "info"
+                .toast_msg = "vue 调试轨无文件系统能力，保留当前目录过滤"
+                return
+            }
+            .SearchEnsureSide()
+            if .search_q == "" || .current_path == "" || .load_error != "" { return }
+            .SearchAbortCurrent("superseded")
+            let origin str = .current_path
+            .ts_gen = .ts_gen + 1
+            .ts_seq = .ts_gen
+            .ts_runs = .ts_runs + 1
+            .ts_pid = .panel_id
+            .ts_root = origin
+            .ts_q = .search_q
+            .ts_state = "running"
+            .ts_stop_reason = ""
+            .ts_dirs = [origin]
+            .ts_dcur = 0
+            .ts_cur_dir = ""
+            .ts_cur_off = 0
+            .ts_scanned = 0
+            .ts_hits = 0
+            .ts_skipped = 0
+            .ts_err_dirs = 0
+            .ts_attr_miss = 0
+            .ts_dirs_scanned = 0
+            .ts_pages_done = 0
+            .ts_link_skipped = 0
+            .ts_done_ms = -1
+            .ts_first_ms = -1
+            .ts_first_state = ""
+            .ts_first_pages = -1
+            .ts_filter_note = ""
+            var mn_b int = -1
+            var mx_b int = -1
+            if .ts_smin != "" {
+                let vb int = ts_parse_bound(.ts_smin)
+                if vb >= 0 { mn_b = vb } else { .ts_filter_note = "大小下限无效（须为非负整数 B）" }
+            }
+            if .ts_smax != "" {
+                let vb2 int = ts_parse_bound(.ts_smax)
+                if vb2 >= 0 { mx_b = vb2 } else { .ts_filter_note = "大小上限无效（须为非负整数 B）" }
+            }
+            var mn_t int = -1
+            var mx_t int = -1
+            if .ts_dfrom != "" {
+                let df int = ts_ymd_day(.ts_dfrom)
+                if df >= 0 { mn_t = df * 86400 } else { .ts_filter_note = "起始日期无效（须为 YYYY-MM-DD）" }
+            }
+            if .ts_dto != "" {
+                let dt int = ts_ymd_day(.ts_dto)
+                if dt >= 0 { mx_t = dt * 86400 + 86399 } else { .ts_filter_note = "截止日期无效（须为 YYYY-MM-DD）" }
+            }
+            if mn_b >= 0 && mx_b >= 0 && mn_b > mx_b { .ts_filter_note = "大小下限大于上限，匹配为空集" }
+            if mn_t >= 0 && mx_t >= 0 && mn_t > mx_t { .ts_filter_note = "日期起止倒置，匹配为空集" }
+            .ts_min_b = mn_b
+            .ts_max_b = mx_b
+            .ts_min_t = mn_t
+            .ts_max_t = mx_t
+            var t0s int = 0
+            if Env.track() == "vm" { t0s = time.now_ms() } else { t0s = Time.now_ms() }
+            .ts_start_ms = t0s
+            .d_name = []
+            .d_path = []
+            .d_isdir = []
+            .d_size = []
+            .d_mtime = []
+            .d_ext = []
+            .d_type = []
+            .d_hidden = []
+            .d_nkey = []
+            .d_total = 0
+            .d_real_total = 0
             .d_trunc = false
+            .meta_ready = 0
+            .meta_cursor = 0
+            .load_cursor = 0
+            .load_active = false
+            .load_paused = false
+            .pending_refresh = false
+            .lex_sorted = false
+            .name_sorted = false
             .search_mode = true
             .search_origin = origin
+            .search_scope = "tree"
+            .search_label = "搜索中 · 已扫描 0 · 命中 0 · 跳过 0（含子目录）"
             .ResetSelection()
             .render_cap = 12
             .selected_id = -1
             .selected_name = ""
             .selected_info = "未选中任何项目"
-            if capped_scan {
-                .search_label = "子树命中 " + hits.str() + " 项（扫描达 60000 条上限，请缩小范围）"
-            } else {
-                if capped {
-                    .search_label = "子树命中 " + hits.str() + " 项（达 2000 上限，请收敛关键词）"
+            .TsSaveSession()
+            .SyncTimerGate()
+            .SyncSearchArrays()
+            .SearchStep()
+        }
+
+        .SearchStep -> {
+            if .ts_state != "running" || .ts_step_busy { return }
+            if .ts_pid != .panel_id || !.search_mode { return }
+            if .ts_hits >= 2000 { .TsFinish("hit_cap"); return }
+            if .ts_scanned >= 60000 { .TsFinish("scan_cap"); return }
+            var t_sl0 int = 0
+            if Env.track() == "vm" { t_sl0 = time.now_ms() } else { t_sl0 = Time.now_ms() }
+            var did int = 0
+            while .ts_state == "running" && did < 8 {
+                if .ts_hits >= 2000 { .TsFinish("hit_cap"); return }
+                if .ts_scanned >= 60000 { .TsFinish("scan_cap"); return }
+                if .ts_cur_dir == "" {
+                    if .ts_dcur >= .ts_dirs.len() {
+                        .TsFinish("done")
+                        return
+                    }
+                    .ts_cur_dir = "" + .ts_dirs[.ts_dcur]
+                    .ts_dcur = .ts_dcur + 1
+                    .ts_cur_off = 0
+                }
+                var rem int = 60000 - .ts_scanned
+                var lim int = .ts_page_limit
+                if lim < 1 { lim = 200 }
+                if lim > 500 { lim = 500 }
+                if lim > rem { lim = rem }
+                if lim < 1 { .TsFinish("scan_cap"); return }
+                let p_dir str = .ts_cur_dir
+                let p_off int = .ts_cur_off
+                let p_lim int = lim
+                let p_tok int = .ts_seq
+                let p_pid str = .ts_pid
+                if p_tok != .ts_seq || p_pid != .panel_id { return }
+                .ts_step_busy = true
+                .ts_dispatched = .ts_dispatched + 1
+                .ts_last_disp_tok = p_tok
+                .ts_inflight = .ts_inflight + 1
+                if .ts_inflight > .ts_max_inflight { .ts_max_inflight = .ts_inflight }
+                if Env.track() != "vm" {
+                    let pg = fs_search_page(p_dir, p_off, p_lim, p_tok, p_tok, p_pid).wait
+                    .ts_inflight = .ts_inflight - 1
+                    .ts_inflight_returns = .ts_inflight_returns + 1
+                    .ts_step_busy = false
+                    .TsApplyPage(p_tok, p_pid, p_dir, p_off, pg.ok, pg.next_offset, pg.total, pg.done, pg.error_kind, pg.names_json, pg.isdirs_json, pg.sizes_json, pg.mtimes_json, pg.dirs_join, pg.link_dirs)
                 } else {
-                    .search_label = "子树命中 " + hits.str() + " 项（Esc 退出）"
+                    var v_ok bool = true
+                    var v_errk str = ""
+                    var v_next int = p_off
+                    var v_tot int = 0
+                    var v_done bool = true
+                    var v_names = []
+                    var v_isds = []
+                    var v_szs = []
+                    var v_mts = []
+                    var v_dirs = []
+                    var v_links int = 0
+                    let v_can str = fs.canonical(p_dir)
+                    if v_can == "" {
+                        v_ok = false
+                        v_errk = "denied"
+                    } else {
+                        let v_raw str = fs.read_dir(v_can)
+                        if v_raw == "" {
+                            v_ok = false
+                            v_errk = "denied"
+                        } else {
+                            let v_all List = json.parse(v_raw)
+                            v_tot = v_all.len()
+                            var v_end int = p_off + p_lim
+                            if v_end > v_tot { v_end = v_tot }
+                            var vi int = p_off
+                            while vi < v_end {
+                                let vnm str = "" + v_all[vi]
+                                let vpp str = ts_join_path(v_can, vnm)
+                                let visd bool = file.is_dir(vpp)
+                                let vce str = fs.canonical(vpp)
+                                var vsz int = -1
+                                var vmt int = -1
+                                if vce != "" {
+                                    vsz = file.size(vpp)
+                                    vmt = fs.mtime(vpp)
+                                    if vsz < 0 { vsz = -1 }
+                                    if vmt < 0 { vmt = -1 }
+                                }
+                                v_names.push(vnm)
+                                v_isds.push(visd)
+                                v_szs.push(vsz)
+                                v_mts.push(vmt)
+                                if visd {
+                                    if vce != "" && p15_dir_norm(vce) != p15_dir_norm(vpp) { v_links = v_links + 1 } else { v_dirs.push(vpp) }
+                                }
+                                vi = vi + 1
+                            }
+                            v_next = v_end
+                            v_done = v_end >= v_tot
+                        }
+                    }
+                    .ts_inflight = .ts_inflight - 1
+                    .ts_inflight_returns = .ts_inflight_returns + 1
+                    .ts_step_busy = false
+                    let v_dj str = p15_join_sep(v_dirs, "\u001e")
+                    .TsApplyPage(p_tok, p_pid, p_dir, p_off, v_ok, v_next, v_tot, v_done, v_errk, json.stringify(v_names), json.stringify(v_isds), json.stringify(v_szs), json.stringify(v_mts), v_dj, v_links)
+                }
+                did = did + 1
+                if .ts_state != "running" { break }
+                var t_sl1 int = 0
+                if Env.track() == "vm" { t_sl1 = time.now_ms() } else { t_sl1 = Time.now_ms() }
+                if t_sl1 - t_sl0 >= 20 { break }
+            }
+            .SyncTimerGate()
+        }
+
+        .TsApplyPage(tok int, pid str, dir_p str, off int, ok_v bool, next_off int, tot_v int, done_v bool, errk str, names_json str, isd_json str, sz_json str, mt_json str, djoin str, links_v int) -> {
+            if .ts_state != "running" || tok != .ts_seq || pid != .panel_id || pid != .ts_pid || dir_p != .ts_cur_dir || off != .ts_cur_off {
+                .ts_stale_dropped = .ts_stale_dropped + 1
+                return
+            }
+            .ts_pages_done = .ts_pages_done + 1
+            .ts_last_write_tok = tok
+            if !ok_v {
+                .ts_skipped = .ts_skipped + 1
+                .ts_err_dirs = .ts_err_dirs + 1
+                let was_root bool = (dir_p == .ts_root && off == 0)
+                .ts_cur_dir = ""
+                .ts_cur_off = 0
+                if was_root {
+                    .TsFinish("root_denied")
+                    return
+                }
+            } else {
+                let ns List = json.parse(names_json)
+                let isds List = json.parse(isd_json)
+                let szs List = json.parse(sz_json)
+                let mts List = json.parse(mt_json)
+                var n int = ns.len()
+                if isds.len() < n { n = isds.len() }
+                if szs.len() < n { n = szs.len() }
+                if mts.len() < n { n = mts.len() }
+                var qm str = .ts_q
+                if !.match_case { qm = qm.lower() }
+                var size_on bool = false
+                var date_on bool = false
+                if .ts_min_b >= 0 || .ts_max_b >= 0 { size_on = true }
+                if .ts_min_t >= 0 || .ts_max_t >= 0 { date_on = true }
+                var k int = 0
+                while k < n {
+                    if .ts_scanned >= 60000 { break }
+                    if .ts_hits >= 2000 { break }
+                    .ts_scanned = .ts_scanned + 1
+                    let nm str = "" + ns[k]
+                    let isd bool = isds[k]
+                    let sz int = szs[k]
+                    let mt int = mts[k]
+                    var pass_h bool = true
+                    if !.show_hidden && nm.starts_with(".") { pass_h = false }
+                    var size_ok bool = true
+                    var date_ok bool = true
+                    var attr_bad bool = false
+                    if size_on {
+                        if isd || sz < 0 {
+                            size_ok = false
+                            if sz < 0 && !isd { attr_bad = true }
+                        } else {
+                            if .ts_min_b >= 0 && sz < .ts_min_b { size_ok = false }
+                            if .ts_max_b >= 0 && sz > .ts_max_b { size_ok = false }
+                        }
+                    }
+                    if date_on {
+                        if isd || mt < 0 {
+                            date_ok = false
+                            if mt < 0 && !isd { attr_bad = true }
+                        } else {
+                            if mt < .ts_min_t || mt > .ts_max_t { date_ok = false }
+                        }
+                    }
+                    if attr_bad {
+                        .ts_attr_miss = .ts_attr_miss + 1
+                        .ts_skipped = .ts_skipped + 1
+                    }
+                    var name_ok bool = true
+                    if qm != "" {
+                        if .match_case { name_ok = nm.contains(qm) } else { name_ok = nm.lower().contains(qm) }
+                    }
+                    var kind_ok bool = ts_kind_ok(.filter_kind, nm, isd)
+                    if pass_h && name_ok && size_ok && date_ok && kind_ok && !attr_bad && .ts_hits < 2000 {
+                        let full_p str = ts_join_path(dir_p, nm)
+                        let ex str = ext_of(nm)
+                        .d_name.push(nm)
+                        .d_path.push(full_p)
+                        .d_isdir.push(isd)
+                        .d_size.push(sz)
+                        .d_mtime.push(mt)
+                        .d_ext.push(ex)
+                        .d_type.push(type_label(ex, isd))
+                        .d_hidden.push(hidden_name(nm))
+                        .d_nkey.push(natural_key(nm))
+                        .ts_hits = .ts_hits + 1
+                    }
+                    k = k + 1
+                }
+                .ts_link_skipped = .ts_link_skipped + links_v
+                if .ts_scanned < 60000 && .ts_hits < 2000 {
+                    if djoin != "" {
+                        let dl List = p15_split(djoin, "\u001e")
+                        for subd in dl {
+                            let sd_s str = "" + subd
+                            if sd_s != "" { .ts_dirs.push(sd_s) }
+                        }
+                    }
+                }
+                .ts_cur_off = next_off
+                if done_v || next_off >= tot_v {
+                    .ts_dirs_scanned = .ts_dirs_scanned + 1
+                    .ts_cur_dir = ""
+                    .ts_cur_off = 0
                 }
             }
-            // PLAN-005：自适应内联派发（搜索命中 ≤2000 恒内联；阈值口径
-            // 与导航臂同源）
-            if .d_total <= .inline_cap {
-                .RefreshView()
+            if .ts_first_ms < 0 && .ts_state == "running" {
+                var tf int = 0
+                if Env.track() == "vm" { tf = time.now_ms() } else { tf = Time.now_ms() }
+                .ts_first_ms = tf
+                .ts_first_state = .ts_state
+                .ts_first_pages = .ts_pages_done
+            }
+            .d_total = .ts_hits
+            .d_real_total = .ts_hits
+            .meta_ready = .ts_hits
+            .meta_cursor = .ts_hits
+            .enum_ver = .enum_ver + 1
+            .snap_ver = .snap_ver + 1
+            if .ts_hits >= 2000 { .TsFinish("hit_cap"); return }
+            if .ts_scanned >= 60000 { .TsFinish("scan_cap"); return }
+            if .ts_cur_dir == "" && .ts_dcur >= .ts_dirs.len() {
+                .TsFinish("done")
+                return
+            }
+            .search_label = "搜索中 · 已扫描 " + .ts_scanned.str() + " · 命中 " + .ts_hits.str() + " · 跳过 " + .ts_skipped.str() + "（含子目录）"
+            .RefreshView()
+            .SyncSearchArrays()
+        }
+
+        .TsFinish(reason str) -> {
+            if .ts_state != "running" { return }
+            .ts_stop_reason = reason
+            if reason == "cancelled" { .ts_state = "cancelled" } else { .ts_state = "done" }
+            .ts_dirs = []
+            .ts_dcur = 0
+            .ts_cur_dir = ""
+            .ts_cur_off = 0
+            .ts_queue_released = .ts_queue_released + 1
+            .ts_step_busy = false
+            .d_total = .ts_hits
+            .d_real_total = .ts_hits
+            .d_trunc = (reason == "hit_cap" || reason == "scan_cap")
+            .meta_ready = .ts_hits
+            .meta_cursor = .ts_hits
+            var tdf int = 0
+            if Env.track() == "vm" { tdf = time.now_ms() } else { tdf = Time.now_ms() }
+            .ts_done_ms = tdf
+            var lbl str = ""
+            if reason == "hit_cap" {
+                lbl = "已停止：达 2000 命中上限 · 已扫描 " + .ts_scanned.str() + " · 命中 " + .ts_hits.str() + " 项 · 跳过 " + .ts_skipped.str() + " 项（请收敛条件）"
             } else {
-                .pending_refresh = true
+                if reason == "scan_cap" {
+                    lbl = "已停止：扫描达 60000 条上限 · 已扫描 " + .ts_scanned.str() + " · 命中 " + .ts_hits.str() + " 项 · 跳过 " + .ts_skipped.str() + " 项（请缩小范围）"
+                } else {
+                    if reason == "root_denied" {
+                        lbl = "搜索停止：根目录不可读 · 已扫描 " + .ts_scanned.str() + " · 命中 " + .ts_hits.str() + " 项 · 跳过 " + .ts_skipped.str() + " 项"
+                    } else {
+                        if reason == "cancelled" {
+                            lbl = "搜索已取消（保留已命中 " + .ts_hits.str() + " 项） · 已扫描 " + .ts_scanned.str() + " · 跳过 " + .ts_skipped.str() + " 项"
+                        } else {
+                            lbl = "搜索完成 · 已扫描 " + .ts_scanned.str() + " · 命中 " + .ts_hits.str() + " 项 · 跳过 " + .ts_skipped.str() + " 项（含子目录，Esc 退出）"
+                        }
+                    }
+                }
             }
-            .PreviewRun()
-            }
-        
+            if .ts_err_dirs > 0 { lbl = lbl + "（含 " + .ts_err_dirs.str() + " 个目录拒读/不可读未覆盖）" }
+            if .ts_filter_note != "" { lbl = lbl + " · " + .ts_filter_note }
+            .search_label = lbl
+            .item_count_str = lbl
+            .RefreshView()
+            .SyncSearchArrays()
+            .TsSaveSession()
+            .SyncTimerGate()
+        }
+
+        .SearchCancel -> {
+            if Env.track() == "vue" { return }
+            .SearchEnsureSide()
+            if .ts_state != "running" { return }
+            .ts_gen = .ts_gen + 1
+            .ts_seq = .ts_gen
+            .ts_invalidations = .ts_invalidations + 1
+            .TsFinish("cancelled")
+            .toast_kind = "info"
+            .toast_msg = "已取消递归搜索遍历，保留已命中 " + .ts_hits.str() + " 项"
         }
 
         .ExitTreeSearch -> {
-            let back str = .search_origin
+            if Env.track() == "vue" {
+                .search_mode = false
+                .search_label = ""
+                .RefreshView()
+                return
+            }
+            .SearchEnsureSide()
+            var back str = .search_origin
+            if back == "" { back = .ts_root }
+            .SearchAbortCurrent("exit")
             .search_mode = false
             .search_origin = ""
             .search_label = ""
+            .search_q = ""
+            .SyncTimerGate()
             if back != "" {
                 .NavTo(back)
             } else {
-                .NavTo(.current_path)
+                .RefreshView()
+                .SyncSearchArrays()
             }
-        
+        }
+
+        .SetSearch(q) -> {
+            .ResetSelection()
+            .SearchEnsureSide()
+            .search_q = q
+            if .search_scope == "tree" && q != "" && Env.track() != "vue" {
+                .RunTreeSearch()
+                return
+            }
+            if .search_mode || .ts_state == "running" {
+                var back_q str = .search_origin
+                if back_q == "" {
+                    back_q = .ts_root
+                }
+                if back_q == "" {
+                    back_q = .current_path
+                }
+                .SearchAbortCurrent("cleared")
+                .search_mode = false
+                .search_origin = ""
+                .search_label = ""
+                .search_q = q
+                .NavTo(back_q)
+                .SyncSearchArrays()
+                return
+            }
+            .search_mode = false
+            .search_label = ""
+            .RefreshView()
+            .SyncSearchArrays()
+        }
+
+        .SetTsFilter(which str, val str) -> {
+            if which == "smin" { .ts_smin = val }
+            if which == "smax" { .ts_smax = val }
+            if which == "dfrom" { .ts_dfrom = val }
+            if which == "dto" { .ts_dto = val }
+            if which == "plim" { .ts_page_limit = p15_parse_int(val, 200, 50, 500) }
+        }
+
+        .SetTsSmin(v str) -> {
+            .SetTsFilter("smin", v)
+        }
+
+        .SetTsSmax(v str) -> {
+            .SetTsFilter("smax", v)
+        }
+
+        .SetTsDfrom(v str) -> {
+            .SetTsFilter("dfrom", v)
+        }
+
+        .SetTsDto(v str) -> {
+            .SetTsFilter("dto", v)
+        }
+
+        .ApplyTsFilters -> {
+            if .search_scope == "tree" && .search_q != "" {
+                .RunTreeSearch()
+            } else {
+                .toast_kind = "info"
+                .toast_msg = "请先切换到「含子目录」范围并输入名称关键词"
+            }
+        }
+
+        .JobSetState(st str) -> {
+            .job_state = st
+            .job_state_label = job_state_label_of(st)
+            if st == "failed" { .job_last_status = "partial_failure" } else { .job_last_status = st }
+        }
+
+        .JobRecount -> {
+            var ok_n int = 0
+            var fail_n int = 0
+            var sk_n int = 0
+            var lines_l = []
+            var i int = 0
+            while i < .ji_state.len() {
+                let st_i str = .ji_state[i]
+                if st_i == "ok" { ok_n = ok_n + 1 } else {
+                    if st_i == "fail" { fail_n = fail_n + 1 }
+                }
+                if st_i == "skipped" { sk_n = sk_n + 1 }
+                let ln_i str = .ji_line[i]
+                if ln_i != "" { lines_l.push(ln_i) }
+                i = i + 1
+            }
+            .job_ok_count = ok_n
+            .job_fail_count = fail_n
+            .job_unexec_count = .job_total_count - ok_n - fail_n
+            if .job_ok_count + .job_fail_count + .job_unexec_count != .job_total_count {
+                .job_sum_mismatch = .job_sum_mismatch + 1
+            }
+            .paste_done = ok_n
+            .paste_failed = fail_n
+            .paste_skipped = sk_n
+            .job_done_count = ok_n
+            .xfer_item_results = lines_l
+            .xfer_report_text = join_text_lines(lines_l)
+            if .job_state != "done" && .job_state != "partial_failure" && .job_state != "failed" && .job_state != "cancelled" {
+                .x_label = "后台任务 · " + .job_state_label + " 成功 " + ok_n.str() + " 失败 " + fail_n.str() + " 未执行 " + .job_unexec_count.str() + "/" + .job_total_count.str() + "（目标：" + dir_disp_name(.job_target_dir) + "）"
+            }
+        }
+
+        .StartJob -> {
+            if .cross_busy || .x_active || .job_state == "queued" || .job_state == "running" || .job_state == "waiting_conflict" || .job_state == "cancelling" {
+                .toast_kind = "info"
+                .toast_msg = "后台任务进行中，请等待完成或取消后再提交（新任务未覆盖进行中任务）"
+                return
+            }
+            if .job_queue.len() == 0 {
+                .job_last_status = "rejected_source"
+                .job_state = "rejected_source"
+                .toast_kind = "info"
+                .toast_msg = "未选择要传输的项目"
+                return
+            }
+            if .job_queue.len() > 500 {
+                .JobSetState("rejected_over_500")
+                .toast_kind = "error"
+                .toast_msg = "批量传输上限 500 项（当前 " + .job_queue.len().str() + " 项），未执行且未截断"
+                return
+            }
+            if .xfer_target_dir == "" {
+                .JobSetState("rejected_target")
+                .toast_kind = "error"
+                .toast_msg = "目标目录为空，已安全拒绝"
+                return
+            }
+            var t_items = []
+            var ad_l = [.xfer_target_dir]
+            var i0 int = 0
+            while i0 < .job_queue.len() {
+                let qi0 = .job_queue[i0]
+                var qn str = qi0.name
+                if qn == "" { qn = base_name(qi0.path) }
+                var qop str = "copy"
+                if qi0.op == "cut" || qi0.op == "move" { qop = "cut" }
+                t_items.push({ path: qi0.path, name: qn, op: qop })
+                if qop == "cut" {
+                    let par0 str = parent_of(qi0.path)
+                    if par0 != "" && !list_has(ad_l, par0) { ad_l.push(par0) }
+                }
+                i0 = i0 + 1
+            }
+            .task_items = t_items
+            .job_target_dir = .xfer_target_dir
+            .job_is_cb = .job_from_clipboard
+            .job_seq = .job_seq + 1
+            .job_id = "job-" + .job_seq.str()
+            .ji_state = []
+            .ji_dst = []
+            .ji_err = []
+            .ji_line = []
+            .ji_src_kept = []
+            .ji_exec_n = []
+            var init_i int = 0
+            while init_i < .task_items.len() {
+                .ji_state.push("queued")
+                .ji_dst.push(ts_join_path(.job_target_dir, .task_items[init_i].name))
+                .ji_err.push("")
+                .ji_line.push("")
+                .ji_src_kept.push(true)
+                .ji_exec_n.push(0)
+                init_i = init_i + 1
+            }
+            .xfer_affect_dirs = ad_l
+            .job_total_count = .task_items.len()
+            .paste_i = 0
+            .paste_done = 0
+            .paste_failed = 0
+            .paste_skipped = 0
+            .paste_renamed = 0
+            .paste_all_choice = ""
+            .paste_conflict_apply_all = false
+            .paste_conflict_open = false
+            .job_cancel_req = false
+            .job_cancel_marked = 0
+            .job_inflight = 0
+            .job_conflict_idx = -1
+            .job_retry_count = 0
+            .job_disk_checked = 0
+            .job_disk_dst_exists = 0
+            .job_disk_ok_missing = 0
+            .job_cut_src_missing = 0
+            .job_card_open = true
+            .job_restored = false
+            .JobRecount()
+            .JobSetState("queued")
+            .cross_busy = true
+            .job_next_hint = "任务已提交，源清单与目标已固定：" + .job_target_dir + "（切目录/换侧/收起面板不影响本任务）"
+            .JobSaveJournal()
+            .SyncTimerGate()
+            .JobStep()
+        }
+
+        .JobExecItem(k int, choice str) -> {
+            if k < 0 || k >= .task_items.len() || k >= .ji_state.len() { return }
+            let q_it = .task_items[k]
+            let src_p str = q_it.path
+            let nm str = q_it.name
+            let op_v str = q_it.op
+            let fixed_dst str = .job_target_dir
+            var r_ok bool = false
+            var r_err str = ""
+            var r_dst str = ts_join_path(fixed_dst, nm)
+            var r_sk bool = false
+            var r_rn bool = false
+            var r_cf bool = false
+            var r_kept bool = false
+            var stale_ab bool = false
+            .ji_state[k] = "running"
+            .ji_exec_n[k] = .ji_exec_n[k] + 1
+            if Env.track() != "vm" {
+                let j_tok int = .job_seq
+                .job_inflight = .job_inflight + 1
+                let r = fs_transfer_item(src_p, fixed_dst, nm, op_v, choice, j_tok).wait
+                .job_inflight = .job_inflight - 1
+                .job_inflight_returns = .job_inflight_returns + 1
+                if j_tok != .job_seq {
+                    stale_ab = true
+                } else {
+                    r_ok = r.ok
+                    r_err = r.error
+                    r_dst = r.dst_path
+                    r_sk = r.skipped
+                    r_rn = r.renamed
+                    r_cf = r.conflict
+                    r_kept = r.src_kept
+                }
+            } else {
+                var vtarg str = fs.join(fixed_dst, nm)
+                var vrn bool = false
+                if choice == "keepboth" && file.exists(vtarg) {
+                    var vn int = 2
+                    var vc str = fs.join(fixed_dst, keepboth_candidate(nm, vn))
+                    while file.exists(vc) && vn < 100 { vn = vn + 1; vc = fs.join(fixed_dst, keepboth_candidate(nm, vn)) }
+                    if file.exists(vc) {
+                        r_cf = true
+                        r_err = "无法生成未占用名称"
+                    } else {
+                        vtarg = vc
+                        vrn = true
+                    }
+                }
+                if r_err == "" {
+                    r_dst = vtarg
+                    r_kept = file.exists(src_p)
+                    if !file.exists(src_p) {
+                        r_err = "源文件不存在"
+                    } else {
+                        if file.is_dir(src_p) && inside_source(src_p, vtarg) {
+                            r_err = "不能将文件夹放入自身内部: " + nm
+                        } else {
+                            if same_path(src_p, vtarg) {
+                                r_err = "源与目标为同一路径，已安全拦截: " + nm
+                            } else {
+                                var sk_guard bool = false
+                                if op_v == "cut" {
+                                    if volume_root_of(src_p) != volume_root_of(fixed_dst) { r_err = "跨卷移动不受支持，已安全拒绝"; sk_guard = true }
+                                }
+                                if r_err == "" && file.exists(vtarg) {
+                                    if choice == "ask" { r_cf = true; sk_guard = true }
+                                    if choice == "skip" { r_sk = true; r_err = "冲突跳过（未写入）"; sk_guard = true }
+                                    if choice != "overwrite" && !r_sk && !r_cf { r_cf = true; r_err = "已存在同名项目: " + nm; sk_guard = true }
+                                    if choice == "overwrite" && (file.is_dir(vtarg) || file.is_dir(src_p)) { r_cf = true; r_err = "涉及文件夹的同名项拒绝直接覆盖"; sk_guard = true }
+                                }
+                                if !sk_guard {
+                                    if op_v == "cut" {
+                                        var mv_err bool = false
+                                        try {
+                                            fs.rename(src_p, vtarg)
+                                        } catch {
+                                            mv_err = true
+                                        }
+                                        if mv_err || file.exists(src_p) || !file.exists(vtarg) {
+                                            if choice == "overwrite" && file.exists(src_p) && file.exists(vtarg) && !file.is_dir(vtarg) {
+                                                try {
+                                                    fs.delete(vtarg)
+                                                } catch {
+                                                }
+                                                try {
+                                                    fs.rename(src_p, vtarg)
+                                                } catch {
+                                                }
+                                            }
+                                        }
+                                        if file.exists(src_p) || !file.exists(vtarg) {
+                                            r_err = "移动失败（权限被拒绝）"
+                                            r_kept = file.exists(src_p)
+                                            r_cf = file.exists(vtarg)
+                                        } else {
+                                            r_ok = true
+                                        }
+                                    } else {
+                                        var cp_err bool = false
+                                        try {
+                                            fs.copy_recursive(src_p, vtarg)
+                                        } catch {
+                                            cp_err = true
+                                        }
+                                        if cp_err || !file.exists(vtarg) {
+                                            r_err = "复制失败（权限被拒绝）"
+                                            r_kept = file.exists(src_p)
+                                        } else {
+                                            r_ok = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                r_rn = vrn
+            }
+            if stale_ab {
+                .job_stale_dropped = .job_stale_dropped + 1
+                return
+            }
+            if r_cf && choice == "ask" && !r_ok {
+                .ji_state[k] = "waiting_conflict"
+                .job_conflict_idx = k
+                .JobSetState("waiting_conflict")
+                .paste_conflict_open = true
+                .paste_conflict_name = nm
+                .job_next_hint = "等待冲突决定：覆盖 / 跳过 / 保留两者（未获明确覆盖决定前旧目标不变）"
+                .JobRecount()
+                .SyncTimerGate()
+                return
+            }
+            if r_ok {
+                .ji_state[k] = "ok"
+                .ji_dst[k] = r_dst
+                .ji_err[k] = ""
+                .ji_src_kept[k] = r_kept
+                .ji_line[k] = "ok: " + nm + " -> " + r_dst
+                if r_rn { .paste_renamed = .paste_renamed + 1 }
+            } else {
+                if r_sk {
+                    .ji_state[k] = "skipped"
+                    .ji_line[k] = "skip: " + nm + " — " + r_err
+                } else {
+                    .ji_state[k] = "fail"
+                    .ji_line[k] = "fail: " + nm + " — " + r_err
+                }
+                .ji_dst[k] = r_dst
+                .ji_err[k] = r_err
+                .ji_src_kept[k] = r_kept
+            }
+        }
+
+        .JobStep -> {
+            .job_step_runs = .job_step_runs + 1
+            if .job_inflight > 0 { return }
+            if .job_cancel_req || .job_state == "cancelling" {
+                .JobFinalize(true)
+                return
+            }
+            if .job_state == "queued" { .JobSetState("running") }
+            if .job_state != "running" { return }
+            var t_j0 int = 0
+            if Env.track() == "vm" { t_j0 = time.now_ms() } else { t_j0 = Time.now_ms() }
+            var n_j int = 0
+            while .job_state == "running" && !.job_cancel_req && n_j < 4 {
+                while .paste_i < .ji_state.len() && ("" + .ji_state[.paste_i]) != "queued" {
+                    .paste_i = .paste_i + 1
+                }
+                if .paste_i >= .task_items.len() || .paste_i >= .ji_state.len() { break }
+                if n_j > 0 {
+                    var t_j1 int = 0
+                    if Env.track() == "vm" { t_j1 = time.now_ms() } else { t_j1 = Time.now_ms() }
+                    if t_j1 - t_j0 >= 25 { break }
+                }
+                let k int = .paste_i
+                var ch_eff str = ""
+                if .paste_conflict_apply_all && .paste_all_choice != "" {
+                    ch_eff = .paste_all_choice
+                } else {
+                    if .job_conflict_policy == "ask" { ch_eff = "ask" }
+                    if .job_conflict_policy == "reject" { ch_eff = "reject" }
+                    if .job_conflict_policy == "overwrite" || .job_conflict_policy == "keepboth" || .job_conflict_policy == "skip" { ch_eff = .job_conflict_policy }
+                    if ch_eff == "" {
+                        if Env.track() == "vm" { ch_eff = "ask" } else { ch_eff = "reject" }
+                    }
+                }
+                .JobExecItem(k, ch_eff)
+                if .job_state == "waiting_conflict" { break }
+                .paste_i = k + 1
+                n_j = n_j + 1
+                .JobRecount()
+            }
+            .JobRecount()
+            if .job_cancel_req || .job_state == "cancelling" {
+                .JobFinalize(true)
+                return
+            }
+            if .job_state == "running" && .paste_i >= .task_items.len() {
+                .JobFinalize(false)
+                return
+            }
+            if .job_state != "waiting_conflict" {
+                .JobSaveJournal()
+            }
+            .SyncTimerGate()
+        }
+
+        .JobFinalize(cancelled_v bool) -> {
+            if .job_state == "done" || .job_state == "partial_failure" || .job_state == "failed" || .job_state == "cancelled" { return }
+            if cancelled_v {
+                var ci int = 0
+                while ci < .ji_state.len() {
+                    let cst str = .ji_state[ci]
+                    if cst != "ok" && cst != "fail" && cst != "skipped" {
+                        .ji_state[ci] = "cancelled"
+                        .ji_err[ci] = "任务取消未执行"
+                        .ji_line[ci] = "cancel: " + ("" + .task_items[ci].name) + " — 任务取消未执行"
+                        .ji_dst[ci] = ts_join_path(.job_target_dir, "" + .task_items[ci].name)
+                        .job_cancel_marked = .job_cancel_marked + 1
+                    }
+                    ci = ci + 1
+                }
+            }
+            .JobRecount()
+            if cancelled_v {
+                .JobSetState("cancelled")
+            } else {
+                if .job_fail_count == 0 { .JobSetState("done") } else {
+                    if .job_ok_count == 0 { .JobSetState("failed") } else { .JobSetState("partial_failure") }
+                }
+            }
+            .cross_busy = false
+            .x_active = false
+            .paste_conflict_open = false
+            .job_conflict_idx = -1
+            .job_cancel_req = false
+            var first_err_f str = ""
+            var fe_i int = 0
+            while fe_i < .ji_err.len() {
+                if ("" + .ji_state[fe_i]) == "fail" && first_err_f == "" { first_err_f = "" + .ji_err[fe_i] }
+                fe_i = fe_i + 1
+            }
+            let sm str = .job_state_label + "：成功 " + .job_ok_count.str() + " · 失败 " + .job_fail_count.str() + " · 未执行 " + .job_unexec_count.str() + "（共 " + .job_total_count.str() + "，目标 " + dir_disp_name(.job_target_dir) + "）"
+            .job_summary = sm
+            .x_label = sm
+            if .job_fail_count > 0 {
+                .toast_kind = "error"
+                .job_next_hint = "可点「重试失败项」仅重放 " + .job_fail_count.str() + " 个失败项（重查冲突，已成功项不重跑）；首错：" + first_err_f
+            } else {
+                if .job_state == "cancelled" {
+                    .toast_kind = "info"
+                    .job_next_hint = "取消完成：未执行项源未改动、已完成项保留在目标目录；可关闭任务卡或重新提交"
+                } else {
+                    .toast_kind = "success"
+                    .job_next_hint = "全部项目已落盘核验，可关闭任务卡继续工作"
+                }
+            }
+            .toast_msg = sm
+            if .job_is_cb && .clipboard_op == "cut" && .job_fail_count == 0 && .job_unexec_count == 0 {
+                .clipboard_op = ""
+                .clipboard_label = ""
+                .paste_queue = []
+            }
+            .refresh_pending_task = (.job_ok_count > 0)
+            .JobSaveJournal()
+            .SyncTimerGate()
+        }
+
+        .JobRetryFailed -> {
+            if .cross_busy || .job_state == "queued" || .job_state == "running" || .job_state == "cancelling" || .job_state == "waiting_conflict" {
+                .toast_kind = "info"
+                .toast_msg = "任务进行中，不能重试"
+                return
+            }
+            var n_rt int = 0
+            var first_q int = -1
+            var i int = 0
+            while i < .ji_state.len() {
+                if ("" + .ji_state[i]) == "fail" {
+                    .ji_state[i] = "queued"
+                    .ji_err[i] = ""
+                    .ji_line[i] = "retry: " + ("" + .task_items[i].name) + "（排队重试）"
+                    if first_q < 0 { first_q = i }
+                    n_rt = n_rt + 1
+                }
+                i = i + 1
+            }
+            if n_rt == 0 {
+                .toast_kind = "info"
+                .toast_msg = "没有失败项可重试（已成功项不重放）"
+                return
+            }
+            .job_retry_count = .job_retry_count + 1
+            .job_cancel_req = false
+            .job_cancel_marked = 0
+            .paste_i = first_q
+            .job_card_open = true
+            .JobSetState("queued")
+            .JobRecount()
+            .cross_busy = true
+            .job_next_hint = "仅重放 " + n_rt.str() + " 个失败项并重新检查冲突，已成功项不重复执行"
+            .toast_kind = "info"
+            .toast_msg = "开始重试 " + n_rt.str() + " 个失败项"
+            .JobSaveJournal()
+            .SyncTimerGate()
+            .JobStep()
+        }
+
+        .JobSetConflictPolicy(p str) -> {
+            if p != "host" && p != "ask" && p != "reject" && p != "overwrite" && p != "keepboth" && p != "skip" {
+                .toast_kind = "info"
+                .toast_msg = "未知冲突策略: " + p
+                return
+            }
+            .job_conflict_policy = p
+            .toast_kind = "info"
+            .toast_msg = "文件任务冲突策略已设为 " + p
+        }
+
+        .CycleConflictPolicy -> {
+            if .job_conflict_policy == "host" { .job_conflict_policy = "ask" } else {
+                if .job_conflict_policy == "ask" { .job_conflict_policy = "reject" } else { .job_conflict_policy = "host" }
+            }
+            .toast_kind = "info"
+            .toast_msg = "冲突策略: " + .job_conflict_policy
+        }
+
+        .JobDismiss -> {
+            .job_card_open = false
+            if .job_state != "queued" && .job_state != "running" && .job_state != "cancelling" { .x_label = "" }
+        }
+
+        .JobSaveJournal -> {
+            var recs = []
+            var i int = 0
+            while i < .task_items.len() {
+                recs.push({ p: .task_items[i].path, n: .task_items[i].name, o: .task_items[i].op, s: .ji_state[i], d: .ji_dst[i], e: .ji_err[i] })
+                i = i + 1
+            }
+            let jstr str = json.stringify({ seq: .job_seq, id: .job_id, state: .job_state, target: .job_target_dir, total: .job_total_count, items: recs })
+            storage.set("fileman.job_journal", jstr)
+            .job_journal_raw = jstr
+            .job_journal_saved = .job_journal_saved + 1
+        }
+
+        .JobRestoreVerify -> {
+            var rawj str = storage.get("fileman.job_journal")
+            if rawj == "" { rawj = .job_journal_raw }
+            .job_journal_pending = false
+            if rawj == "" {
+                .job_restored = true
+                return
+            }
+            let js = json.parse(rawj)
+            let jseq int = js.seq
+            let jid str = js.id
+            let jst str = js.state
+            let jtgt str = js.target
+            var t_items = []
+            var jist = []
+            var jidst = []
+            var jier = []
+            var jistk = []
+            var jiln = []
+            var jiex = []
+            var dst_paths = []
+            let items_l List = js.items
+            for it in items_l {
+                let jp str = "" + it.p
+                let jn str = "" + it.n
+                let jo str = "" + it.o
+                let js_s str = "" + it.s
+                var jd str = "" + it.d
+                if jd == "" { jd = ts_join_path(jtgt, jn) }
+                let je str = "" + it.e
+                t_items.push({ path: jp, name: jn, op: jo })
+                var mapped str = "cancelled"
+                if js_s == "ok" { mapped = "ok" } else {
+                    if js_s == "fail" { mapped = "fail" } else { if js_s == "skipped" { mapped = "skipped" } }
+                }
+                jist.push(mapped)
+                jidst.push(jd)
+                jier.push(je)
+                jistk.push(true)
+                if mapped == "ok" || mapped == "fail" { jiex.push(1) } else { jiex.push(0) }
+                if mapped == "ok" {
+                    jiln.push("ok: " + jn + " -> " + jd)
+                } else {
+                    if mapped == "fail" { jiln.push("fail: " + jn + " — " + je) }
+                    else {
+                        if mapped == "skipped" { jiln.push("skip: " + jn + " — " + je) } else { jiln.push("cancel: " + jn + " — 重启中断未执行") }
+                    }
+                }
+                dst_paths.push(jd)
+            }
+            let n_rest int = t_items.len()
+            .task_items = t_items
+            .ji_state = jist
+            .ji_dst = jidst
+            .ji_err = jier
+            .ji_src_kept = jistk
+            .ji_line = jiln
+            .ji_exec_n = jiex
+            .job_seq = jseq
+            .job_id = jid
+            .job_target_dir = jtgt
+            .xfer_target_dir = jtgt
+            .job_total_count = n_rest
+            .job_from_clipboard = false
+            .job_is_cb = false
+            .cross_busy = false
+            .job_cancel_req = false
+            .job_inflight = 0
+            var nonterm bool = (jst != "done" && jst != "partial_failure" && jst != "failed" && jst != "cancelled")
+            if nonterm {
+                .JobSetState("cancelled")
+            } else {
+                .JobSetState(jst)
+            }
+            .job_state_label = .job_state_label + "（重启恢复，未自动续传）"
+            // 盘上核验：所有项目标落点存在性一次批量往返；未执行 cut 项源存在性再核验一次
+            let vpj str = json.stringify(dst_paths)
+            var ex_list = []
+            if Env.track() != "vm" {
+                let vr = fs_verify_paths(vpj).wait
+                ex_list = json.parse(vr.exists_json)
+            } else {
+                for dpv in dst_paths {
+                    ex_list.push(file.exists("" + dpv))
+                }
+            }
+            var checked int = 0
+            var dst_ex int = 0
+            var ok_miss int = 0
+            var i int = 0
+            while i < n_rest {
+                var eb bool = false
+                if i < ex_list.len() { let ebi bool = ex_list[i]; eb = ebi }
+                if eb { dst_ex = dst_ex + 1 }
+                if ("" + .ji_state[i]) == "ok" && !eb { ok_miss = ok_miss + 1 }
+                checked = checked + 1
+                i = i + 1
+            }
+            var cut_srcs = []
+            var cut_idx = []
+            i = 0
+            while i < n_rest {
+                if ("" + .ji_state[i]) != "ok" && ("" + .task_items[i].op) == "cut" {
+                    cut_srcs.push("" + .task_items[i].path)
+                    cut_idx.push(i)
+                }
+                i = i + 1
+            }
+            var cut_miss int = 0
+            if cut_srcs.len() > 0 {
+                var cs_ex = []
+                if Env.track() != "vm" {
+                    let vrc = fs_verify_paths(json.stringify(cut_srcs)).wait
+                    cs_ex = json.parse(vrc.exists_json)
+                } else {
+                    for cpv in cut_srcs {
+                        cs_ex.push(file.exists("" + cpv))
+                    }
+                }
+                var ci int = 0
+                while ci < cs_ex.len() {
+                    let ceb bool = cs_ex[ci]
+                    if !ceb { cut_miss = cut_miss + 1 }
+                    ci = ci + 1
+                }
+            }
+            .job_disk_checked = checked
+            .job_disk_dst_exists = dst_ex
+            .job_disk_ok_missing = ok_miss
+            .job_cut_src_missing = cut_miss
+            .job_card_open = (n_rest > 0)
+            .job_restored = true
+            .JobRecount()
+            .job_summary = "重启核验 · " + .job_state_label + "：记录成功 " + .job_ok_count.str() + " · 失败 " + .job_fail_count.str() + " · 未执行 " + .job_unexec_count.str() + " · 盘上落点存在 " + dst_ex.str() + "/" + checked.str()
+            .x_label = .job_summary
+            .job_next_hint = "进程退出后未自动续传；已完成落点与未执行源已按盘上结果核验，可对失败项手动重试"
+            .refresh_pending_task = false
+            .SyncTimerGate()
+        }
+
+        .Scen016WarmAll(wdir str) -> {
+            // 体外预热专用：让搜索/任务各真实分支与后端路由在预热趟实际执行并落缓存
+            let subd str = ts_join_path(wdir, "s")
+            let dstd str = ts_join_path(wdir, "d")
+            .NavTo(wdir)
+            if .search_scope != "tree" {
+                .ScopeToggle()
+            }
+            .SetTsFilter("plim", "50")
+            .SetSearch("w-a")
+            .SearchStep()
+            .TsApplyPage(0, "P-L", .ts_cur_dir, 0, true, 0, 0, true, "", "[]", "[]", "[]", "[]", "", 0)
+            .SearchCancel()
+            .SetSearch("w-a")
+            var g1 int = 0
+            while .ts_state == "running" && g1 < 40 {
+                .SearchStep()
+                g1 = g1 + 1
+            }
+            .ToggleCase()
+            g1 = 0
+            while .ts_state == "running" && g1 < 40 {
+                .SearchStep()
+                g1 = g1 + 1
+            }
+            .SetKind("文档")
+            g1 = 0
+            while .ts_state == "running" && g1 < 40 {
+                .SearchStep()
+                g1 = g1 + 1
+            }
+            .ApplyTsFilters()
+            .ExitTreeSearch()
+            .SetKind("全部")
+            // 后台任务 ask 冲突（overwrite/skip/keepboth）与完成分支
+            .JobSetConflictPolicy("ask")
+            .job_queue = [
+                { path: ts_join_path(subd, "w-a0.txt"), name: "w-a0.txt", op: "copy" },
+                { path: ts_join_path(subd, "w-c0.txt"), name: "w-c0.txt", op: "cut" },
+                { path: ts_join_path(subd, "w-a1.txt"), name: "w-a1.txt", op: "copy" },
+                { path: ts_join_path(subd, "w-a2.txt"), name: "w-a2.txt", op: "cut" }
+            ]
+            .job_from_clipboard = false
+            .job_op_kind = "copy"
+            .xfer_target_dir = dstd
+            .StartJob()
+            var g2 int = 0
+            while (.job_state == "running" || .job_state == "queued" || .job_state == "waiting_conflict" || .job_state == "cancelling") && g2 < 30 {
+                if .job_state == "waiting_conflict" {
+                    if g2 == 0 || .ji_state[0] == "ok" {
+                        .PasteConflictResolve("overwrite")
+                    } else {
+                        if .job_conflict_idx == 0 {
+                            .PasteConflictResolve("overwrite")
+                        } else {
+                            if g2 % 3 == 0 {
+                                .PasteConflictResolve("keepboth")
+                            } else {
+                                .PasteConflictResolve("skip")
+                            }
+                        }
+                    }
+                } else {
+                    .JobStep()
+                }
+                g2 = g2 + 1
+            }
+            // 取消 + 失败重试路径
+            .JobSetConflictPolicy("reject")
+            .job_queue = [
+                { path: ts_join_path(subd, "w-c1.txt"), name: "w-c1.txt", op: "cut" },
+                { path: ts_join_path(subd, "w-c2.txt"), name: "w-c2.txt", op: "cut" },
+                { path: ts_join_path(subd, "w-a3.txt"), name: "w-a3.txt", op: "copy" },
+                { path: ts_join_path(subd, "w-a4.txt"), name: "w-a4.txt", op: "copy" },
+                { path: ts_join_path(subd, "w-a5.txt"), name: "w-a5.txt", op: "copy" }
+            ]
+            .job_from_clipboard = false
+            .xfer_target_dir = dstd
+            .StartJob()
+            .XferCancel()
+            .JobStep()
+            .XferCancel()
+            .JobStep()
+            .JobRetryFailed()
+            var g3 int = 0
+            while (.job_state == "running" || .job_state == "queued" || .job_state == "cancelling") && g3 < 20 {
+                .JobStep()
+                g3 = g3 + 1
+            }
+            .JobSetConflictPolicy("host")
+            .JobRetryFailed()
+            .JobDismiss()
+            .JobRestoreVerify()
+            .PasteConflictToggleAll()
+            .PasteConflictToggleAll()
+            .CycleConflictPolicy()
+            .JobSetConflictPolicy("host")
+            .diag_str1 = json.stringify({ warm_ok: true, s: .ts_state, j: .job_state })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .Scen016Snap -> {
+            .diag_str1 = json.stringify({
+                ts_state: .ts_state, ts_seq: .ts_seq, ts_gen: .ts_gen, ts_pid: .ts_pid, ts_root: .ts_root, ts_q: .ts_q,
+                search_q: .search_q, search_scope: .search_scope, search_mode: .search_mode, search_origin: .search_origin,
+                search_label: .search_label, ts_stop: .ts_stop_reason, ts_scanned: .ts_scanned, ts_hits: .ts_hits,
+                ts_skipped: .ts_skipped, ts_err_dirs: .ts_err_dirs, ts_attr_miss: .ts_attr_miss,
+                ts_pages: .ts_pages_done, ts_dirs_sc: .ts_dirs_scanned, ts_links: .ts_link_skipped,
+                ts_disp: .ts_dispatched, ts_last_disp_tok: .ts_last_disp_tok,
+                ts_stale_drop: .ts_stale_dropped, ts_stale_writes: .ts_stale_writes, ts_last_write_tok: .ts_last_write_tok,
+                ts_inflight: .ts_inflight, ts_inflight_ret: .ts_inflight_returns, ts_max_inflight: .ts_max_inflight,
+                ts_q_rel: .ts_queue_released, ts_inv: .ts_invalidations, ts_close_cancel: .ts_close_cancel, ts_runs: .ts_runs,
+                ts_first_ms: .ts_first_ms, ts_done_ms: .ts_done_ms, ts_first_state: .ts_first_state, ts_first_pages: .ts_first_pages,
+                ts_smin: .ts_smin, ts_smax: .ts_smax, ts_dfrom: .ts_dfrom, ts_dto: .ts_dto, ts_fnote: .ts_filter_note,
+                ts_dirs_len: .ts_dirs.len(), ts_cur_dir: .ts_cur_dir, ts_dcur: .ts_dcur, ts_cur_off: .ts_cur_off, l_dseq: .l_dir_load_seq, r_dseq: .r_dir_load_seq,
+                d_total: .d_total, view_total: .view_total, d_trunc: .d_trunc, enum_calls: .enum_calls,
+                d_path: .d_path, d_name: .d_name, d_size: .d_size, d_mtime: .d_mtime,
+                fv: .files_view, sel_count: .sel_count, sel_paths: .sel_paths,
+                cur_path: .current_path, active_side: .active_side, panel_id: .panel_id, dual_on: .dual_on,
+                l_path: .l_current_path, r_path: .r_current_path, l_sm: .l_search_mode, r_sm: .r_search_mode,
+                l_scope: .l_search_scope, r_scope: .r_search_scope, l_q: .l_search_q, r_q: .r_search_q,
+                l_sel_count: .l_sel_count, r_sel_count: .r_sel_count, l_sel_paths: .l_sel_paths, r_sel_paths: .r_sel_paths,
+                job_state: .job_state, job_last_status: .job_last_status, job_state_label: .job_state_label,
+                job_id: .job_id, job_seq: .job_seq, job_total: .job_total_count,
+                job_ok: .job_ok_count, job_fail: .job_fail_count, job_unexec: .job_unexec_count, job_sum_bad: .job_sum_mismatch,
+                job_cancel_req: .job_cancel_req, job_cancel_cnt: .job_cancel_count, job_cancel_marked: .job_cancel_marked,
+                job_inflight: .job_inflight, job_inflight_ret: .job_inflight_returns, job_inflight_cancel: .job_inflight_at_cancel,
+                job_stale_drop: .job_stale_dropped, job_retry_cnt: .job_retry_count, job_conflict_policy: .job_conflict_policy,
+                job_target: .job_target_dir, xfer_target: .xfer_target_dir, task_items: .task_items,
+                ji_state: .ji_state, ji_dst: .ji_dst, ji_err: .ji_err, ji_exec_n: .ji_exec_n, ji_src_kept: .ji_src_kept,
+                job_summary: .job_summary, job_next_hint: .job_next_hint, job_card_open: .job_card_open,
+                job_journal_saved: .job_journal_saved, job_restored: .job_restored,
+                job_disk_checked: .job_disk_checked, job_disk_dst_ex: .job_disk_dst_exists,
+                job_disk_ok_miss: .job_disk_ok_missing, job_cut_src_miss: .job_cut_src_missing,
+                paste_done: .paste_done, paste_failed: .paste_failed, paste_skipped: .paste_skipped,
+                paste_conflict_open: .paste_conflict_open, cross_busy: .cross_busy, x_label: .x_label,
+                tick_count: .tick_count, running: .running, toast_kind: .toast_kind, toast_msg: .toast_msg,
+                dl_open: .downloads_open, dl_err: .downloads_error, dl_items: .download_items, dl_sel: .download_selected
+            })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .Scen016TripleChange(q1 str, q2 str, q3 str, root2 str) -> {
+            // 慢遍历中段：先走 1 步出部分结果，再在同一 handler 内连续改词三次（无 Tick 穿插），随后换根
+            .SetSearch(q1)
+            .SearchStep()
+            let tok1 int = .ts_seq
+            let h1 int = .ts_hits
+            let d1 int = .ts_dispatched
+            .SetSearch(q1 + "zz")
+            let tokA int = .ts_seq
+            let dA int = .ts_dispatched
+            let lastDA int = .ts_last_disp_tok
+            .SetSearch(q2)
+            let tokB int = .ts_seq
+            let dB int = .ts_dispatched
+            .SetSearch(q3)
+            let tokC int = .ts_seq
+            let dC int = .ts_dispatched
+            let lastDC int = .ts_last_disp_tok
+            let sd0 int = .ts_stale_dropped
+            // 迟到旧世代回包（q1 与中间改词 tokA）：伪造大量命中载荷也不得更改当前状态
+            .TsApplyPage(tok1, .panel_id, .ts_root, 0, true, 99999, 99999, false, "", "[]", "[]", "[]", "[]", "", 0)
+            .TsApplyPage(tokA, .panel_id, .ts_cur_dir, .ts_cur_off, true, 88888, 88888, false, "", "[]", "[]", "[]", "[]", "", 0)
+            let sd1 int = .ts_stale_dropped
+            let h_after_late int = .ts_hits
+            let sc_after_late int = .ts_scanned
+            // 换根：真实 NavTo 使当前搜索代际失效；随后再投 tokC 迟到包
+            .NavTo(root2)
+            let ts_seq_after_nav int = .ts_seq
+            let sm_after_nav bool = .search_mode
+            let st_after_nav str = .ts_state
+            let sd_nav0 int = .ts_stale_dropped
+            .TsApplyPage(tokC, .panel_id, .ts_root, 0, true, 77777, 77777, false, "", "[]", "[]", "[]", "[]", "", 0)
+            let sd_nav1 int = .ts_stale_dropped
+            .diag_str1 = json.stringify({
+                tok1: tok1, h1: h1, d1: d1,
+                tokA: tokA, dA: dA, lastDA: lastDA,
+                tokB: tokB, dB: dB, tokC: tokC, dC: dC, lastDC: lastDC,
+                sd0: sd0, sd1: sd1, h_after_late: h_after_late, sc_after_late: sc_after_late,
+                seq_nav: ts_seq_after_nav, sm_nav: sm_after_nav, st_nav: st_after_nav,
+                sd_nav0: sd_nav0, sd_nav1: sd_nav1, inflight: .ts_inflight, cur_path: .current_path,
+                d_path: .d_path, ts_q_rel: .ts_queue_released
+            })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .Scen016CancelSearch -> {
+            // 当前正在进行的搜索：主动取消保留已命中结果；再发迟到旧 tok 包验证零回写与资源释放
+            let tok_c int = .ts_seq
+            let pid_c str = .ts_pid
+            let dp_before str = json.stringify(.d_path)
+            let h_c int = .ts_hits
+            let sc_c int = .ts_scanned
+            let rel_c int = .ts_queue_released
+            let sd_c int = .ts_stale_dropped
+            let ir_c int = .ts_inflight_returns
+            .SearchCancel()
+            let st_c str = .ts_state
+            let mode_c bool = .search_mode
+            let dirs_c int = .ts_dirs.len()
+            let inf_c int = .ts_inflight
+            let rel_c1 int = .ts_queue_released
+            .TsApplyPage(tok_c, pid_c, .ts_root, 0, true, 50000, 50000, false, "", "[]", "[]", "[]", "[]", "", 0)
+            .TsApplyPage(tok_c, "WRONG-PANEL", .ts_root, 0, true, 50000, 50000, false, "", "[]", "[]", "[]", "[]", "", 0)
+            .TsApplyPage(tok_c + 9999, pid_c, .ts_cur_dir, 0, true, 50000, 50000, false, "", "[]", "[]", "[]", "[]", "", 0)
+            .SearchStep()
+            let sd_c1 int = .ts_stale_dropped
+            let dp_after str = json.stringify(.d_path)
+            .diag_str1 = json.stringify({
+                tok_c: tok_c, seq_now: .ts_seq, st: st_c, mode: mode_c, dirs_len: dirs_c, inflight: inf_c,
+                h_c: h_c, h_now: .ts_hits, sc_c: sc_c, sc_now: .ts_scanned,
+                rel0: rel_c, rel1: rel_c1, ir0: ir_c, ir1: .ts_inflight_returns,
+                sd_delta: sd_c1 - sd_c, dp_same: dp_before == dp_after, label: .search_label, reason: .ts_stop_reason,
+                last_write_tok: .ts_last_write_tok
+            })
+            .diag_seq = .diag_seq + 1
+        }
+
+        .Scen016SearchSwitchKeep(l_sub str, r_sub str, q str) -> {
+            // L 搜索进行中切到 R 浏览导航再切回：L 进度/代际不丢，R 浏览不被阻塞也不被搜索覆盖
+            .FocusPaneLeft()
+            .SearchEnsureSide()
+            .SetSearch(q)
+            .SearchStep()
+            .SearchStep()
+            let l_tok int = .ts_seq
+            let l_sc int = .ts_scanned
+            let l_state str = .ts_state
+            let l_pid str = .ts_pid
+            .FocusPaneRight()
+            .SearchEnsureSide()
+            .TsPruneClosed()
+            let r_ts_state str = .ts_state
+            let r_pid str = .ts_pid
+            .NavTo(r_sub)
+            let r_nav_path str = .current_path
+            let r_dtot int = .d_total
+            let r_q_after str = .search_q
+            .FocusPaneLeft()
+            .SearchEnsureSide()
+            let l_back_pid str = .ts_pid
+            let l_back_tok str = .ts_seq.str()
+            let l_back_sc int = .ts_scanned
+            let l_back_state str = .ts_state
+            let l_back_root str = .ts_root
+            // 步进到完成（上限 500 步保护）
+            var guard int = 0
+            while .ts_state == "running" && guard < 500 {
+                .SearchStep()
+                guard = guard + 1
+            }
+            .diag_str1 = json.stringify({
+                l_tok: l_tok, l_sc: l_sc, l_state: l_state, l_pid: l_pid,
+                r_ts_state: r_ts_state, r_pid: r_pid, r_nav_path: r_nav_path, r_dtot: r_dtot, r_q_after: r_q_after,
+                l_back_pid: l_back_pid, l_back_tok_eq: l_back_tok == l_tok.str(), l_back_sc: l_back_sc,
+                l_back_state: l_back_state, l_back_root: l_back_root,
+                fin_state: .ts_state, fin_hits: .ts_hits, fin_pages: .ts_pages_done, d_path: .d_path,
+                r_still_path: .r_current_path, r_sm: .r_search_mode
+            })
+            .diag_seq = .diag_seq + 1
         }
 
         .FavToggleCurrent -> {
@@ -9720,12 +11472,20 @@ if !target_path.contains("demo://") {
             if .current_path == "" || .filter_kind == kind { return }
             .filter_kind = kind
             .ResetSelection()
+            if .search_mode {
+                .RunTreeSearch()
+                return
+            }
             .RefreshView()
         
         }
 
         .ToggleCase -> {
             .match_case = !.match_case
+            if .search_mode && .search_scope == "tree" && .search_q != "" {
+                .RunTreeSearch()
+                return
+            }
             if .search_q != "" {
                 .ResetSelection()
                 .RefreshView()
@@ -9936,30 +11696,6 @@ if !target_path.contains("demo://") {
         .ResetFilters -> {
             .filter_kind = "全部"
             .SetSearch("")
-        
-        }
-
-        .SetSearch(q) -> {
-            .ResetSelection()
-            .search_q = q
-            // PLAN-004：tree 范围 → 递归搜索（逐词重跑——walk native 快）；
-            // 空词退出结果态回当前目录
-            if .search_scope == "tree" {
-                if q != "" {
-                    .RunTreeSearch()
-                } else {
-                    if .search_mode {
-                        .search_mode = false
-                        .search_origin = ""
-                        .search_label = ""
-                        .NavTo(.current_path)
-                    } else {
-                        .RefreshView()
-                    }
-                }
-            } else {
-                .RefreshView()
-            }
         
         }
 
@@ -11515,124 +13251,6 @@ if !target_path.contains("demo://") {
                 .render_cap = keep_cap
                 .scroll_anchor_path = keep_anchor
                 .RefreshView()
-            }
-        }
-
-        .StartJob -> {
-            if .cross_busy || .x_active {
-                .toast_kind = "info"
-                .toast_msg = "传输进行中，请等待完成或取消后再试"
-                return
-            }
-            if .job_queue.len() == 0 {
-                .toast_kind = "info"
-                .toast_msg = "未选择要传输的项目"
-                return
-            }
-            if .job_queue.len() > 500 {
-                .job_last_status = "rejected_over_500"
-                .toast_kind = "error"
-                .toast_msg = "批量传输上限 500 项（当前 " + .job_queue.len().str() + " 项），未执行且未截断"
-                return
-            }
-            if .xfer_target_dir == "" {
-                .job_last_status = "rejected_target"
-                .toast_kind = "error"
-                .toast_msg = "目标目录为空，已安全拒绝"
-                return
-            }
-            .xfer_affect_dirs = [.xfer_target_dir]
-            var ad_i int = 0
-            while ad_i < .job_queue.len() {
-                if .job_queue[ad_i].op == "cut" {
-                    let par str = parent_of(.job_queue[ad_i].path)
-                    if par != "" && !list_has(.xfer_affect_dirs, par) {
-                        .xfer_affect_dirs.push(par)
-                    }
-                }
-                ad_i = ad_i + 1
-            }
-            .xfer_source_dir = parent_of(.job_queue[0].path)
-            .paste_failed = 0
-            .paste_done = 0
-            .paste_skipped = 0
-            .paste_renamed = 0
-            .paste_all_choice = ""
-            .paste_conflict_apply_all = false
-            .xfer_item_results = []
-            .job_total_count = .job_queue.len()
-            .job_done_count = 0
-            .job_last_status = "running"
-            .cross_busy = true
-            if Env.track() != "vm" {
-                var names_local = []
-                var n_i int = 0
-                while n_i < .job_queue.len() {
-                    names_local.push(.job_queue[n_i].name)
-                    n_i = n_i + 1
-                }
-                let fixed_target str = .xfer_target_dir
-                var results_l = []
-                var first_err str = ""
-                var agg_done int = 0
-                var agg_failed int = 0
-                var cb_base int = 0
-                while cb_base < .job_queue.len() {
-                    var chunk_items = []
-                    var cj int = 0
-                    while cj < 80 && cb_base + cj < .job_queue.len() {
-                        let cji = .job_queue[cb_base + cj]
-                        chunk_items.push({ path: cji.path, name: cji.name, op: cji.op })
-                        cj = cj + 1
-                    }
-                    let chunk_js str = json.stringify(chunk_items)
-                    let cb_res = fs_transfer_batch(fixed_target, chunk_js).wait
-                    agg_done = agg_done + cb_res.done
-                    agg_failed = agg_failed + cb_res.failed
-                    var cri int = 0
-                    while cri < cb_res.results.len() {
-                        let br = cb_res.results[cri]
-                        var nm_r str = ""
-                        if cb_base + cri < names_local.len() {
-                            nm_r = names_local[cb_base + cri]
-                        }
-                        if br.ok {
-                            results_l.push("ok: " + nm_r)
-                        } else {
-                            if first_err == "" {
-                                first_err = br.error
-                            }
-                            results_l.push("fail: " + nm_r + " — " + br.error)
-                        }
-                        cri = cri + 1
-                    }
-                    cb_base = cb_base + 80
-                }
-                let bres_done int = agg_done
-                let bres_failed int = agg_failed
-                .paste_done = bres_done
-                .paste_failed = bres_failed
-                .job_done_count = bres_done
-                .xfer_item_results = results_l
-                .xfer_report_text = join_text_lines(results_l)
-                .cross_busy = false
-                if bres_failed > 0 {
-                    .job_last_status = "partial_failure"
-                    .toast_kind = "error"
-                    .toast_msg = "完成 " + bres_done.str() + " 项，失败 " + bres_failed.str() + " 项：" + first_err
-                } else {
-                    .job_last_status = "done"
-                    .toast_kind = "success"
-                    .toast_msg = "已完成 " + bres_done.str() + " 项（目标已固定）"
-                    if .job_from_clipboard && .clipboard_op == "cut" {
-                        .clipboard_op = ""
-                        .clipboard_label = ""
-                        .paste_queue = []
-                    }
-                }
-                .refresh_pending_task = true
-            } else {
-                .vm_job_start = true
             }
         }
 
@@ -17134,6 +18752,7 @@ if !target_path.contains("demo://") {
         }
 
         .CopyToOtherPane -> {
+            if .cross_busy || .x_active { .toast_kind = "info"; .toast_msg = "后台任务进行中，请先等待完成或取消"; return }
             if .rename_open || .new_modal_open || .confirm_del_open || .confirm_multi_open || .paste_conflict_open || .more_open { return }
             if !.dual_on {
                 .toast_kind = "info"
@@ -17188,6 +18807,7 @@ if !target_path.contains("demo://") {
         }
 
         .MoveToOtherPane -> {
+            if .cross_busy || .x_active { .toast_kind = "info"; .toast_msg = "后台任务进行中，请先等待完成或取消"; return }
             if .rename_open || .new_modal_open || .confirm_del_open || .confirm_multi_open || .paste_conflict_open || .more_open { return }
             if !.dual_on {
                 .toast_kind = "info"
@@ -18650,6 +20270,7 @@ if !target_path.contains("demo://") {
 
         .DropOnLeft -> {
             if !.drag_active { return }
+            if .cross_busy || .x_active { .toast_kind = "info"; .toast_msg = "后台任务进行中，请先等待完成或取消"; return }
             if .l_current_path == "" || .l_search_mode || .l_load_error != "" {
                 .toast_kind = "error"
                 .toast_msg = "目标目录不可用或为虚拟搜索视图，拖放未写入磁盘"
@@ -18677,6 +20298,7 @@ if !target_path.contains("demo://") {
 
         .DropOnRight -> {
             if !.drag_active { return }
+            if .cross_busy || .x_active { .toast_kind = "info"; .toast_msg = "后台任务进行中，请先等待完成或取消"; return }
             if .r_current_path == "" || .r_search_mode || .r_load_error != "" {
                 .toast_kind = "error"
                 .toast_msg = "目标目录不可用或为虚拟搜索视图，拖放未写入磁盘"

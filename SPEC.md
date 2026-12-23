@@ -311,22 +311,30 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
     `preview_size_partial = true`，标签标明「已停止 · 部分大小（非完整总值）」，绝不把部分大小当总值。
   - 偏好隔离补充：`preview_on`/`preview_w` 随逐目录偏好持久化（见 §1.5 SD-01）。
 
-## 1.9 搜索、筛选与收藏夹（PLAN-004、010）
+## 1.9 搜索、筛选与收藏夹（PLAN-004、010；PLAN-016 SD-01 现行覆盖）
 
-- 当前目录文件名默认区分大小写，可用 Aa 切换。隐藏规则与名称过滤后按文件夹、文档（含表格）、图片、音视频、代码、压缩包和其他计数，再应用类型限制。类型筛选只用已有快照，列表与网格共享结果、统计与重置入口。切换目录重置本侧名称和类型筛选（不影响另一侧），原目录重载/完成后刷新保留本侧过滤条件。双面板下每侧独立持有 `search_q`/`match_case`/`filter_kind`/`show_hidden`/`filter_rows`；共享侧栏「按类型筛选」计数与选中态显示活动侧镜像（`active_filter_rows`/`active_filter_kind`），点击只改活动侧 `filter_kind`。搜索虚拟结果视图（`search_mode=true`）不得作为跨面板或粘贴目标目录。
-- 清除筛选或 Esc 同时还原名称和类型，不改变隐藏项开关。递归范围仅 VM 提供，结果快照已忽略名称大小写，不再二次按本目录规则过滤。
-
-- 搜索范围 chip（本目录 ↔ 子树）；子树搜索 = 同步 fs.walk（native
-  快）+ .at 过滤 + **结果即快照**（写入 d_* 平行数组——排序/扩窗/
-  多选/预览对结果免费生效）；逐词重跑；命中 cap 2000 诚实标注；
-  **扫描 cap 60000（PLAN-006 / SD-0062，F-V3 收口）**：物化循环 60000
-  条路径截断（60k × ~40 指令 ≈ 2.4M，距 10M 预算墙余量充足），
-  `capped_scan` 标注"扫描达 60000 条上限，请缩小范围"——巨树不再
-  预算中止静默无操作；结果行导航（目录直达/文件跳父）；Esc 退出回
-  搜索根；真实导航退出结果态。
-- 收藏夹：工具栏星标 + 右键「收藏此目录」；侧栏收藏组；storage
-  0x1E/0x1F 编码持久化 + Init 解码。
-- 自然排序：natural_key（数字段 6 位定宽）**缓存在快照**（d_nkey）。
+- 范围 chip 明示「当前目录」（`search_scope=="dir"`）与「含子目录」（`search_scope=="tree"`），图标分别为 folder/git-branch，非 vue 轨（`is_vm != "vue"`）均显示 chip。点击经 `PaneScopeToggle` → `ScopeToggle` 切范围并持久化 `fileman.search_scope`（跨轨 `storage.set/get`，`Init` 全轨恢复并同步 `l_search_scope`）；切范围立即递增 `ts_gen` 废弃旧代际并清空待扫队列。切换目录重置本侧名称和类型筛选（`ResetDirectory`）并废弃本面板未完成搜索会话。双面板下每侧独立持有 `search_q`/`search_scope`/`match_case`/`filter_kind`/`show_hidden`/`filter_rows`；共享侧栏「按类型筛选」计数与选中态显示活动侧镜像，点击只改活动侧 `filter_kind`。搜索虚拟结果视图（`search_mode=true`）不得作为跨面板或粘贴目标目录（`PasteInto` 拒绝置 `job_last_status="rejected_target"`；跨侧复制以搜索选中结果为**源**合法）。
+- **本目录过滤（零重读盘）**：`search_scope=="dir"` 时 `SetSearch` 只调 `RefreshView`（不调用 `NavTo`/`fs.read_dir`/`fs_*` 端点），按已有快照 `d_name` 做名称子串匹配（`match_case` 默认 `true` 区分大小写，`Aa`/`ToggleCase` 切换忽略大小写），隐藏规则 `show_hidden` 与类型 `filter_kind` 过滤、分组计数沿用原快照。断言口径：`enum_calls`、`d_total`、目录快照不重读。清除筛选/Esc（`ResetFilters`/`ClearSelFilter`）还原名称与类型（非搜索态），不改 `show_hidden`。
+- **含子目录流式遍历（无后端句柄、生产端分页）**：支持非 vue 轨（Windows ACE 非 VM 实测；VM 内联分支同状态机已写未在本项实测）。不使用全量 `fs.walk` 后截断，前端会话持有 BFS 待扫目录队列 `ts_dirs` + 游标 `ts_dcur` 和当前层游标 `ts_cur_dir`/`ts_cur_off`：
+  - 非 VM 调 `fs_search_page(path, offset, limit, req_seq, scan_seq, panel_id) -> SearchPage`（`POST /api/fs/search-page`，后端 `impl_search_page`）：`path` 经 `fs.canonical` 规范化，错误 `error_kind` 区分 `denied`/`not_found`/`not_dir`/`bad_range`/`read`；`fs.read_dir` 原生排序名表切片 `[offset, offset+min(limit,500))`（`limit` 后端钳 `1..500`，前端默认 `ts_page_limit=200` 可经 `SetTsFilter("plim", ...)` 在 `50..500` 调整），返回 `ok/path/req_seq/scan_seq/panel_id/offset/next_offset/total/done/error_kind` 及 `names_json/isdirs_json/sizes_json/mtimes_json` 与 `dirs_join`（`\u001e` 分隔的非链接/联接点子目录完整路径）和 `link_dirs`。VM 分支用内联 `fs.read_dir` 切片计算同款载荷后调用同一个 `TsApplyPage`。
+  - **属性不可读不当作 0**：后端对每条目先取 `fs.canonical(entry)`（`ce`），仅当 `ce != ""` 才取 `fs.metadata`/`fs.mtime`（负值归一为 `-1`），`ce == ""`（ACL 拒读属性或条目不可访问）显式输出 `sz=-1`、`mt=-1`；真实 0 字节文件 `ce` 非空故 `sz=0` 保留。
+  - **步进预算与首批早于全量**：`RunTreeSearch` 重置 `d_*` 与计数后同步调用一次 `SearchStep()` 取首批再返回。`SearchStep` 每次最多派发 8 页且自切片起点墙钟预算 `<20ms`（每拍至少派发 1 页，`ts_step_busy` 防重入，`ts_max_inflight ≤ 1`）。首批写入 `d_*` 并 `RefreshView` 时记录 `ts_first_ms`、`ts_first_state`（运行中首批恒为 `"running"`）、`ts_first_pages`，完成时记录 `ts_done_ms` 与最终 `ts_pages_done`（多页语料满足 `ts_first_pages < ts_pages_done`、`ts_first_ms <= ts_done_ms`）。
+  - **结果即快照与完整路径**：命中行写入 9 平行数组 `d_name/d_path/d_isdir/d_size/d_mtime/d_ext/d_type/d_hidden/d_nkey`，`d_path` 存命中项完整路径；`search_mode` 时 `RefreshView`/`MaterializeWindow` 行 `path` 与 `SelectResults` 均取 `d_path[ix]`（不拼 `current_path` 前缀），同名不同目录文件按完整路径区分。`RefreshView` 在 `search_mode` 下不再二次按 `search_q` 或 `filter_kind` 过滤（名称大小写、类型、大小/日期区间、隐藏规则均在生产端 `TsApplyPage` 过滤完成），派生缓存键追加 `ts_seq`；`d_size<0` 行大小显示 `--` 且 `win_meta_ok=false`，不强制改写成真实 0 大小语义。搜索结果支持排序、扩窗、多选、`SelectResults` 与预览路由（`SelectItem`/`PreviewRun` 按行完整 `path` 读预览）；`OpenItem` 在 `search_mode` 下对目录 `NavTo` 直达、对文件 `NavTo(parent_of(path))` 并退出结果态；真实根变更 `NavTo`/`ResetDirectory` 废弃搜索。`EnrichChunk` 在 `search_mode` 直接返回不触碰搜索数组。
+- **递归筛选边界与单位**（筛选条 `.ts_smin/.ts_smax/.ts_dfrom/.ts_dto` 输入 + `SetTsFilter`/`ApplyTsFilters`）：
+  - 名称子串遵循 `match_case`；类型 `filter_kind`（`SetKind` 在 `search_mode` 重启流式查询）；大小区间 `ts_smin`/`ts_smax` 为**字节（B）非负整数闭区间** `[min,max]`（空串=不限，非负整数经 `ts_parse_bound` 解析，上限 14 位）；修改日期 `ts_dfrom`/`ts_dto` 为 **`YYYY-MM-DD`** 字符串，按 UTC 当日 `00:00:00` 至 `23:59:59` 对应 epoch **秒闭区间**（`ts_ymd_day` 校验真实日历含闰年，日末加 `86399` 秒，空串=不限）。
+  - 大小区间与日期区间只约束普通文件：启用任一区间时目录项不命中（避免目录大小语义歧义）；区间上下限倒置时结果自然为空集并置 `ts_filter_note` 明示「匹配为空集」；非法数字或日期格式不纳入区间并在 `ts_filter_note` 明示格式要求。不可读属性（`sz<0`/`mt<0`）在对应区间激活时不命中，递增 `ts_attr_miss` 与 `ts_skipped`（不当作 0）；对应区间未激活时仍可按名称命中且大小保留负值显示 `--`。拒读目录页（`ok=false` 非根层）计入 `ts_err_dirs` 与 `ts_skipped`，跳过该目录继续其余待扫队列；根目录不可读（首页 `off==0` 且 `dir==ts_root`）以 `stop_reason="root_denied"` 停止并标注根目录不可读。
+- **上限作用于生产端与进度/停止原因**：扫描路径上限 **60000**（每次派发页 `limit` 先钳为 `60000 - ts_scanned` 剩余预算，不足 1 直接停止，后端不会多返回）与命中上限 **2000**（`TsApplyPage` 内层循环每迭代前先查 `ts_scanned>=60000` 或 `ts_hits>=2000`，达 2000 命中即停不再收集，达上限后不再把 `djoin` 新子目录入队）。`ts_skipped` = 拒读失败目录数 + 因激活区间属性不可读跳过项数。`TsFinish` 清空 `ts_dirs`、复位游标并递增 `ts_queue_released`，`d_total=d_real_total=ts_hits`、`d_trunc` 在 `hit_cap`/`scan_cap` 为 `true`，`ts_stop_reason` ∈ `done`/`hit_cap`/`scan_cap`/`cancelled`/`root_denied`；`search_label` 始终含「已扫描 S · 命中 H · 跳过 K」，上限文案分别含「扫描达 60000 条上限」「达 2000 命中上限」，另有拒读目录数附注与 `ts_filter_note`；`item_count_str` 同步为 `search_label`。上限或取消后 `SearchStep` 因 `ts_state!="running"` 零派发。
+- **世代取消、在途返回与资源释放分别记账**：
+  - 全局单调 `ts_gen` 单调递增不复用；每次 `RunTreeSearch` 新代际令 `ts_seq=ts_gen`，`SearchCancel` 先把 `ts_gen`/`ts_seq` 递增后再 `TsFinish("cancelled")`，`SearchAbortCurrent`（由 `SetSearch` 退出、`ScopeToggle`、`ResetDirectory`、`ExitTreeSearch` 调用）同样递增 `ts_gen`/`ts_seq` 并递增 `ts_invalidations`。
+  - `TsApplyPage` 守卫五项：`ts_state=="running"`、`tok==ts_seq`、`pid==panel_id` 且 `pid==ts_pid`、`dir_p==ts_cur_dir`、`off==ts_cur_off`；任一不符只执行 `ts_stale_dropped += 1` 并 `return`（零 `d_*`、零计数、零标签、零游标写入，`ts_stale_writes` 恒 `0`）。合法包才递增 `ts_pages_done`、更新 `ts_last_write_tok=tok` 与进度/数组。
+  - 计数分离：派发页数 `ts_dispatched` 与最近派发 token `ts_last_disp_tok`；物理在途调用数 `ts_inflight`（调用前 `+1`、`.wait` 返回后立即 `-1`）与在途返回累计 `ts_inflight_returns`；待扫队列释放累计 `ts_queue_released`（`SearchAbortCurrent` 在 `running` 时清队列计 1，正常/取消完成 `TsFinish` 清队列计 1）。取消后旧 token 迟到包 `ts_stale_dropped` 按包数增加、`ts_scanned`/`ts_hits`/`d_path` 完全不变，后续 `SearchStep` 的 `ts_inflight_returns` 不再增加。
+- **取消、退出、切侧与关闭面板的不同语义**：
+  - 取消搜索（`SearchCancel` / 筛选条「取消搜索」钮）：停止遍历、代际作废、释放队列，置 `ts_state="cancelled"`、`ts_stop_reason="cancelled"`，**保留** `search_mode=true` 与已命中部分结果供查看/选用/交给另一面板。
+  - 退出搜索（`ExitTreeSearch` / 筛选条「退出结果」钮 / 结果态 Esc `ClearSelFilter`）：废弃查询并清空 `search_q`，`NavTo(search_origin)` 重载原根目录真实快照（`search_mode=false`、`search_origin=""`、`search_label=""`）。
+  - 切活动侧（`FocusPaneLeft`/`FocusPaneRight` 等切侧后下一拍或搜索入口 `SearchEnsureSide`）：会话快照按不可变 `panel_id` 存于独立字段 `sess_a_*`/`sess_b_*`（不受 `l_*`/`r_*` 交换镜像块影响），切出侧搜索暂停推进且代际/队列/进度/结果完整保留，切回后 `ts_seq` 不变并恢复 `running` 继续步进；另一侧浏览 `NavTo` 与过滤互不污染（可见导航优先，搜索不在后台抢另一侧步进）。收起双面板（`ToggleDualPane` 使 `dual_on=false`）后，`TsPruneClosed` 在当拍或下一次 `Tick`/搜索入口清除 `pid != panel_id` 的已存会话并递增 `ts_close_cancel`（若该会话 `state=="running"`）、递增 `ts_gen` 废弃代际；存活侧搜索与所有后台写任务不受影响。
+  - 宿主定时器门 `SyncTimerGate`：仅当 `ts_state=="running"`、`preview_dir_state=="running"`、`load_active && !load_paused`、后台任务活跃或遗留 `x_active` 任一为真时置 `running=true`，全部结束后自动恢复 `false`（自然定时器在搜索期间推进、完成后自动停表）。
+- 收藏夹：工具栏星标 + 右键「收藏此目录」；侧栏收藏组；storage `0x1E/0x1F` 编码持久化 + Init 解码。
+- 自然排序：natural_key（数字段 6 位定宽）缓存在快照（`d_nkey`）。
 
 ## 1.10 VM 指令预算（PLAN-004 发现，架构级）
 
@@ -373,7 +381,7 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   - 派生缓存键 `ck` = `panel_id | current_path | dir_load_seq | sort_col | sort_dir | show_hidden(1/0) | match_case(1/0) | lower(search_q) | filter_kind | search_mode(1/0) | meta_tag | dtot_key`，其中 `meta_tag` 为 `M1`（`meta_ready >= d_total`）或 `M0`，`dtot_key` 在 `load_active` 时为 `"loading"`、完成后为最终 `d_total` 十进制串。选择集 `sel_paths` 与窗口 `render_cap` 不进缓存键，因此扩窗（`GrowRender`）与勾选（`ToggleSel`）命中缓存。
   - 派生缓存 `dc_*` 最多 16 项，达到 16 项时整组重置再写入。命中分支 `json.parse` 缓存下标串恢复 `view_indices` 与计数/汇总/8 项筛选行计数，不跑过滤/排序循环（`filter_runs`/`sort_runs` 增量 0，`derive_cache_hits+1`）。每次 `RefreshView` 物化 `min(render_cap, kept, view_indices.len())` 行窗口（`size<0` 展示 `--` 且 `win_meta_ok=false`，`size>=0` 用 `format_size`；`is_hidden` 由行名 `starts_with(".")` 现算）。
   - `RefreshView` 过滤（仅缓存未命中）：`filter_kind=="全部"`（`fk==0`）极简分支只做隐藏/`search_q` 判断、`idxs.push(i)` 与目录计数；其他 `fk` 走整数种类码 `kc`（`.txt` 与非目录快路径，其余 `filter_group(type_label(ext_of(nm), false))` 映射）并累加 8 类计数与文件字节合计（`total_bytes` 在 `fk!=0` 分支累计，`fk==0` 极简分支不累计字节合计、保持轻量过滤——如实记录的设计取舍）。
-  - 排序规则：目录恒先。`sort_col=="name" && (lex_sorted || name_sorted)` 时按全局有序快照下标做目录优先两遍线性扫描（`sort_runs` 不增）；回退 name/type 用 `sort_indices`（`sort_runs+1`）；size/date 缓存未命中优先尝试**有界计数排序快路径**（`packed_dir_size_sort`，`fs_util.at`）：当匹配项数 `kept ≤ 60000` 且全部非负键 `km ≤ 510` 时，按「目录组在前（目录组桶段在前，升降序皆然）+ 组内键偏移（asc 原值升序、desc 反转偏移；`kv<0` 映射哨兵槽位与原 `2147483647` 在升/降序中的相对位置一致）」映射到 1024 个桶，仅做 1 趟直方图计数 + 1024 槽前缀和 + 1 趟按输入升序散射写回原下标，散射输入为已按原下标升序排列的匹配序列，故平局严格保持原相对顺序且无需排序后分区循环；若键越界（如大文件/epoch mtime）或规模超限立即回退原稳定归并 `sort_int_asc`/`sort_int_desc`（平局保持原相对顺序，`kv<0` 映射 `2147483647`）+ 目录优先稳定分区。两条路径均计 `sort_runs+1`，输出顺序严格等价（已在含并列与 `<0` 的 10k 分布上对 asc/desc 验证零差异）。元数据补齐后（如 500 项 `meta_ready==500`）大小/日期全序与完整语料排序一致（含目录优先与稳定 tie 序），焦点路径 `scroll_anchor_path` 跨排序保持（窗口内恢复 `selected_id`，窗口外保留锚点路径）。窗口行的 `file_ext`/`type_name`/`is_hidden` 由名称/`d_isdir` 现算，`d_ext`/`d_type`/`d_nkey`/`d_path` 大数组不维护内容（展示行 `path` 由窗口按 `current_path` 前缀现算，`SelectResults` 同样按 `current_path` 前缀 + `d_name[ix]` 生成全量匹配路径）。注意 >480 未补齐属性项的 `d_isdir` 暂为占位 `false`，不仅影响 `size_str`（`--`）与目录图标，也会影响种类过滤（`filter_kind` 的目录/文件夹分类）与目录优先排序中的目录归属；经 `EnrichChunk` 补齐属性后需触发派生刷新（如 `RefreshView` 或条件变化）才按真实 `is_dir` 重分类。
+  - 排序规则：目录恒先。`sort_col=="name" && (lex_sorted || name_sorted)` 时按全局有序快照下标做目录优先两遍线性扫描（`sort_runs` 不增）；回退 name/type 用 `sort_indices`（`sort_runs+1`）；size/date 缓存未命中优先尝试**有界计数排序快路径**（`packed_dir_size_sort`，`fs_util.at`）：当匹配项数 `kept ≤ 60000` 且全部非负键 `km ≤ 510` 时，按「目录组在前（目录组桶段在前，升降序皆然）+ 组内键偏移（asc 原值升序、desc 反转偏移；`kv<0` 映射哨兵槽位与原 `2147483647` 在升/降序中的相对位置一致）」映射到 1024 个桶，仅做 1 趟直方图计数 + 1024 槽前缀和 + 1 趟按输入升序散射写回原下标，散射输入为已按原下标升序排列的匹配序列，故平局严格保持原相对顺序且无需排序后分区循环；若键越界（如大文件/epoch mtime）或规模超限立即回退原稳定归并 `sort_int_asc`/`sort_int_desc`（平局保持原相对顺序，`kv<0` 映射 `2147483647`）+ 目录优先稳定分区。两条路径均计 `sort_runs+1`，输出顺序严格等价（已在含并列与 `<0` 的 10k 分布上对 asc/desc 验证零差异）。元数据补齐后（如 500 项 `meta_ready==500`）大小/日期全序与完整语料排序一致（含目录优先与稳定 tie 序），焦点路径 `scroll_anchor_path` 跨排序保持（窗口内恢复 `selected_id`，窗口外保留锚点路径）。窗口行的 `file_ext`/`type_name`/`is_hidden` 由名称/`d_isdir` 现算，`d_ext`/`d_type`/`d_nkey` 大数组在普通目录补齐流中不维护内容、`d_path` 普通目录模式不维护内容（非 `search_mode` 展示行 `path` 由窗口按 `current_path` 前缀现算，`search_mode` 搜索流式快照 `d_path` 由生产端写满全量命中路径且窗口/全选直接取 `d_path[ix]`，`SelectResults` 同样按 `current_path` 前缀 + `d_name[ix]` 生成全量匹配路径）。注意 >480 未补齐属性项的 `d_isdir` 暂为占位 `false`，不仅影响 `size_str`（`--`）与目录图标，也会影响种类过滤（`filter_kind` 的目录/文件夹分类）与目录优先排序中的目录归属；经 `EnrichChunk` 补齐属性后需触发派生刷新（如 `RefreshView` 或条件变化）才按真实 `is_dir` 重分类。
   - **字典序与暂态如实声明**：名称来自 `fs.read_dir` 原生字典序，name 快路径给出**字典序目录优先**结果（非严格数字段自然序，记入差距/债项）。`d_name` 虽在 `NavTo` 一次含全量名称，但在某下标未被 `fs_first_batch`/`EnrichChunk` 属性页覆盖前，其 `size_str` 为 `"--"`、展示 `is_dir` 暂为占位 `false`；未触发后续 `EnrichChunk(meta_limit>0)` 时不会自动后台补齐全部万级属性（有意的宿主预算取舍，记入报告与 AutoOS 债务台账）。加载期间 `SelectAll`/`SelectResults`/`HeaderSelToggle` 只要 `load_active` 为真即拒绝全选（不豁免搜索态，`sel_count` 不变）并给出含已加载数/最终总数的提示 toast；`RefreshView` 公共段同步维护 `view_d_total`/`view_load_active` 快照，`SelectResults` 在完成后若检测到 `view_query`/`view_kind`/`view_hidden`/`view_case` 或 `view_d_total != d_total`/`view_load_active != load_active` 任一脏标志，先 `ResetSelection()` + `RefreshView()` 再判 `view_total > 5000` 上限（拒绝并提示「超过 5000 项」，不静默部分全选旧 120 行窗口），上限内按最新 `view_indices` 全部匹配下标生成路径全选（排除隐藏与未匹配项，500 项传输上限独立不变）。
   - `RefreshView`/`NavTo` 尾部只镜像当前侧 `l_*`/`r_*` 标量、小列表与 `files_view`（不每拍镜像 9 个万级 `d_*` 大列表；`FocusPaneLeft`/`FocusPaneRight` 面板切换块仍完整保存/恢复 `d_*` 工作数组，并把 `req_seq`/`panel_id` 等按槽独立保存在 `l_*`/`r_*`）。
 - **缩略图/媒体调度边界**：`thumb_q` 由 `schedule_thumb_queue(t_cand, prev, 120)` 按当前窗口 `render_cap` 内 `r_ty=="图像"`（非目录）候选路径重算（去重、≤120、导航或窗口变化自动替换旧目录项）。`image.thumb` 解码仅 VM 轨窗口内执行，ACE 轨 `thumb_src` 空串回落 `FileIcon`。
@@ -537,36 +545,8 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   或源槽 `sel_count > 500` 时置 `job_last_status = "rejected_over_500"`、toast 明确
   给出当前项数与 500 上限并整批拒绝（零写入、不静默截断前 500 项）。`cross_busy`/
   `x_active` 期间拒绝重入启动。
-- **ACE 后端批量端点执行（前端按 80 项分块、每块单次往返）**：ACE/back-proxy
-  （`Env.track() != "vm"`）对每 ≤80 项分块调用后端端点
-  `POST /api/fs/transfer-batch`（`fs_transfer_batch(dst_dir, items_json) ->
-  TransferBatchResult { done, failed, results: []FsOpResult }`），后端
-  `impl_transfer_batch` 在每次调用的 `.wait` 内逐条处理该分块。
-  后端 `impl_copy`/`impl_move` 与前端 VM 分支 `conflict_decision` 均遵循同一拦截
-  顺序：名称合法 → canonical 源与目标目录 → **同路径 `same_path` 与目录自嵌
-  `inside_source` 拦截（先于 `File.exists` 冲突判断和任何覆盖/重命名/删除）** →
-  移动盘符根跨卷拒绝（`volume_root_of` 两侧盘符不同即拒绝，`fs.rename` 跨卷失败
-  亦保源）→ 同名冲突处理。ACE 同名直接拒绝（`已存在同名项目`），逐项结果写入
-  `xfer_item_results` 与预计算串 `xfer_report_text`（`ok:`/`fail:`/`skip:`），
-  `paste_done`/`paste_failed` 如实计数；有失败时 `job_last_status =
-  "partial_failure"` 且 `toast_kind="error"`。`FsOpResult` 路径与旧目标在冲突、
-  拒写、跨卷失败与跳过时均保持不变（权限拒绝由后端 `try/catch` + 落盘存在核对）。
-- **VM / A2R 命中分支（`Env.track() == "vm"`）**：`PasteLoop` 以纯函数
-  `fs_util.conflict_decision(exists, all_choice, is_same, is_inside)` 路由
-  `reject_same`/`reject_inside`/`direct`/`ask`/`skip`/`overwrite`/`keepboth`，
-  冲突三选模态（跳过 / 保留两者 `keepboth_candidate` 序号插扩展名前 / 明确覆盖）
-  与「应用到全部」读取固定 `xfer_target_dir` 与 `job_queue`，不读变化中的
-  `current_path`；失败项计入 `paste_failed` 且 `PasteFinish` 如实报错。Linux
-  ARM64 A2R 真窗能力边界与实测/模拟分界见 `docs/specs/spark-file-operations.md` §6。
-- **ACE 批量分块执行**：非 VM `StartJob` 在固定 `fixed_target = .xfer_target_dir` 下把
-  `job_queue`（≤500）按每批 80 项分块，用 `json.stringify(chunk_items)` 原生序列化请求体，
-  依次调用 `fs_transfer_batch(fixed_target, chunk_js).wait`（后端 `impl_transfer_batch`
-  每次 HTTP 入口默认指令步预算 1,000,000 步，80 项 `impl_copy`/`impl_move` 留出充足余量，
-  避免 500 项单批超后端步数上限与前端 `items_js` 二次方字符串拼接超 60M 步上限），聚合各批
-  `done`/`failed` 与逐项 `ok:`/`fail:` 行后统一写 `job_last_status`（`done` 或
-  `partial_failure`）、`paste_done`/`paste_failed`、`xfer_item_results`/`xfer_report_text`
-  与 `toast_msg`。专用跨栏命令全程不改 `clipboard_*`。
-- **完成后精确刷新**：统一任务置 `refresh_pending_task = true`（复用原粘贴刷新
+- **逐项后台步进与统一执行（PLAN-016 SD-02 现行覆盖）**：非 VM 原 `StartJob` 内同步 80 项分块 `fs_transfer_batch` 循环与 VM `vm_job_start → PasteLoop` 自动派发已由下方 PLAN-016 统一后台步进引擎取代（`fs_transfer_batch` 端点及 TS 声明保留兼容外部调用者，前端新任务不再消费它）。冲突路由顺序红线不变：`fs_util.conflict_decision`（VM 内联分支）与后端 `impl_transfer_item` 均先拦名称、源/目标 canonical、同路径 `same_path`、自嵌 `inside_source`、跨卷移动，再处理冲突。
+- **完成后精确刷新**（原 `true` 改为条件 `job_ok_count>0`）：统一任务置 `refresh_pending_task = (job_ok_count > 0)`（仅有落盘成功的任务才请求刷新）
   位），`Tick` 中的 `refresh_pending_task` 块置 `sync_busy = true` 并暂存
   `orig_side_t = active_side`，仅对当前镜像 `l_current_path`/`r_current_path` 命中
   `xfer_affect_dirs`（目标目录 + `cut` 项源父目录）的可见槽执行一次切换工作上下文
@@ -574,6 +554,20 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   两侧同显示目标目录时各刷新一次（`dir_load_seq` 各 +1），完成后从 `orig_side_t`
   恢复活动侧工作字段并解除 `sync_busy`，各槽保留筛选、`show_hidden`、排序、
   `render_cap` 与 `scroll_anchor_path`。
+
+
+**后台文件任务状态机、取消、冲突与重启恢复（PLAN-016 SD-02，现行覆盖）**：
+
+- **不可变任务快照与固定目标**：普通粘贴 `PasteInto`、两侧专用操作（`CopyToOtherPane`/`MoveToOtherPane`/`CopyOtherKey`/`MoveOtherKey`/`PaneCrossCopy`/`PaneCrossMove`）与拖放落点（`DropOnLeft`/`DropOnRight`）都把源清单深拷贝到 **`task_items`**（每项 `{path, name, op}`，`op` 规范为 `"copy"`/`"cut"`），并同时固定 **`job_target_dir`**（提交时 `xfer_target_dir` 的独立拷贝）和 `job_is_cb`（提交时是否剪贴板粘贴）。执行引擎 `JobStep`/`JobExecItem`/`JobFinalize`/`JobRetryFailed`/`JobSaveJournal`/`JobRestoreVerify` 与冲突解决 `PasteConflictResolve` **只读 `task_items` 与 `job_target_dir`**，不读 `current_path`，也不读可被后续调用方改写的 `job_queue`/`xfer_target_dir`（`grep` 可核对 `task_items =` 赋值点仅在 `StartJob` 与 `JobRestoreVerify`）。各入口另有前置 `cross_busy || x_active` 守卫：在跑或等待冲突任务期间重入提交只提示并拒绝，**绝不覆盖**在跑任务队列/目标。同一窗口同一时刻一个活动写任务（并行多写任务非本版范围，同 F7）。上限 500 项超限整批 `rejected_over_500` 拒绝不截断；空源 `rejected_source`、空目标 `rejected_target` 拒绝。任务归属窗口任务管理器：**切目录、换活动侧、交换/切换面板、收起再打开双面板均不取消写任务也不改变目标**；写任务取消只由 `XferCancel`/`JobCancel` 触发。右键 `CtxPaste` 保留既有宿主单项立即路径（兼容 PLAN-018/Spark 脚本对其即时 toast 合同的断言），不走本后台队列。
+- **非阻塞分片执行与定时器门**：`StartJob` 初始化计数/游标/逐项数组后置 `job_state="queued"`、`cross_busy=true`、开启任务卡 `job_card_open=true`，写初始日志并同步执行首片 `JobStep()` 后返回。后续由 `SyncTimerGate` 保持的 `running=true` 根定时器驱动 `Tick` 末尾 `JobStep()`（每片最多 4 项、墙钟预算 `<25ms` 且每片至少 1 项；片间正常响应导航/选择/过滤等消息）。非 VM 每项调用一次 `fs_transfer_item(src_path, dst_dir, name, op, choice, job_seq) -> TransferItemResult`（`POST /api/fs/transfer-item`，字段 `{ok, error, path, dst_path, skipped, renamed, conflict, src_kept, job_seq}`；后端 `impl_transfer_item` 普通函数承载实现，`#[api]` thin 委托，单请求 1 项远低于 1M 步预算）；VM 内联分支以原生 `file.exists`/`fs.canonical`/`fs.rename`/`fs.copy_recursive` 同判据计算结果，两轨汇入同一结果记账块。`job_seq` 在任务期间不变，`JobExecItem` 跨 `.wait` 持有局部 `j_tok`，返回若 `j_tok != job_seq` 只增 `job_stale_dropped` 不写入新任务逐项数组。
+- **状态覆盖与三桶恒等式**：canonical 状态字段 **`job_state`** 覆盖 `queued`（排队）/`running`（执行）/`waiting_conflict`（等待冲突决定）/`cancelling`（取消中）/`cancelled`（已取消）/`done`（完成）/`partial_failure`（部分失败）/`failed`（全部失败，`job_ok_count==0 && job_fail_count>0`）及启动前 `rejected_*`；`job_state_label` 对应中文「排队中/执行中/等待冲突决定/取消中/已取消/已完成/部分失败/全部失败」。`job_last_status` 兼容 PLAN-013 旧套件：`failed` 时镜像为 `"partial_failure"`（`job_last_status` 在有失败时仍满足旧 `in ("done","partial_failure")` 完成谓词），其余与 `job_state` 相同。逐项 `ji_state` 桶：`"ok"` 计入 `job_ok_count`（=`paste_done`/`job_done_count`），`"fail"` 计入 `job_fail_count`（=`paste_failed`），其余（`queued`/`running`/`waiting_conflict`/`skipped`/`cancelled`）计入未执行 `job_unexec_count = job_total_count - job_ok_count - job_fail_count`（显式跳过计入未执行，`paste_skipped` 单独计数 `skipped` 项）。`JobRecount` 每次重算并校验三数之和 `== job_total_count`（不符递增 `job_sum_mismatch`，正常恒为 0）。`xfer_item_results` 与 `xfer_report_text` 按逐项非空 `ji_line` 重建，格式保留 `ok: <名> -> <落点>` / `fail: <名> — <原因>` / `skip: <名> — <原因>` / `cancel: <名> — 任务取消未执行`。
+- **冲突能力与显式决定（旧目标保护）**：冲突策略 `job_conflict_policy` 取值 `host`（默认；非 VM 有效选择为 `reject` 直接拒绝，VM 为 `ask` 询问）、`ask`（所有轨冲突询问）、`reject`、`overwrite`、`keepboth`、`skip`（后四项为显式默认选择；UI 任务卡「冲突策略」按钮循环 `host→ask→reject→host`，`JobSetConflictPolicy` 可设全部六值；`PasteConflictToggleAll` + `paste_all_choice` 支持应用到后续冲突）。后端 `impl_transfer_item` 在冲突且 `choice=="ask"` 时**零写入**返回 `ok=false, conflict=true`；前端据此将当前项置 `ji_state="waiting_conflict"`（`job_conflict_idx=k`），任务进入 `job_state="waiting_conflict"`、弹 `paste_conflict_open` 且**不前进 `paste_i`**。`PasteConflictResolve` 仅接受 `overwrite`/`keepboth`/`skip`（其余映射为安全 `reject`），以显式 `choice` 对同一 `k` 调 `JobExecItem` 后才令 `paste_i=k+1` 并恢复 `running` 继续步进（若同时收到取消则直接取消收尾）。`keepboth` 在后端以 `keepboth_name`（与前端 `keepboth_candidate` 同规则，` (2)` 起插扩展名前）生成未占用名并把实际落点写入 `ji_dst`/`dst_path`、`renamed=true`；`skip` 返回 `skipped=true` 记 `skipped` 桶且旧目标不变；宿主拒绝冲突报 `已存在同名项目: <名>` 旧目标字节不变。**覆盖安全限制**：仅对普通文件→普通文件允许覆盖（目标为目录或源为目录时即使 `overwrite` 也拒绝并提示选保留两者/跳过，绝不删目录树）；移动覆盖先 `try fs.rename`，仅当目标仍存在且源仍存在时删除同名目标文件再重试，最终以「源不存在且目标存在」判定成功，失败保源并记录 `src_kept`；复制覆盖后检查目标存在且普通文件大小与源 `fs.metadata` 相等（不一致报「复制后大小不一致，未确认成功」，部分副本不误报成功）。所有写入前 `same_path`/`inside_source`/跨卷红线优先于覆盖。
+- **取消（停止派发与在途结果分离）**：`XferCancel` 对活动任务记录 `job_inflight_at_cancel`（当前物理在途项数 0/1）、置 `job_cancel_req=true`、状态立即转 **`cancelling`**（外部可读到「取消中」）并关闭冲突弹窗，但不立即谎报最终数；若项正在 `.wait` 内，该项真实返回后先按真实落盘结果记 `ji_state`/`ji_dst`（在途返回计数 `job_inflight_returns` 增加），随后 `JobStep`（同片循环顶或片尾取消分支）调 `JobFinalize(true)` 把所有剩余非终态项标 `cancelled` 与未执行原因、递增 `job_cancel_marked`，再转入 **`cancelled`**（`cross_busy=false`、`job_cancel_req=false`）。因底层单次 `fs.copy_recursive`/`fs.rename` syscall 不可从外部强杀，取消不抢占正在落盘的物理 I/O，已落盘完成项全部保留不清除。`job_inflight` 在调用返回后必为 0。
+- **失败重试（仅失败项 + 重查冲突）**：`JobRetryFailed` 在任务非活动态可调用：只将 `ji_state[i]=="fail"` 的项重置为 `"queued"` 并重建排队行，其余 `ok`/`cancelled`/`skipped` 项保持不变；`job_total_count` 与 `job_seq` 不变，`job_retry_count +1`，`paste_i` 设为首个失败项下标（`JobStep` 内部游标循环跳过所有非 `queued` 项）。`ji_exec_n` 平行数组累计每个下标实际进入执行次数，因此已成功项重试期间 `ji_exec_n` 严格不变（不重复执行成功项），每次执行后端重新 `File.exists` 检查当前冲突与权限，失败原因消除则转 `ok`，仍冲突/失败则保持 `fail` 并更新 `job_ok_count`/`job_fail_count`/`job_unexec_count`（恒等式仍成立）。无失败项时 `JobRetryFailed` 不执行任何 I/O、不递增 `job_retry_count`。
+- **精确完成刷新与通知隔离**：终态仅当 `job_ok_count>0` 置 `refresh_pending_task=true`；`Tick` 刷新块只处理 `l_current_path`/`r_current_path` 仍命中 `xfer_affect_dirs`（目标目录 + 所有 `cut` 项源父目录）且**未处于 `search_mode`** 的可见槽，每槽一次 `ReloadActiveKeep`，完成后从 `orig_side_t` 恢复活动侧工作上下文并 `sync_busy=false`；已导航离开受影响目录的面板不刷新，处于搜索虚拟结果态的面板不强制重读退出结果态，未显示受影响目录的另一侧 `r_sel_paths`/`l_sel_paths` 选择与路径保持不变。任务卡显示 `job_summary`（中文状态、成功数、失败数、未执行数、总数、目标目录名）与 `job_next_hint`（首个失败原因与「重试失败项」下一步，或取消保源说明，或完成核验说明）及「取消任务/重试失败项/冲突策略/关闭卡片」按钮；`JobDismiss` 仅隐藏卡片，不改变磁盘或任务结果。剪贴板 cut 只在 `job_is_cb` 且零失败零未执行时清空；跨侧专用与拖放任务不读写剪贴板。
+- **写任务取消与搜索取消互不影响**：`XferCancel` 只作用于写任务（`job_*` 与遗留 `x_active`），不改 `ts_state`/`ts_dirs`/搜索结果；`SearchCancel`/`ExitTreeSearch` 只作用于搜索会话，不改 `job_state`/`ji_state`。收起面板只废弃被收起槽搜索，不取消写任务（§1.9）。
+- **日志持久化与重启核验（不自动续传）**：`JobSaveJournal` 在 `StartJob`、每个非冲突等待的 `JobStep` 结束、`JobFinalize` 与 `JobRetryFailed` 将原生 `json.stringify` 任务日志（≤500 项 `{p,n,o,s,d,e}` + `seq/id/state/target/total`）写入 `storage.set("fileman.job_journal", ...)`（宿主 `shim_storage_set` 每次同步 `storage_persist()` 落盘）。重启后 `Init` 只读字符串到 `job_journal_raw` 并置 `job_journal_pending=true`（`Init` 内零目录扫描/零批量核验），在 boot 后首个 `Tick` 或显式 `JobRestoreVerify` 消息恢复 `task_items`/`ji_*`/`job_target_dir`：未以 `ok`/`fail`/`skipped` 终结的项统一映射为 `cancelled`（未执行）；原任务未终结时 `job_state` 置 `cancelled`，`job_state_label` 与 `job_summary` 明确标注「重启恢复/重启核验」及未自动续传，`cross_busy=false`。恢复时用 `fs_verify_paths(paths_json)`（`POST /api/fs/verify-paths` → `{ok, exists_json, count}`，单次最多 600 路径批量 `File.exists` 核验）一次往返核对全部项目标落点存在性（`job_disk_checked`/`job_disk_dst_exists`/`job_disk_ok_missing`），并对非 `ok` 的 `cut` 项源路径第二次往返核对源缺失数 `job_cut_src_missing`；恢复后 `JobRecount` 重算三桶但 `refresh_pending_task=false`（启动恢复不引发目录刷新）。后续 `JobStep`/`Tick` 不会自动续传未完成项，用户只对 `fail` 项显式 `JobRetryFailed` 或重新选择未执行源提交新任务。
+- **与 AutoGet 下载状态隔离**：文件任务引擎与日志不调用 `explorer_download_*`/`RefreshDownloads`/`ToggleDownloads`，不改 `downloads_open`/`downloads_error`/`downloads_loading`/`download_items`/`download_selected`；下载服务与队列继续归 PLAN-007。
 
 ## 5. 桌面互操作（T-07/T-08/T-09；协议 v1.7）
 
@@ -595,6 +589,7 @@ AutoOS 桌面文件管理器（Finder / Explorer 双栏形态）。桌面事实�
   （导航/排序/搜索/隐藏切换/地址跳转全汇聚）、GoUp（fs.parent 先于 NavTo）、
   CommitNew（空列表下新建仍可达）。守卫分支内 fs.*/file.*/image.* 调用
   vue 轨不执行。
+- PLAN-016 SD-01 补充：vue 轨不显示搜索范围 chip（`is_vm != "vue"`），`ScopeToggle`/`RunTreeSearch`/`SearchCancel` 在 vue 轨只做明确降级提示或退出本地结果态，不调用 `fs_search_page`/`fs.walk`，保留当前目录 `RefreshView` 过滤；后台文件任务非 VM 分支在 vue 轨按 `job_state` 守卫不会启动（写面 VM/宿主后端能力守卫维持）。后端新增端点 `fs_search_page`、`fs_transfer_item`、`fs_verify_paths` 及 `src/back/api.ts` 对应 TS 客户端供非 VM HTTP 客户端与测试同步。
 - 空态文案按轨别分派：VM = "此目录为空"；vue = "vue 调试轨无文件系统
   访问 — 完整功能请使用 auto run -r vm"（列表/网格双模式）。
 - 不门控：view_mode/sort_col/show_hidden 及其 storage 持久化（localStorage

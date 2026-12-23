@@ -361,33 +361,29 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
     状态机）。vue 轨后端接口同步在 `src/back/api.ts` 补齐类型与封装，生成/交互未在本计划 ACE
     车道实跑（沿 ROADMAP 记既有生成与宿主阻断债）。
 
-## 10. 递归搜索（P1，计划 004）
+## 10. 递归搜索（P1，计划 004；PLAN-016 流式重写）
 
-- 入口：过滤框左侧范围切换 chip「本目录 / 含子目录」（`search_scope`
-  状态）；递归模式按下即启后台协程，逐字重输即重启（世代取消）。
-- 协程形态（VM 轨）：
-  ```
-  var search_gen int = 0
-  .SetSearch(q) -> { ... .search_gen = .search_gen + 1
-      let gen = .search_gen
-      spawn(fn() {                    // async.at
-          let names_src = fs.walk(.current_path)   // JSON 全量（快但大）
-          // 臂 A 验证后可换 fs.entries 递归不存在——walk 是递归唯一面
-          ...逐条 name_key.contains(q_lower) 命中 → chan.send({name, path})
-      })
-  .Tick -> { while chan.has_data() > 0 && 批内 ≤200 { 取一条入 results }
-      if .search_gen != gen 协程侧自弃（发送前比世代，过期即 return）}
-  ```
-  - 结果呈现：files_view 复用（行 schema 同款，path 为全路径，点击 =
-    打开文件 / 定位目录=NavTo(parent)）；状态栏「搜索中… 已命中 N」
-    （「取消」= Esc 清 q）。
-  - 结果 cap 2000（超限提示收敛关键词）。
-  - **已知边界**：fs.walk 返回全量 JSON 数组（非流式）——万级子树单次
-    walk 内存/时延可控（原生侧一次 syscall 序列），过滤在协程内做不
-    阻塞 UI；真正的流式（fs.entries 无递归形态）登记债册。
-- 收藏夹（同计划）：`favorites` 路径数组 storage 持久化（`fileman.favs`）；
-  侧栏星标组 + 行右键「添加到收藏」/收藏项右键移除；当前目录在列时
-  工具栏星标高亮。
+- **入口与范围明示**：过滤框左侧范围 chip 在非 vue 轨显示「当前目录」与「含子目录」（`search_scope = "dir" | "tree"`，`storage` 键 `fileman.search_scope` 跨轨持久化）。当前目录走 `RefreshView` 纯快照过滤（名称+`match_case` 大小写+类型+隐藏，零重读盘）；含子目录在 Windows ACE 非 VM 与 VM 内联分支走同一流式引擎（vue 轨降级见 §12）。**搜索归属具体面板身份 `panel_id` 与查询代际 `ts_seq`**，写任务归属窗口任务管理器，两者互不影响。
+- **有界无句柄协程形态（取代全量 `fs.walk` 协程提案）**：宿主 checked 后端禁模块级 `var`、无跨请求流式句柄/SSE 且单次 `fs.read_dir` 不可抢占，故由前端持有「BFS 待扫目录队列 `ts_dirs` + 队列游标 `ts_dcur` + 当前层游标 `ts_cur_dir`/`ts_cur_off`」，后端 `fs_search_page`（`impl_search_page`）只做无状态单层 `[offset, offset+limit)` 分页（`limit` 1..500，前端默认 200）并返回 `names/isdirs/sizes/mtimes` 四列 JSON、`next_offset`/`done`/`total` 与非链接子目录串 `dirs_join`、链接跳过数 `link_dirs`。后端不持有遍历状态，重启或取消后无句柄泄漏。
+  - 非 VM 经 `fs_search_page(...).wait` 请求一页；VM 用内联单层 `fs.read_dir` 切片生成相同载荷并汇入同一 `TsApplyPage`。目录链接/联接点不递归入队（`fs.canonical` 与词法路径比对不同即判链接计入 `ts_link_skipped`，防自环；`canonical` 失败空串不误判链接而是入队后读取失败如实计拒读）。
+  - **属性不可读不冒充 0**：条目 `fs.canonical` 非空才读 `fs.metadata`/`fs.mtime`（负值归一 `-1`），否则输出 `-1`；真实 0 字节文件 `canonical` 成功仍是 `0`。
+- **流式查询状态机（`ts_state` 与 `ts_stop_reason`）**：
+
+| 当前 `ts_state` | 触发事件 / 入口 | 下一 `ts_state` / `stop_reason` | 动作与守卫不变式 |
+|---|---|---|---|
+| `idle` 或已完成/已取消 | `SetSearch(q!="")` 且 scope=`tree`、`RunTreeSearch`、过滤条件生效 | `running` / `""` | `ts_gen` 先经 `SearchAbortCurrent` 递增（作废旧查询）再 `+1` 得新 `ts_seq`；清 `d_*` 与计数；队列 `[origin]`、`dcur=0`；`search_mode=true`、`search_origin=origin`；`SyncTimerGate` 开表；同步跑 1 次 `SearchStep` 出首批 |
+| `running` | `SearchStep`（`Tick` 或显式外部消息） | `running`（未完成） | 每片 ≤8 页且墙钟预算 `<20ms`（至少 1 页）；片内先取下一目录或下一 offset 游标，`limit=min(page_limit, 60000-ts_scanned)`；`ts_dispatched+1`、记录 `ts_last_disp_tok`；`ts_inflight=1` 跨 `.wait`、返回即 `0` 且 `ts_inflight_returns+1`；`TsApplyPage` 五元守卫通过才追加命中、推进 `ts_scanned`/`ts_cur_off`/`ts_dcur` 并 `RefreshView` |
+| `running` | 首批写入 `d_*` | `running`（不变） | 首次记录 `ts_first_ms`、`ts_first_state="running"`、`ts_first_pages`（多页语料 `ts_first_pages <` 最终 `ts_pages`） |
+| `running` | 自然耗尽待扫队列 | `done` / `done` | `TsFinish("done")`：清 `ts_dirs` 与游标、`ts_queue_released+1`、`d_total=ts_hits`、`d_trunc=false`、标签含已扫/命中/跳过数与停止原因，`ts_done_ms` 记录，`TsSaveSession` 保存快照，`SyncTimerGate` 在无其他任务时关表 |
+| `running` | `ts_hits>=2000` 或 `ts_scanned>=60000`（生产端限流） | `done` / `hit_cap` 或 `scan_cap` | 页 `limit` 生产端钳剩余扫描预算、页内循环命中/扫描到上限即 break、不再入队 `djoin` 新子目录；`d_trunc=true`、保留 60000/2000 上限提示文案；后续 `SearchStep` 零派发 |
+| `running` | `SearchCancel`（取消搜索钮） | `cancelled` / `cancelled` | `ts_gen/ts_seq` 立即递增作废旧包，再 `TsFinish("cancelled")`；**保留** `search_mode` 与部分命中 `d_*`；迟到包被守卫丢弃只增 `ts_stale_dropped` |
+| `running` | `ExitTreeSearch` / 结果态 `SetSearch("")` / `ResetDirectory` / `ScopeToggle` / 新词 supersede | `idle`（Aborted 清理）或新查询 `running`；`stop_reason=exit/cleared/nav/scope/superseded` | `SearchAbortCurrent` 递增代际、`ts_invalidations+1`、若原 `running` 则 `ts_queue_released+1`、清会话缓存槽；退出搜索由 `NavTo(search_origin)` 重载原根快照；`RunTreeSearch` 随即以全新 `ts_seq` 重建会话 |
+| `running` | 根目录不可读（首页 `dir==ts_root && off==0` 且 `ok=false`） | `done` / `root_denied` | 标签标明「根目录不可读」，不伪装正常空结果（`search_mode` 结果集为空但停止原因显式） |
+| `running` | 子目录拒读/读取失败（非根 `ok=false`） | `running`（继续其余子树） | `ts_err_dirs+1`、`ts_skipped+1`、跳过该目录当前游标归零继续；完成时标签附「含 N 个目录拒读/不可读未覆盖」 |
+
+- **回包守卫与正交计数**：`TsApplyPage` 接受条件为 `ts_state=="running" && tok==ts_seq && pid==panel_id && pid==ts_pid && dir_p==ts_cur_dir && off==ts_cur_off`。拒绝分支只递增 `ts_stale_dropped` 后 `return`；`ts_stale_writes` 恒 0。在途调用返回（`ts_inflight_returns`）与队列资源释放（`ts_queue_released`）分字段计数，可直接区分「已停止派发」「物理调用已返回」「遍历缓冲已释放」。
+- **大小/日期区间边界**：字节闭区间 `[min,max]`（空不限）与 UTC 日期闭区间（起日 00:00:00 至止日 23:59:59 epoch 秒），仅约束普通文件；上下限倒置结果为空集并在 `ts_filter_note` 说明，非法输入附说明不崩溃；相关筛选激活时负值未知属性不命中并计 `ts_skipped`，未激活时可命中但保留负值 `--`。
+- **切侧面板会话与可见优先**：`SearchEnsureSide` 在 `ts_pid != panel_id` 时把当前工作 `ts_*` 快照（原生 `json.stringify` 含 `dirs` 数组）存入独立键槽 `sess_a_*`/`sess_b_*`（按 `ts_pid`/`panel_id` 匹配，不随 `l_*`/`r_*` 交换块错位），再从槽中恢复目标 `panel_id` 会话到 `ts_*`。切出侧搜索暂停步进、代际与游标不动，切回 `ts_seq` 原值继续，保证「搜索不阻塞另一侧浏览」且进度不丢；被收起非存活槽的会话由 `TsPruneClosed` 清除并递增 `ts_close_cancel`。
 
 ## 11. 写操作强化（P0，计划 002）
 
@@ -428,6 +424,28 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
     正式测试以纯函数值 + `left_pct` 驱动的 handler 样式重算 + 收敛截图像素宽差验证）。该手势差异与受阻
     原生按住释放链在 SPEC、README 与交付报告中如实披露，不静默删掉拖放语义。
 
+### 11.1 PLAN-016 窗口级后台文件任务状态机与恢复（SD-02）
+
+- **职责边界**：搜索/目录读取等读任务归属面板 `panel_id` 与代际；文件写任务归属窗口任务管理器。提交入口把不可变源清单冻结到 `task_items` 并固定 `job_target_dir`，执行只读这两个字段；写任务与 AutoGet 下载队列彻底分离（不读写 `download_*`/`downloads_*` 或 `explorer_download_*`）。同一窗口单活动写任务（`cross_busy` 互斥），多任务队列并行维持展望。
+- **任务状态转换（`job_state`）**：
+
+| 当前 `job_state` | 触发事件 | 下一 `job_state` | 落盘与计数不变式 |
+|---|---|---|---|
+| `idle` / 终态（`done`/`partial_failure`/`failed`/`cancelled`） | 提交入口设 `job_queue`/`xfer_target_dir` 后 `StartJob` 校验通过 | `queued`（提交内同步首片后即可能转 `running` 或终态） | 深拷贝 `task_items` 与 `job_target_dir`；`job_total_count=len(task_items)`；全部 `ji_state="queued"`、`ji_exec_n=0`；`job_seq+1`；`cross_busy=true`；保存初始日志；首片 `JobStep` |
+| `queued` | 下一次 `JobStep`（提交内或 `Tick`） | `running` | `JobSetState("running")` 同步 `job_last_status="running"` 与中文标签 |
+| `running` | `JobStep` 小片循环（≤4 项且 <25ms，至少 1 项）逐项调 `JobExecItem` | `running`（仍有 queued 项） | 跳过非 `queued` 项游标前进；当前项 `ji_state="running"`、`ji_exec_n+1`、`job_inflight=1` 调 `fs_transfer_item`（VM 内联分支同判据）；返回 `job_inflight=0` 且 `job_inflight_returns+1`；按 `ok/skipped/fail` 写 `ji_state`/`ji_dst`/`ji_err`/`ji_line`；`JobRecount` 保证 `ok+fail+unexec==total` |
+| `running` | `JobExecItem` 后端返回 `conflict=true` 且本次 `choice=="ask"`（策略 `ask` 或 `host` 下 VM） | `waiting_conflict` | 该项保持未终结（`ji_state="waiting_conflict"`），`paste_i` 不前移，`job_conflict_idx=k`；后端本次零写入，旧目标字节不变；`paste_conflict_open=true`；`cross_busy` 保持 true；重入提交被 `cross_busy` 拒绝 |
+| `waiting_conflict` | `PasteConflictResolve("overwrite"/"skip"/"keepboth")`（或外部非法值归一为 `reject`） | 先回 `running`（再按结果转终态或下一 `waiting_conflict`） | 对同一 `k` 以显式 choice 执行 `JobExecItem`；`paste_all_choice` 在 `paste_conflict_apply_all` 时记忆；未再次等待冲突则 `paste_i=k+1`、状态回 `running` 并继续 `JobStep`；若期间收到取消则走取消收尾 |
+| `queued`/`running`/`waiting_conflict` | `XferCancel`/`JobCancel` | `cancelling`（立即可观测） | `job_cancel_req=true`、记录 `job_inflight_at_cancel`、关冲突弹窗、toast/进度标「取消中」；已落盘 `ok` 项不清除 |
+| `running`（或 `cancelling`） | `JobStep` 片尾/循环顶检测到 `job_cancel_req`（在途项已先返回并记账） | `cancelled`（经 `JobFinalize(true)`） | 所有剩余 `queued`/`running`/`waiting_conflict` 项改 `cancelled` 并计入未执行、`job_cancel_marked` 累计；`JobRecount` 三桶之和等于 `job_total_count`；`cross_busy=false`；`refresh_pending_task=(job_ok>0)`；写终态日志 |
+| `running` | `paste_i` 越过全部 `task_items`（所有项终态） | `done`（`fail==0`）/`partial_failure`（`ok>0, fail>0`）/`failed`（`ok==0, fail>0`） | `JobFinalize(false)`；`job_last_status` 对 `failed` 镜像为 `"partial_failure"` 兼容 PLAN-013 谓词；toast `error` 当有失败否则 `success`；汇总 `job_summary` 含成功/失败/未执行与目标， `job_next_hint` 给原因与重试入口；写终态日志 |
+| `partial_failure`/`failed` 等终态（非活动） | `JobRetryFailed` | `queued` → `running` | 仅把 `ji_state=="fail"` 项改回 `queued`（其余不动），`job_total_count`/`job_seq` 不变，`paste_i` 指向首个失败项；执行时后端重新查冲突/权限，`ji_exec_n` 只对实际重跑项 `+1`（已成功项不重跑）；零失败项纯 no-op |
+| 任意状态 | `JobDismiss` | 状态不变 | 只置 `job_card_open=false`（非活动任务清空 `x_label`），不动磁盘与 `task_items` |
+| 进程运行中（未承诺续传） | 进程退出/被杀后新进程 `JobRestoreVerify` | 原终态保留；原未终结态 → `cancelled`（标签注明「重启恢复，未自动续传」） | 从 `storage` 的 `fileman.job_journal` 重建 `task_items` 与 `ji_*`，未完成项映射 `cancelled`；`fs_verify_paths` 批量核验目标落点存在与未执行 cut 源存在计数；不自动派发写项、`refresh_pending_task=false` |
+
+- **完成精确刷新与搜索视图保护**：`Tick` 的 `refresh_pending_task` 块沿用 `orig_side_t` 工作上下文保存/恢复，只刷新 `xfer_affect_dirs` 命中且非 `search_mode` 的可见槽各一次；离开目标目录的面板、另一侧无关目录及其选择不受影响。`task_items` 深拷贝在 `StartJob` 内一次完成，后续修改 `job_queue`/`xfer_target_dir` 不影响在跑任务。
+- **写入口与后端契约**：新增 `fs_transfer_item`（单项目逐项执行）、`fs_search_page`（单层有界游标页）、`fs_verify_paths`（批量落点存在核验），均遵守 `#[api]` thin 委托普通 `impl_*` 函数（不触发 a2r 内联转译面问题）且无模块级可变状态；`src/back/api.ts` 同步声明与 fetch 客户端。`fs_transfer_batch` 保留导出兼容外部消费者但新引擎不再调用；`PasteLoop`/`PasteOne` 保留源码兼容而不再由 `StartJob` 驱动。
+
 ## 12. vue 轨降级口径（扩展）
 
 | 能力 | vue 轨形态 |
@@ -436,7 +454,8 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
 | 多选/批量复制粘贴 | 写面 VM 专属（既有守卫 toast 维持） |
 | 缩略图（列表/网格） | `__vmOnly` 恒空 → FileIcon（既有） |
 | 预览面板-文本 | api.at 新端点（§9） |
-| 预览-图片/目录摘要、递归搜索 | VM 专属降级文案 |
+| 预览-图片/目录摘要 | VM 专属降级文案 |
+| 递归搜索（PLAN-016） | 非 vue 轨（含 ACE 非 VM 与 VM）走流式页引擎；vue 轨不显示范围 chip、`ScopeToggle`/`RunTreeSearch` 明确提示降级并保留当前目录 `RefreshView` 过滤 |
 | 键盘面 | 双轨一致（actions + onkeydown 生成面同源） |
 
 ## 13. 测试策略

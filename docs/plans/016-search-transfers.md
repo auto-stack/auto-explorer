@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-016
-status: drafting
+status: executing
 feature_name: "递归搜索与后台文件任务"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-24
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -89,9 +89,14 @@ AutoLang / AutoUI、目录遍历与文件操作后端、现有 Tick 和冲突对
 
 ## 9. 复审记录
 
+- 2026-12-24 · stage: work · PLAN-016 r2 · outcome: executing_started · 检出 `D:/autostack/auto-explorer`（`main`，启动时 `43ec914` 干净、与 `origin/main` 同步核对；按 §8 同一检出不建 worktree，单写入者）。用户「完成计划016」授权交付既定范围（work→review→merge 及修复闭环）。依赖回执：C=PLAN-013 已归档（`docs/plans/archive/013-dual-pane.md`）、D=PLAN-014 已归档（`014-large-directories.md`）、E=PLAN-015 已归档并 merge cleaned（`015-navigation-preview.md`）。暂存与缓存隔离目录 `D:/autostack/plan-artifacts/plan-016/explorer-search/`（已登记 `.retention/policy.json` `id: explorer-plan-016`，不触碰既有 `plan-016/auto-forge` 子目录）。T-01 能力核实结论：①Windows ACE 包面（`Env.track()=="ace"`，非 VM）宿主支持无模块状态 `#[api]` 单层分页与逐项端点（PLAN-014/015 同范式已实测），`fs.read_dir` 单次单层 syscall 不可外部抢占，取消粒度为「当前有界页 `.wait` 返回后停止派发后续页/项，并以单调世代+panel_id+状态三重守卫丢弃迟到回包」，不伪称 OS 级抢占；②`fs.metadata`/`fs.mtime` 底层原生在错误时可返回 0，后端 `fs_search_page` 以 `fs.canonical` 非空校验可读性，不可读显式输出 `-1`，真实 0 字节文件 canonical 成功仍为 0；③VM 内联分支用有界单层 `fs.read_dir` 切片+同步属性读取接入同一状态机，`fs.walk` 全量同步接口退役；④冲突策略按宿主区分：非 VM 默认拒绝冲突（目标不变），VM 默认显式询问（进入 `waiting_conflict`），并提供显式冲突策略入口使非 VM 亦可显式选择覆盖/跳过/保留两者。文件任务与 AutoGet 下载队列完全分离。
 - 2026-12-22 · stage: new · PLAN-016 r1 · outcome: pass · next: 待启动 work，先核对 C、D 的输出。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-016 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 
 ## 10. 待澄清事项
 
-F 执行人于 T-01 确认各宿主能否中断底层调用及回收资源，区分停止派发和物理 I/O 结束。存在无法分批的调用时，列出具体依赖及受阻验收项再决定补齐方式。
+已定稿（2026-12-24 work，T-01）：
+- **底层调用可中断边界**：宿主无 `fs.walk` 流式句柄，单次 `fs.read_dir` 单层目录读取与单文件 `copy`/`rename` 原生 syscall 不可从外部线程安全强杀。故搜索按「单层目录 + 有界 offset/limit（≤500，默认 200）」无句柄游标分页，后台写任务按「单一项/小片（≤4 项且 ≤25ms，至少 1 项）」步进。取消在当步/当前在途 `.wait` 返回前即停止后续新项派发（同一调度周期内不再派发旧世代任务）：`XferCancel` 立即置 `job_state="cancelling"`（可观测「取消中」），在途项返回后如实记账并转入 `cancelled`；搜索 `SearchCancel` 同步停止派发并转入 `cancelled`、保留已命中部分结果供查看/选用。资源释放以清空待扫目录队列 `ts_dirs=[]`、游标复位、`ts_inflight==0`、`ts_queue_released` 递增与 `ts_inflight_returns` 计数分别留证。
+- **三种「关闭/取消」语义区分**：①取消搜索（`SearchCancel`/搜索条取消钮）：停止遍历、废弃在途代际，保留当前已命中的 `search_mode` 结果视图；②退出搜索（`ExitTreeSearch`/Esc 清筛选）：取消遍历并退出虚拟结果视图，`NavTo` 返回 `search_origin` 原根快照；③收起/关闭双面板中的非存活槽（`ToggleDualPane` 收起）：仅废弃被收起面板的未完成搜索会话，存活槽浏览与所有窗口级后台写任务均继续运行。
+- **属性与区间单位**：大小区间以字节（B）整数闭区间 `[min,max]` 输入（空=不限），修改日期区间以 `YYYY-MM-DD`（UTC 当日 00:00:00–23:59:59，epoch 秒闭区间）输入（空=不限）；大小区间与日期区间仅约束普通文件（目录无单文件大小语义，启用时目录不命中）；属性不可读（`sz<0` 或 `mt<0`）时不当作 0，相关筛选激活则不命中并计入 `ts_skipped`（跳过项=拒读目录数+属性不可读跳过项数），未启用对应筛选时允许按名称命中且大小显示 `--`（`d_size` 保留负值不填 0）。60000 扫描上限与 2000 命中上限作用于生产端（请求页 `limit` 不超过剩余扫描预算、命中即停派发与入队），提示与 `stop_reason`（`done`/`hit_cap`/`scan_cap`/`cancelled`/`root_denied`）同步标明。
+- **任务状态字段与旧字段兼容**：canonical 任务状态 `job_state` 覆盖 `queued`/`running`/`waiting_conflict`/`cancelling`/`cancelled`/`done`/`partial_failure`/`failed`（全失败）及启动前拒绝态；旧字段 `job_last_status` 同步镜像，唯全失败时保留 `"partial_failure"` 以满足 PLAN-013 旧套件 `in ("done","partial_failure")` 完成谓词，全失败由 `job_state=="failed"` 与中文标签「全部失败」区分。逐项桶：`ji_state` 为 `ok`→成功、`fail`→失败，其余（`queued`/`running`/`waiting_conflict`/`skipped`/`cancelled`）计入未执行；恒等式 `job_ok_count + job_fail_count + job_unexec_count == job_total_count` 由 `JobRecount` 每次重算保证，`job_unexec_sum_bad` 恒为 0。写任务不跨进程自动续传：任务终态（含取消）写 `fileman.job_journal`（紧凑分隔串，上限 500 项），重启后在首个 Tick 载入并把未终结项记为 `cancelled`（未执行），经 `fs_verify_paths` 一次往返核验落盘存在性并记录核验计数。

@@ -209,3 +209,70 @@ export async function fs_dir_size_page(path: string, req_seq: number, scan_seq: 
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
 }
+
+export interface SearchPage {
+    ok: boolean;
+    path: string;
+    req_seq: number;
+    scan_seq: number;
+    panel_id: string;
+    offset: number;
+    next_offset: number;
+    total: number;
+    done: boolean;
+    error_kind: string;
+    names_json: string;
+    isdirs_json: string;
+    sizes_json: string;
+    mtimes_json: string;
+    dirs_join: string;
+    link_dirs: number;
+}
+
+export async function fs_search_page(path: string, offset: number, limit: number, req_seq: number, scan_seq: number, panel_id: string): Promise<SearchPage> {
+    const response = await fetch(`/api/fs/search-page`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, offset, limit, req_seq, scan_seq, panel_id }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
+
+export interface TransferItemResult {
+    ok: boolean;
+    error: string;
+    path: string;
+    dst_path: string;
+    skipped: boolean;
+    renamed: boolean;
+    conflict: boolean;
+    src_kept: boolean;
+    job_seq: number;
+}
+
+export async function fs_transfer_item(src_path: string, dst_dir: string, name: string, op: string, choice: string, job_seq: number): Promise<TransferItemResult> {
+    const response = await fetch(`/api/fs/transfer-item`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ src_path, dst_dir, name, op, choice, job_seq }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
+
+export interface VerifyPathsResult {
+    ok: boolean;
+    exists_json: string;
+    count: number;
+}
+
+export async function fs_verify_paths(paths_json: string): Promise<VerifyPathsResult> {
+    const response = await fetch(`/api/fs/verify-paths`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths_json }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
