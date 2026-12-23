@@ -559,6 +559,55 @@ pub fn sort_int_desc(keys List, idx List) List {
     return ci
 }
 
+// PLAN-014 有界计数排序快路径：目录桶组在前（dr=0 目录 / dr=1 文件），每组 512 个偏移槽共 1024 桶。
+// 键范围要求非负 km <= 510（<0 映射哨兵：asc 置于每组末尾、desc 置于每组开头，与原映射 2147483647 相对位置完全一致）。
+// 散射按输入位置升序写回原下标，平局保持原顺序（与稳定归并 + 目录优先分区严格等价）。
+pub fn packed_dir_size_sort(keys List, orig_idxs List, dirs_all List, desc bool) List {
+    let n int = keys.len()
+    if n > 60000 { return [0, []] }
+    var hist = []
+    var pos = []
+    var h int = 0
+    while h < 1024 { hist.push(0); pos.push(0); h = h + 1 }
+    var b_list = []
+    var i int = 0
+    while i < n {
+        var km int = keys[i]
+        var off int = 0
+        if desc {
+            if km < 0 { off = 0 } else { if km > 510 { return [0, []] } else { off = 511 - km } }
+        } else {
+            if km < 0 { off = 511 } else { if km > 510 { return [0, []] } else { off = km } }
+        }
+        var dr int = 1
+        let ix int = orig_idxs[i]
+        if dirs_all[ix] { dr = 0 }
+        let b int = dr * 512 + off
+        b_list.push(b)
+        hist[b] = hist[b] + 1
+        i = i + 1
+    }
+    var sum int = 0
+    var k int = 0
+    while k < 1024 {
+        pos[k] = sum
+        sum = sum + hist[k]
+        k = k + 1
+    }
+    var out = []
+    var z int = 0
+    while z < n { out.push(0); z = z + 1 }
+    var p int = 0
+    while p < n {
+        let b int = b_list[p]
+        let o int = pos[b]
+        out[o] = orig_idxs[p]
+        pos[b] = o + 1
+        p = p + 1
+    }
+    return [1, out]
+}
+
 /// PLAN-014：DirBatch/MetaBatch error_kind → [规范 kind, 标题, 详情]。
 /// 未知原因码回落通用读取错误 read，拒读/路径失效/非目录各自可判定。
 pub fn batch_err_fields(kind str) List {
