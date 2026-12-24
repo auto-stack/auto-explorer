@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-017
-status: executing
+status: execution_done
 feature_name: "多标签工作区与目录比较可行性评估"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 3
 total_steps: 5
 ---
 
@@ -71,9 +71,9 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [ ] T-01 · work · 读取 PLAN-013 至 016 的状态边界，在新建 `docs/design/workspaces-comparison.md` 确定场景和相同的比较标准（AC-01）。
-- [ ] T-02 · work · T-01 后绘制两种标签方案、恢复流程及只读比较案例，按 §6 走查异常状态（AC-01、02）。
-- [ ] T-03 · work · T-02 后整合资源数据和风险清单，提交四项建议并限定后续授权范围（AC-03）。
+- [x] T-01 · work · 读取 PLAN-013 至 016 的状态边界，在新建 `docs/design/workspaces-comparison.md` 确定场景和相同的比较标准（AC-01）。
+- [x] T-02 · work · T-01 后绘制两种标签方案、恢复流程及只读比较案例，按 §6 走查异常状态（AC-01、02）。
+- [x] T-03 · work · T-02 后整合资源数据和风险清单，提交四项建议并限定后续授权范围（AC-03）。
 - [ ] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
 - [ ] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
 
@@ -82,6 +82,7 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 - 2026-12-22 · stage: new · PLAN-017 r1 · outcome: pass · next: 后续版本评估启动时进入 work。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-017 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 - 2026-12-25 · stage: work · PLAN-017 r2 · outcome: executing_started · 检出 `D:/autostack/auto-explorer`（`main`，起点/HEAD `6daf704ca6be9dd2c93e7737ac44382cd24ae27c` = `origin/main`，启动前工作区干净；按 §8 同一检出不另建 worktree）。依赖回执：PLAN-013、014、015、016 均已归档；只复用本版已归档的布局、资源、持久化与任务边界，不重跑其专项或统一全套回归。G 仍是后续版本研究项，本会话只交付评估材料、路线回写与归档闭环，不进入产品代码或发布范围。
+- 2026-12-25 · stage: work · PLAN-017 r2 · outcome: execution_done · 检出/分支同上（`main`，单写入者；无另建 worktree）；起点 `6daf704`，交付提交 `124b2c37230d0b81615de7fd81eaf93394c895a4`（`docs/ROADMAP.md`、新建 `docs/design/workspaces-comparison.md`，另含本计划开工回执 `9402e2c`；交付提交后仅本计划进度回执为 docs-only）。依赖：PLAN-013 `013-dual-pane.md`、PLAN-014 `014-large-directories.md`、PLAN-015 `015-navigation-preview.md`、PLAN-016 `016-search-transfers.md` 均 archived；不修改其代码/测试/SPEC，不运行产品测试或 UI。**T-01 至 T-03 / AC-01 至 AC-03（work 部分）**：评估文 §1 固定四项 R1–R4 与动作口径，§2–5 分项给出证据等级、W/S 两种标签图、工作区恢复流程/离线与隐私迁移、只读联动状态、目录比较四类结果及大小写/秒级 mtime/链接/ACL/大文件负例，§6 汇总四项独立建议与待决策，ROADMAP G 回写相同结论且均标“仅评估、未立项、未实装”。**实际验证（计划 §6 范围内）**：`python -B D:/autostack/plan-artifacts/plan-017/explorer-workspaces/verify_assessment.py` rc=0，墙钟 `0.186358s`，逐条算出 R1 三列均 9；R2 首轮回环 25/22/25、已配置后每次换组 6/1/2；R3 当前重建 7、候选自动恢复条件值 0；核对 36 个本地 Markdown 链接存在、核心状态/负例关键词齐全、无草稿词，读取 receipt `walkthrough-receipt.json`（4609 B，sha256 `c532ae4814f4ac849d94dc1d2738b0a5bb4d3cdffd63bd470a4d0a5476434000`）。`git diff --check 6daf704..HEAD` 无输出/退出成功；`git diff --name-only 6daf704..HEAD` 仅 `docs/ROADMAP.md`、`docs/design/workspaces-comparison.md`、`docs/plans/017-workspaces-comparison.md`；`git diff --name-only 6daf704 -- src tests` 为空，证明无产品代码/测试改动。新证据均属纸面走查/估算，未冒称运行时实测；真实标签内存/编译、联动 latest-wins、比较吞吐等未知项已列在评估文；未启动 PLAN-011–017 统一全套回归。**待 REVIEW/merge**：T-04 同候选独立逐项复算与终审，T-05 通过后归档写报告、推送并核对 AutoOS gitlink；当前不声明 AC-04/AC-05。
 
 ## 10. 待澄清事项
 
