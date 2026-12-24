@@ -828,3 +828,45 @@ fn impl_dir_size_page(path str, req_seq int, scan_seq int, panel_id str) DirSize
 pub fn fs_dir_size_page(path str, req_seq int, scan_seq int, panel_id str) DirSizePage {
     return impl_dir_size_page(path, req_seq, scan_seq, panel_id)
 }
+
+fn impl_open_file(path str) FsOpResult {
+    if path == "" {
+        return FsOpResult { ok: false, error: "目标不存在", path: "" }
+    }
+    let parent_raw str = fs.parent(path)
+    let name str = entry_name_of(path)
+    if name == "" || name == "." || name == ".." {
+        return FsOpResult { ok: false, error: "无法打开非法路径", path: "" }
+    }
+    let can_parent str = fs.canonical(parent_raw)
+    let can str = fs.canonical(path)
+    if can == "" || !File.exists(can) {
+        return FsOpResult { ok: false, error: "无法打开，目标已不存在: " + name, path: "" }
+    }
+    if can_parent != "" {
+        let direct str = fs.join(can_parent, name)
+        if direct.replace("\\", "/") != can.replace("\\", "/") {
+            return FsOpResult { ok: false, error: "拒绝沿符号链接打开目标: " + name, path: direct }
+        }
+    }
+    if fs.is_dir(can) {
+        return FsOpResult { ok: false, error: "目标为目录，请直接进入浏览: " + name, path: can }
+    }
+    let rc int = fs.open_default(can)
+    if rc == 0 {
+        return FsOpResult { ok: true, error: "", path: can }
+    }
+    if rc == 1 {
+        return FsOpResult { ok: false, error: "无法打开，目标已不存在或非普通文件: " + name, path: can }
+    }
+    if rc == 3 {
+        return FsOpResult { ok: false, error: "打开失败，当前无可用桌面显示环境: " + name, path: can }
+    }
+    return FsOpResult { ok: false, error: "打开失败，找不到系统打开程序: " + name, path: can }
+}
+
+/// POST /api/fs/open — PLAN-1445 受限默认程序打开普通文件（不开放通用命令执行）
+#[api(method = "POST", path = "/api/fs/open")]
+pub fn fs_open(path str) FsOpResult {
+    return impl_open_file(path)
+}
