@@ -5,7 +5,7 @@
 - **来源计划（增补）**：[PLAN-009](../plans/archive/009-m3-explorer-a2r-file-flows.md)（A2R 真窗与失败保护，见 §6）
 - **来源计划（增补）**：[PLAN-018](../plans/archive/018-m35-spark-window-file-operations.md)（首发文件打开与 RQ 窗内业务，§3、§6）
 - **来源计划（增补）**：[PLAN-1445](../../../auto-lang/docs/plans/archive/1445-m35-spark-explorer-aac-term-repairs.md)（SD-01：AV 受限普通文件打开、拒绝反馈、独立窗与 RQ 真实输入稳定化，§3、§6）
-- **来源计划（增补）**：[PLAN-016](../plans/016-search-transfers.md)（流式递归搜索与后台文件任务、取消/冲突/重试/重启核验，§3、§4、§6）
+- **来源计划（增补）**：[PLAN-016](../plans/archive/016-search-transfers.md)（流式递归搜索与后台文件任务、取消/冲突/重试/重启核验，§3、§4、§6）
 - **对应源码**：`src/front/app.at`、`src/front/components/fs_util.at`、`src/back/api.at`、`src/back/downloads.at`
 
 ## 1. 运行拓扑与隔离边界
