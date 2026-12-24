@@ -4,13 +4,13 @@ status: archived
 feature_name: "递归搜索与后台文件任务"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-24
+updated_at: 2026-12-25
 plan_revision: 4
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 4
+current_step: 6
 total_steps: 6
 ---
 

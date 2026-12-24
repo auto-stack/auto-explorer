@@ -4,9 +4,9 @@ status: archived               # drafting → executing → execution_done → r
 feature_name: fm-preview-pane
 author: [agent]
 created_at: 2026-10-04
-updated_at: 2026-10-04
+updated_at: 2026-12-25
 plan_revision: 1
-current_step: 5
+current_step: 7
 total_steps: 7
 
 # /auto-plan:review 结束时填写：

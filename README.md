@@ -6,7 +6,9 @@
 
 ## 浏览器优化计划
 
-[本版路线与验收分工](docs/ROADMAP.md)覆盖性能、布局、[双文件面板](docs/plans/archive/013-dual-pane.md)、大目录、[导航现场恢复与快速预览](docs/plans/archive/015-navigation-preview.md)（[交付报告](docs/reports/plan-015.md)）、搜索与文件任务。PLAN-011 至 016 为本版计划，PLAN-017 仅评估后续版本方向。当前处于立项阶段。
+截至 2026-12-25，[PLAN-011 至 017](docs/ROADMAP.md) 已全部归档，40/40 项任务完成。已交付[双文件面板](docs/plans/archive/013-dual-pane.md)、大目录浏览、[导航现场恢复与快速预览](docs/plans/archive/015-navigation-preview.md)（[交付报告](docs/reports/plan-015.md)）、递归搜索和后台文件任务。PLAN-017 交付了[后续方向评估](docs/design/workspaces-comparison.md)，其中的候选功能尚未立项。
+
+[独立全套回归](docs/ROADMAP.md#独立全套回归)已满足执行条件，结果待确认。大目录性能仍有未达标项，双面板套件预热问题待复核。另有 [PLAN-007 下载集成](docs/plans/007-downloads-featurepack.md) 处于执行中（2/3），单独跟踪。
 
 ## 运行
 
@@ -81,7 +83,7 @@ python -B tests/test_large_directory.py --prepare
 python -B tests/test_large_directory.py -v
 ```
 
-仅运行本计划新增大目录/增量加载用例（A 固定样本 500/5000/8000/8001/10000 语料与基线、首批可见早于受控慢枚举完成与暂停恢复手动 `Tick` 推进、ACL 拒读/路径失效/非目录/异常游标与 `RetryLoad` 重试、左侧暂停右侧输入导航选择、A→B→A 与迟到批次零串写、扩窗勾选零排序、缓存命中与不重新枚举、部分加载全选拒绝与 `HeaderSelToggle`/5000 上限拒绝、完成后排除未匹配精确全选、500 项补齐元数据后大小/日期升降全序收敛与焦点路径、缩略图队列预算去重与切目清除，以及 AC-04 冷（`cold_hits=0`）/热（`hot_hits=n`）分组的 p50/p95 与目标对照）。测试会话固定 `WGPU_BACKEND=vulkan`（本机默认 GL 后端窗口初始化约 10s 以上）与手动 `Tick` 驱动，每例含 setup/子进程/清理总墙钟严格 ≤10.000s、零懒编译（`lazy_compiles=0`）、零 `[ace-owner] failed`；AC-04 未达标项以 `targets_met=false` 如实记录不标通过。按路线统一安排，PLAN-011–017 全套 Explorer 回归留待七项全部归档后独立执行一次，不在本套件内重跑。
+仅运行本计划新增大目录/增量加载用例（A 固定样本 500/5000/8000/8001/10000 语料与基线、首批可见早于受控慢枚举完成与暂停恢复手动 `Tick` 推进、ACL 拒读/路径失效/非目录/异常游标与 `RetryLoad` 重试、左侧暂停右侧输入导航选择、A→B→A 与迟到批次零串写、扩窗勾选零排序、缓存命中与不重新枚举、部分加载全选拒绝与 `HeaderSelToggle`/5000 上限拒绝、完成后排除未匹配精确全选、500 项补齐元数据后大小/日期升降全序收敛与焦点路径、缩略图队列预算去重与切目清除，以及 AC-04 冷（`cold_hits=0`）/热（`hot_hits=n`）分组的 p50/p95 与目标对照）。测试会话固定 `WGPU_BACKEND=vulkan`（本机默认 GL 后端窗口初始化约 10s 以上）与手动 `Tick` 驱动，每例含 setup/子进程/清理总墙钟严格 ≤10.000s、零懒编译（`lazy_compiles=0`）、零 `[ace-owner] failed`；AC-04 未达标项以 `targets_met=false` 如实记录不标通过。全套回归按[路线图](docs/ROADMAP.md#独立全套回归)独立执行一次。
 
 ## 递归搜索与后台文件任务（PLAN-016）
 
@@ -123,7 +125,7 @@ python -B tests/test_search_transfers.py -v
 # （若工具过旧报 unknown function back::fs.open_default，需先在体外对 D:/autostack/auto-ui 执行 cargo build -p auto-ui-tools --bin auto-ui-tool）
 ```
 
-只测本计划新增的流式搜索与后台文件任务及边界/失败路径；PLAN-011 至 PLAN-017 全套 Explorer 回归按路线统一安排留待七项全部归档后独立执行一次，不在本套件内重跑。零 `[ace-owner] failed`、零懒编译（指针停在分隔条时宿主自行派发的 `SplitMove`/`SplitLeave` 无法预热，单独计数上报）；**计时裁决**（用户 2026-12-24，PLAN-018 F-1 先例）：单例 10 秒上限不适用于本套件——宿主 ACE 调试工具每例固定开销约 6.5–8 秒（进程启动约 2 秒、开机首帧 `Tick` 约 1.5 秒、每个首次触发的惰性入口 0.9–1.3 秒），计划规定的大语料在调试版 VM 上每页（500 条）约 1.3 秒；套件改为逐例记录实测墙钟与是否 ≤10 秒（`formal/test_search_transfers_timings.json`），并以分级看门狗防挂死（普通 30 秒，含重启/大页/定时器 120 秒，扫描上限语料 300 秒）。实测 28 例中 11 例 ≤10 秒，最长为 60000 扫描上限约 194 秒；物理键鼠注入未用于本套件（走真实 MCP 产品消息入口与自然宿主定时器验证）。
+本专项只测流式搜索与后台文件任务及其边界和失败路径。全套回归按[路线图](docs/ROADMAP.md#独立全套回归)独立执行一次。零 `[ace-owner] failed`、零懒编译（指针停在分隔条时宿主自行派发的 `SplitMove`/`SplitLeave` 无法预热，单独计数上报）；**计时裁决**（用户 2026-12-24，PLAN-018 F-1 先例）：单例 10 秒上限不适用于本套件——宿主 ACE 调试工具每例固定开销约 6.5–8 秒（进程启动约 2 秒、开机首帧 `Tick` 约 1.5 秒、每个首次触发的惰性入口 0.9–1.3 秒），计划规定的大语料在调试版 VM 上每页（500 条）约 1.3 秒；套件改为逐例记录实测墙钟与是否 ≤10 秒（`formal/test_search_transfers_timings.json`），并以分级看门狗防挂死（普通 30 秒，含重启/大页/定时器 120 秒，扫描上限语料 300 秒）。实测 28 例中 11 例 ≤10 秒，最长为 60000 扫描上限约 194 秒；物理键鼠注入未用于本套件（走真实 MCP 产品消息入口与自然宿主定时器验证）。
 
 测试驱动披露：为避免 `uses_http` 包会话 owner 线程在 handler `.wait` 挂起段之间穿插后续外部消息导致读数竞态，套件预热了只读快照打包 `Sc016PackAll`、按域拆分的十个操作码驱动 `Sc016Op*`（导航与面板聚焦 `N`、搜索查询/属性筛选/步进 `S`、选择与预览开关 `P`、类型与大小写 `T`、搜索范围开关 `G`、取消搜索 `C`、退出搜索与会话侧归属 `X`、后台任务提交/步进/取消/收尾 `J`、任务重试/恢复/冲突决定 `K`、面板杂项 `M`）、迟到包入口 `ScFTsPage`，以及宿主会自行派发的 `Tick`/`SearchStep`/`JobStep` 与指针事件 `RowHover`/`RowLeave`/`FocusPaneLeft`/`FocusPaneRight`；驱动按操作码 thin 调用 `NavTo`/`SetSearch`/`SearchStep`/`CopyToOtherPane`/`JobStep`/`XferCancel` 等真实产品入口，末尾统一写 `diag_str1` JSON 并递增 `diag_seq`。按域合并而非每步一个 handler，是因为宿主对每个惰性 handler 入口在进程内首次触发时按其闭包大小付费（约 0.4–1.4s），单例预算只容得下少数入口；全部合并为单入口会超出宿主单 handler 表项预算（65536）与缓存落盘预算（4 MiB），故拆到各入口均能落盘为止。`run_scen` 只轮询小整数 `diag_seq` 变化后再读取一次快照 JSON，断言 oracle 与磁盘对账全部在 Python 测试侧完成，不由场景 handler 代替验收；另有两处直接发 `TsApplyPage` 迟到/边界包及少量 `Tick` 推进验证完成刷新与重启不自动续传。
 
@@ -139,7 +141,7 @@ python -B tests/test_search_transfers.py -v
 
 下载组件由相邻的 AutoGet 检出提供。AutoOS 组合固定其 GET-004 交付版本，受管宿主为文件管理器提供服务地址和普通主体凭据。见 [Explorer PLAN-007](docs/plans/007-downloads-featurepack.md)。
 
-## v0.7 功能全景（PLAN-001..006 已实施，待统一复审）
+## v0.7 功能全景（PLAN-001 至 006 已归档）
 
 - 性能基座：三层分离 + 平行标量数组快照 + 渐进扩窗（历史 SNAP_CAP=8000 已在 PLAN-014 由分批游标取消，见上文）
 - 键盘与多选：全键盘面（导航/操作/范围选择）+ 路径键多选 + 批量
@@ -162,7 +164,7 @@ python -B tests/test_search_transfers.py -v
 （扩窗哨兵）+ 超大目录 SNAP_CAP=8000 分层标注；手写归并排序（原生
 sort_by 在 app VM 会话不可链，探针留证）。验收：`tests/desktop_mcp.py`
 （73 用例）+ `tests/perf_check.py`（应用内计时门）。详见
-`docs/REQUIREMENTS.md` / `docs/DESIGN.md` / `docs/plans/001-*`。
+`docs/REQUIREMENTS.md` / `docs/DESIGN.md` / [PLAN-001](docs/plans/archive/001-fm-performance-foundation.md)。
 
 ## 来源与组合
 

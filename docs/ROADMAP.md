@@ -2,21 +2,21 @@
 
 2026-12-22 立项 · 基线 [auto-explorer@fb6e71a](https://github.com/auto-stack/auto-explorer/tree/fb6e71a83e89f6d87ef0c54e0ad6ff331002428e)
 
-**本版要让用户在浏览大目录时，仍能在另一个文件面板里定位目标、复制和移动文件。** 2026-12-22 用户将双文件面板从 [v0.7 展望](REQUIREMENTS.md) 调整为本版 P0。下表记录待交付范围。运行时现状见 [SPEC](../SPEC.md) 和 [各宿主文件操作差异](specs/spark-file-operations.md)。
+**截至 2026-12-25，PLAN-011 至 017 已全部归档，40/40 项任务完成。** 本版重点是在一侧浏览大目录时，仍能在另一侧定位目标、复制和移动文件。用户已将双文件面板从 [v0.7 展望](REQUIREMENTS.md) 调整为本版 P0。实际能力见 [SPEC](../SPEC.md) 和 [各宿主文件操作差异](specs/spark-file-operations.md)。
 
 ## 计划及依赖
 
-| 专项 | 计划 | 范围 | 主要交付物 | 前置输入 |
-|---|---|---|---|---|
-| A | [PLAN-011 · 性能基线与双面板架构验证](plans/archive/011-measurement-baseline.md) | 本版 P0 | 建立首屏、完整枚举与交互延迟基线，确认各宿主能力；[基线报告](reports/plan-011.md) | 可先行 |
-| B | [PLAN-012 · 文件浏览器布局与视觉层次](plans/archive/012-explorer-layout.md) | 本版 P0 | 三种布局设计（[设计稿](design/explorer-layout.md)、[复审](reviews/plan-012.md)、[报告](reports/plan-012.md)）和单面板实装，覆盖主题、窄窗和状态反馈 | 可与 A 并行 |
-| C | [PLAN-013 · 双文件面板与跨面板操作](plans/archive/013-dual-pane.md) | 本版 P0 | 左右独立导航与选择，活动面板、共享预览、跨侧复制移动（本项专项与边界验收；万项性能联验归 D、后台任务进度/取消归 F；[复审](reviews/plan-013.md)、[报告](reports/plan-013.md)） | A 能力表、B 布局稿 |
-| D | [PLAN-014 · 大目录加载与交互性能](plans/archive/014-large-directories.md) | 本版 P0 | 首包全名表+首页属性加载与定时名称计数推进、万项名称可达（五规模无缺失/重复）与双侧隔离、派生缓存与有界窗口（本项专项验收；AC-04 多数性能 ms 目标未达已如实记 `false`，>480 属性不自动补齐等边界见[复审](reviews/plan-014.md)、[报告](reports/plan-014.md)；A 同口径对照见[基线报告](reports/plan-011.md)） | A 测量口径、C 面板接口 |
-| E | [PLAN-015 · 导航现场恢复与快速预览](plans/archive/015-navigation-preview.md) | 本版 P1 | 每侧会话历史焦点/窗口锚点恢复（缺失相邻/空态回退、批选不复活）、逐目录有界显示偏好（24 条 LRU）跨重启恢复、可调共享预览、F3 快速查看浮层与按需目录大小统计（进度/停止/部分失败/不随链接）。宿主能力：Windows ACE 非 VM 已实测（后端单层 `fs_dir_size_page` 统计、图片显示元信息卡与宿主提示）；VM 原生 512 图与同步步进代码已写未在本项实测；A2R/Vue 未实测（见[复审](reviews/plan-015.md)、[报告](reports/plan-015.md)） | C 焦点路由、D 窗口定位 |
-| F | [PLAN-016 · 递归搜索与后台文件任务](plans/archive/016-search-transfers.md) | 本版 P1 | 流式搜索、后台传输、进度、取消及失败恢复 | C 任务参数、D 增量读取，与 E 联验 | 已交付（见[复审](reviews/plan-016.md)、[报告](reports/plan-016.md)） |
-| G | [PLAN-017 · 多标签工作区与目录比较可行性评估](plans/archive/017-workspaces-comparison.md) | 后续 P2（仅评估交付，未立项） | 仅评估材料：[可行性报告](design/workspaces-comparison.md)（[独立复审](reviews/plan-017.md)、[交付报告](reports/plan-017.md)）。标签暂缓、单窗口工作区恢复建议有界立项、只读联动建议有条件立项、目录比较建议延期；均未实装，结论与待产品决定见下 | 使用本版证据，不阻塞本版 |
+| 专项 | 计划 | 范围 | 归档进度 | 交付结果与证据 | 前置输入 |
+|---|---|---|---|---|---|
+| A | [PLAN-011 · 性能基线与双面板架构验证](plans/archive/011-measurement-baseline.md) | 本版 P0 | 5/5 | 首屏、枚举和交互测量基线，宿主能力及测量限制。[基线报告](reports/plan-011.md) | 无 |
+| B | [PLAN-012 · 文件浏览器布局与视觉层次](plans/archive/012-explorer-layout.md) | 本版 P0 | 5/5 | 三种布局的[设计稿](design/explorer-layout.md)与单面板实装。[复审](reviews/plan-012.md) · [报告](reports/plan-012.md) | 与 A 并行 |
+| C | [PLAN-013 · 双文件面板与跨面板操作](plans/archive/013-dual-pane.md) | 本版 P0 | 7/7 | 独立导航、选择、共享预览和跨侧复制移动。[复审](reviews/plan-013.md) · [报告](reports/plan-013.md) | A、B |
+| D | [PLAN-014 · 大目录加载与交互性能](plans/archive/014-large-directories.md) | 本版 P0 | 6/6 | 万项文件名可达，五组规模无缺失或重复。多数 AC-04 性能目标未达，第 480 项之后的属性仍未自动补齐。[复审](reviews/plan-014.md) · [报告](reports/plan-014.md) | A、C |
+| E | [PLAN-015 · 导航现场恢复与快速预览](plans/archive/015-navigation-preview.md) | 本版 P1 | 6/6 | 每侧独立恢复焦点与位置，记忆目录偏好，支持 F3 快看和按需统计。Windows ACE 已实测，VM、A2R、Vue 仍有覆盖缺口。[复审](reviews/plan-015.md) · [报告](reports/plan-015.md) | C、D |
+| F | [PLAN-016 · 递归搜索与后台文件任务](plans/archive/016-search-transfers.md) | 本版 P1 | 6/6 | 流式搜索、后台传输、进度、取消及重试。Windows ACE 专项通过 28/28。[复审](reviews/plan-016.md) · [报告](reports/plan-016.md) | C、D，与 E 联验 |
+| G | [PLAN-017 · 多标签工作区与目录比较可行性评估](plans/archive/017-workspaces-comparison.md) | 后续 P2 | 5/5 | 已交付[可行性评估](design/workspaces-comparison.md)，四项候选功能均未立项或实装。[独立复审](reviews/plan-017.md) · [交付报告](reports/plan-017.md) | A、C 至 F 的证据 |
 
-A 与 B 可先开展调查和布局设计。C 在单面板模型上接入左右两侧，D 结合 C 验证万项性能。E 与 F 各自使用同一套面板身份与请求规则。可并行准备设计，独立应用检出保持单写入者。G 仅交付评估材料。全盘常驻索引、系统替换和迁移到 Rust 或 GPUI 均不在本次范围。
+**下一个验证步骤**是[独立全套回归](#独立全套回归)。全盘常驻索引、系统替换和迁移到 Rust 或 GPUI 均不在本次范围。
 
 ### G · 评估结论与待决（2026-12-25，仅决策材料）
 
@@ -26,7 +26,7 @@ A 与 B 可先开展调查和布局设计。C 在单面板模型上接入左右�
 - **工作区：建议后续 P2 优先有界立项，但尚未授权。** 当前跨重启只恢复逐目录显示偏好，恢复先前双面板路径需重新开双栏并各导航一次（估算 7 步）；候选“单窗口最后一份快照”可在两路径有效时自动恢复（条件估算 0 次动作）。外置盘离线/路径失效须保留原路径占位、可重试，不自动回主目录、不创建目录；只保存最小结构，不存内容/搜索词/批选/剪贴板，提供独立清除，且不覆盖既有 `fileman.dir_prefs`。
 - **同步浏览：建议后续 P2 有条件立项，排在单窗口恢复之后。** 仅对当前两真实目录显式建锚点，按相对段只读镜像另一侧；不镜像筛选/选择/写入，不创建缺失目录；缺目录、`not_dir`、拒读分别显示暂停原因，暂停保留锚点、解除清除，恢复须同相对段否则显式重锚。快速连续导航的 latest-wins、链接越界与跨文件系统大小写规则尚未验证，不能作为已支持能力。
 - **只读目录比较：建议延期，本轮不立项。** 缺失名单只有在另一侧完整成功枚举且排除大小写歧义时才能判定；大小/整数秒 mtime 相等只可显示“属性未发现差异，内容未核验”，不得宣称相同；权限、链接、时间精度、未补齐/变更中对象归“无法判断”。若以后仅做单层缺失/属性差异原型可另评审；真正内容相等须先有流式只读字节校验等能力，本评估不授权复制、覆盖、删除或“一键镜像”。
-- **仍需产品负责人决定：** 是否把单窗口恢复列为后续 P2 首选及默认/询问与隐私清理边界；是否接受标签暂缓并正式搁置 S；联动的暂停/重锚/链接与大小写边界是否可接受；比较的最小价值是否接受“内容未核验”，或是否要求字节级结论并因此延期/放弃。未决定前不启动功能开发；PLAN-011 至 017 全部归档后的统一全套回归仍按本路线独立执行。
+- **仍需产品负责人决定：** 是否把单窗口恢复列为后续 P2 首选及默认/询问与隐私清理边界；是否接受标签暂缓并正式搁置 S；联动的暂停/重锚/链接与大小写边界是否可接受；比较的最小价值是否接受“内容未核验”，或是否要求字节级结论并因此延期/放弃。未决定前不启动候选功能开发。
 
 ## PLAN-011 至 017 验证安排
 
@@ -41,6 +41,10 @@ A 与 B 可先开展调查和布局设计。C 在单面板模型上接入左右�
 单项验证优先使用隔离目录、无界面断言与已留存证据。确需真实键鼠时优先独立会话或虚拟显示。会占用前台、抢焦点或注入系统输入的用例，仅在不影响用户的空闲时段运行。没有合适环境时写明待测项，不把未测项记为通过。
 
 ### 独立全套回归
+
+**状态（2026-12-25） · 已满足执行条件，待独立回归。** [PLAN-017 的归档提交](https://github.com/auto-stack/auto-explorer/commit/59e2a265d4120e45a68a91a539f34b35762bb47c)已进入 `main`，覆盖七项交付。仓库中尚无本批次全套回归报告。专项结果不能证明全套通过。
+
+集中回归时核对 [PLAN-014 的性能差距](reports/plan-014.md) 和 [PLAN-016 报告 §2.3](reports/plan-016.md) 中的双面板预热问题。后者在 24 例中出现 12 例失败、1 例跳过，已记入 [AutoOS 债务台账](https://github.com/auto-stack/auto-os/blob/main/docs/plans/DEBTS.md) 的 `EXPLORER-016-DUALPANE-PREPARE-BUDGET`。
 
 1. **触发条件**　最后一项归档后，由回归负责人核对 PLAN-011、012、013、014、015、016、017 均已归档且交付已进入 `main`。按实际完成顺序判断，不能仅凭编号或 PLAN-017 单独完成触发。即使 PLAN-017 是后续版本研究项，也计入七项完成条件。
 2. **单次执行**　固定覆盖七项交付的 `main` 提交，检查该批次有无在跑或已完成的记录，按最终版本盘点并去重全部适用套件。一次集中执行，失败或中断只补相关失败及未完成项，保留首次结果。单项验收记录不能替代这次全套回归。
@@ -75,4 +79,4 @@ A 与 B 可先开展调查和布局设计。C 在单面板模型上接入左右�
 
 - **性能**沿用 [需求 §3](REQUIREMENTS.md) 的指标。A 产出同机基线，D 提供优化后对照与差距。真实输入到首屏、完整列举和应用内部耗时分别留证，外部产品数据只作参考。
 - **平台**分别记录 Windows ACE、Linux A2R 真窗和 Vue 的入口、命中分支与结果。保留现有下载组件。已知 Vue 生成与 ACE 首次回放缺口见 [AutoOS 债务台账](https://github.com/auto-stack/auto-os/blob/main/docs/plans/DEBTS.md) 中的 EXPLORER-010-VUE 和 EXPLORER-010-ACE。被阻断的路径不标通过。
-- **交付**遵循 [AutoOS 组合流程](https://github.com/auto-stack/auto-os/blob/main/docs/design/strategy/app-submodule-workflow.md)。产品立项与执行归 auto-explorer，父仓只保留[路线入口](https://github.com/auto-stack/auto-os/blob/main/README.md#文件浏览器优化计划)和固定版本。下载集成仍归 [PLAN-007](plans/007-downloads-featurepack.md)。本次立项不变更应用行为或发行冻结结论。
+- **交付**遵循 [AutoOS 组合流程](https://github.com/auto-stack/auto-os/blob/main/docs/design/strategy/app-submodule-workflow.md)。产品立项与执行归 auto-explorer，父仓只保留[路线入口](https://github.com/auto-stack/auto-os/blob/main/README.md#文件浏览器优化计划)和固定版本。下载集成由 [PLAN-007](plans/007-downloads-featurepack.md) 单独跟踪，当前执行中（2/3），不计入上述七项。
