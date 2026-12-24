@@ -25,7 +25,7 @@ D:/autostack/auto-explorer · main · 基线 8505ef2。组件固定使用 GET-00
 
 ## 当前进度（2026-12-25）
 
-**执行中，2/3。** 12 月 12 日复审提出的 F-01 修复 [47d26b4](https://github.com/auto-stack/auto-explorer/commit/47d26b49ebda806f83a6e63fabba76e8dec1f275) 已进入 `main`。[Spark V-05](../specs/spark-file-operations.md) 已记录无下载服务时的提示和本地操作验证。仍需核对 F-02 所要求的 ACE 冷启动与下载入口覆盖，再完成本计划的独立复审和交付。下方保留原复审时点的结论。
+**执行中，2/3。** F-01 修复 `47d26b4` 已在 `main` 并于 12-25 重放通过（须用 12-24 之后的 `auto-ui-tool`）；F-02 用例已补。待独立复审与交付，见下方「工作记录」。[Spark V-05](../specs/spark-file-operations.md) 已记录无下载服务时的提示和本地操作验证。
 
 ## 复审记录
 
@@ -37,3 +37,19 @@ D:/autostack/auto-explorer · main · 基线 8505ef2。组件固定使用 GET-00
   - **核对通过的部分。** 提交 `422a53e`、`e58488d` 的实现与计划一致：后端只把服务地址与凭据交给本机回环地址（`http://127.0.0.1:` 加至多 5 位数字），每次请求先查 `/api/health` 的接口版本，文件名拒绝 `.`、`..`、反斜杠与冒号，`open_dir` 只对已完成且文件存在的任务返回路径。ACE 迁移把 `download_cards` 内联进 `app.at` 并把导入改为 `fpack.*`，功能未丢失。主检出运行前后均无改动。
   - **工具与依赖身份。** `auto-ui-tool.exe` 取自 `D:/autostack/plan-artifacts/plan-1324/windows-1324-install-v12/install/`，SHA-256 `d207573581e5a15a6bf58710e4475a8dd95be113dd5f88f17beb679d345960a5`，只读使用。`tests/ace_acceptance.py` 的默认工具路径 `plan-artifacts/plan-064/…` 已不存在，需经 `AUTO_UI_TOOL_BIN` 指定。
   - **下一步。** 等 PLAN-1324 把 `47d26b49` 合入本仓 main 后，在 main 上重放上面的冷启动与 `ToggleDownloads`，补 F-02 用例，再复审归档。本计划不自行合入该提交。
+
+## 工作记录
+
+2026-12-25 · stage: work · PLAN-007 r1 · outcome: execution_done（附两项 lane 限制）· next: review。单写者 ZCode，基线 `483b008`（main，干净），只改 `tests/ace_acceptance.py`；产品代码 `src/` 零改动。独占目录 `D:/autostack/plan-artifacts/plan-007/auto-explorer/r2/`（逐次日志、证据 JSON、二分与探针脚本）。
+
+**F-01 在 main 上重放（通过，但须换工具）。** `47d26b49` 已在 main。用 12-12 复审所钉的 `auto-ui-tool`（`d2075735…`，plan-1324 install v12）冷启动 main：不出证据，150 s、433 s 及套件内 180 s × 多次均无结果；`47d26b49` 同条件下 86 s 通过。对两者之间 21 个改 `pac.at`/`src`/`vendor` 的提交顺序二分：末好 `41550b7`，首坏 `e0a4c2b`（PLAN-013 双面板）。换用 auto-ui 主检出 2026-12-24 10:10 的 `auto-ui-tool.exe`（`cb40a6d4…`，只读使用）：`e0a4c2b` 56 s、main 冷启动均 rc=0、`errors=[]`。同一时段、同一检出背靠背跑整套：钉定版 4/5 用例 180 s 超时（仅 VM 拒绝通过），新版 54.5 s 跑完。结论：钉定版工具带不动现行 main，属工具陈旧，不是本计划或产品回归；12-12 复审的工具身份已失效。
+
+**下载入口端到端（main，新版工具）。** 冷启动后 `ToggleDownloads`：`downloads_open=True`、`downloads_error='未配置下载服务地址'`、`downloads_loading=False`、无错误。两个反控给出不同且正确的提示：回环空端口 → `无法连接到下载服务`；非回环地址 `192.0.2.1` → `下载服务地址须为本机回环地址`。未连接真实下载服务，提交、定位与哈希沿用 11-30 的 OS-082 回执。
+
+**F-02 用例。** 新增 `test_05_downloads_panel_reports_service_gate`：三次冷启动分别断言上述三种提示，并断言面板已开、未在加载、目录内容不变。`run_ace_explorer` 增加 `env_set` / `unset_env`（默认空，既有用例行为不变），用例显式清除 `AUTO_GET_DAEMON`，空端口由临时绑定取得。单跑 27.7 s 通过；整套运行中通过。
+
+**lane 限制（不计通过，均不在本计划范围）**
+
+- EXPLORER-007-WIN-TOOL：`tests/ace_acceptance.py` 的 `DEFAULT_TOOL` 仍指向已不存在的 `plan-064` 路径，12-12 钉定版工具也无法启动现行 main；Windows 上须经 `AUTO_UI_TOOL_BIN` 指定 12-24 之后的构建。新版工具取自 auto-ui 主检出的 `target/debug`，非可复现构建。
+- EXPLORER-007-WIN-TEST02：`test_02`（新建、复制、重命名、移动）在 main 上以新版工具 7 跑 7 败（含改动前的一次基线），不是间歇。探针显示复制步骤把刚建的 `created_dir` 粘进了 `dst_dir`，而不是 `note.txt`，其后的重命名因此无对象；移动步骤正常。属导航后 `ItemCtx:0` 选中对象与预期不符，需文件操作负责人跟进。本计划未改产品代码，未修。
+- 新用例在 Windows 实测 27.7 s，超过 10 s 新用例上限（三次冷启动）；Linux 未测。

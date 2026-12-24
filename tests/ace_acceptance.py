@@ -9,6 +9,9 @@ Exercises the real `auto-ui-tool --internal-vm-exec-ace` package lane:
   3. Name conflict rejection and OS ACL write-permission-denied (`icacls /deny`) rejection,
      both preserving source files intact on disk with `toast_kind == "error"`.
   4. Negative `AUTO_UI_ENGINE=vm` refusal (`VM_SESSION_FATAL`).
+  5. Downloads panel service gate (PLAN-007): cold boot + `ToggleDownloads` reports
+     `未配置下载服务地址` without `AUTO_GET_DAEMON`, and the message follows the gate
+     outcome for an unreachable loopback service and a non-loopback address.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import json
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -61,6 +65,8 @@ def run_ace_explorer(
     tick_ms: int = 100,
     engine: str = "ace",
     expect_ok: bool = True,
+    env_set: dict[str, str] | None = None,
+    unset_env: tuple[str, ...] = (),
 ) -> tuple[int, str, str, dict | None]:
     if os.name != "nt":
         # Give ARM64 debug runs headroom without altering script tick cadence.
@@ -77,6 +83,10 @@ def run_ace_explorer(
         env["AUTO_UI_TICK_INTERVAL_MS"] = str(tick_ms)
         env["AUTO_EXPLORER_ROOT"] = str(explorer_root)
         env.pop("AUTO_UI_HEADLESS", None)
+        for name in unset_env:
+            env.pop(name, None)
+        for name, value in (env_set or {}).items():
+            env[name] = value
         if script:
             env["AUTO_UI_SCRIPT"] = script
         else:
@@ -409,6 +419,57 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
             )
             self.assertNotEqual(rc, 0)
             self.assertIn("VM_SESSION_FATAL", stderr)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_05_downloads_panel_reports_service_gate(self) -> None:
+        tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-dl-"))
+        root = tmp_dir / "root"
+        try:
+            root.mkdir(parents=True)
+            (root / "keep.txt").write_text("keep", encoding="utf-8")
+            # A loopback port that is free now, so nothing answers the health probe.
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                closed_port = probe.getsockname()[1]
+            script = (
+                "5:send:0:Tick,"
+                "6:send:0:Tick,"
+                "7:send:0:Tick,"
+                "8:send:0:Tick,"
+                "9:send:0:Tick,"
+                "60:send:0:ToggleDownloads"
+            )
+
+            def panel_error(**env: str) -> str:
+                _, _, _, ev = run_ace_explorer(
+                    explorer_root=root,
+                    script=script,
+                    min_frames=4,
+                    env_set=env,
+                    unset_env=("AUTO_GET_DAEMON",),
+                )
+                assert ev is not None
+                self.assertEqual(ev.get("errors") or [], [])
+                ps = package_states(ev)
+                self.assertTrue(ps.get("booted"), ps)
+                self.assertTrue(ps.get("downloads_open"), ps)
+                self.assertFalse(ps.get("downloads_loading"), ps)
+                return str(ps.get("downloads_error"))
+
+            # No download service configured: the panel opens and reports the gate.
+            self.assertEqual(panel_error(), "未配置下载服务地址")
+            # Controls: the message follows the gate outcome, and nothing touches the disk.
+            self.assertEqual(
+                panel_error(AUTO_GET_DAEMON=f"http://127.0.0.1:{closed_port}"),
+                "无法连接到下载服务",
+            )
+            self.assertEqual(
+                panel_error(AUTO_GET_DAEMON="http://192.0.2.1:9"),
+                "下载服务地址须为本机回环地址",
+            )
+            self.assertEqual((root / "keep.txt").read_text(encoding="utf-8"), "keep")
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["keep.txt"])
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
