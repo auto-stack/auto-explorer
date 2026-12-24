@@ -9124,6 +9124,11 @@ if !target_path.contains("demo://") {
                 .RunTreeSearch()
                 return
             }
+            .SearchQuerySettled()
+        }
+
+        // 查询已写入后的收尾：仍在搜索视图或遍历中则退出，否则按本目录过滤重算。
+        .SearchQuerySettled() -> {
             if .search_mode || .ts_strs[1] == "running" {
                 .ExitTreeSearch()
                 return
@@ -11933,8 +11938,16 @@ if !target_path.contains("demo://") {
 
         .ResetFilters -> {
             .filter_kind = "全部"
-            .SetSearch("")
-        
+            // PLAN-016：与 SetSearch("") 等价，但不经 SetSearch。空查询永不进入 RunTreeSearch，
+            // 而静态调用链会把整套流式搜索拉进本入口的惰性闭包，令其超出宿主缓存落盘预算。
+            .sel_paths = []
+            .sel_count = 0
+            .sel_bytes = 0
+            .sel_label = ""
+            .anchor_id = -1
+            .SearchEnsureSide()
+            .search_q = ""
+            .SearchQuerySettled()
         }
 
         .SetAddr(v) -> {
