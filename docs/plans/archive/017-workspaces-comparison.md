@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-017
-status: reviewed
+status: archived
 feature_name: "多标签工作区与目录比较可行性评估"
 author: [Codex]
 created_at: 2026-12-22
@@ -10,7 +10,7 @@ supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 4
+current_step: 5
 total_steps: 5
 ---
 
@@ -18,7 +18,7 @@ total_steps: 5
 
 ## 0. 变更摘要
 
-[浏览器优化路线 · G](../ROADMAP.md) · 后续版本 P2。评估标签页、工作区恢复、双侧同步浏览和目录比较。交付产品决策材料，不进入本版发布条件。
+[浏览器优化路线 · G](../../ROADMAP.md) · 后续版本 P2。评估标签页、工作区恢复、双侧同步浏览和目录比较。交付产品决策材料，不进入本版发布条件。
 
 ## 1. 目标
 
@@ -34,7 +34,7 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 
 ## 4. 需求分析与背景调查
 
-以 `auto-explorer@fb6e71a` 和 2026-12-22 用户确认的 A–G 范围为立项依据。[旧版需求 F1、§5](../REQUIREMENTS.md) 将标签页列为远期项。[设计 §3、7、8](../DESIGN.md) 和 [SPEC §1、4、5](../../SPEC.md) 描述单目录状态、操作与桌面互操作。参考 [Arke 的工作区、拆分和比较](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L50-L62)。本版已把两个独立面板和单次路径定位纳入 PLAN-013，不依赖本评估。
+以 `auto-explorer@fb6e71a` 和 2026-12-22 用户确认的 A–G 范围为立项依据。[旧版需求 F1、§5](../../REQUIREMENTS.md) 将标签页列为远期项。[设计 §3、7、8](../../DESIGN.md) 和 [SPEC §1、4、5](../../../SPEC.md) 描述单目录状态、操作与桌面互操作。参考 [Arke 的工作区、拆分和比较](https://github.com/Koimsurai/Arke/blob/06c1ea9fddf591f1c44345c741b1f3002e8a59bf/docs/features.md#L50-L62)。本版已把两个独立面板和单次路径定位纳入 PLAN-013，不依赖本评估。
 
 以 PLAN-013、014 的可用性和资源数据及 PLAN-015、016 的持久化与任务规则为输入。可先整理案例，待本版证据齐备再做取舍。 本次授权仅立项。PLAN-007 继续负责下载集成，不改其交付边界。
 
@@ -55,7 +55,7 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 
 ## 6. 测试设计
 
-**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
+**本计划验证范围**　执行、复审和合并前只核验本计划新增内容。复用同一候选版本的有效证据，缺失、失效或修复后只补对应专项用例，不重跑其他计划套件。PLAN-011 至 PLAN-017 全部归档后，按[统一验证安排](../../ROADMAP.md#plan-011-至-017-验证安排)独立执行一次 Explorer 全套回归，不作为本计划复审或合并的前置条件。
 
 仅走查本计划新增的评估报告和四组场景，复算操作步数并核对断盘、同名异内容、未完成传输、大小写碰撞及拒读等负例。用 `git diff --check`、`git diff --name-only <评估基线>..HEAD` 核对改动，引用 A、C、D、E、F 的已有证据。无产品功能变更，不运行产品测试或 UI。即使本计划最后完成，也须在归档后另行开展统一回归。
 
@@ -75,7 +75,7 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 - [x] T-02 · work · T-01 后绘制两种标签方案、恢复流程及只读比较案例，按 §6 走查异常状态（AC-01、02）。
 - [x] T-03 · work · T-02 后整合资源数据和风险清单，提交四项建议并限定后续授权范围（AC-03）。
 - [x] T-04 · review · T-03 后冻结候选，独立核对 §6、AC-01 至 AC-03，结论写入 §9（AC-04）。
-- [ ] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
+- [x] T-05 · merge · T-04 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-05）。
 
 ## 9. 复审记录
 
@@ -83,7 +83,8 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 - 2026-12-22 · stage: new · PLAN-017 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 - 2026-12-25 · stage: work · PLAN-017 r2 · outcome: executing_started · 检出 `D:/autostack/auto-explorer`（`main`，起点/HEAD `6daf704ca6be9dd2c93e7737ac44382cd24ae27c` = `origin/main`，启动前工作区干净；按 §8 同一检出不另建 worktree）。依赖回执：PLAN-013、014、015、016 均已归档；只复用本版已归档的布局、资源、持久化与任务边界，不重跑其专项或统一全套回归。G 仍是后续版本研究项，本会话只交付评估材料、路线回写与归档闭环，不进入产品代码或发布范围。
 - 2026-12-25 · stage: work · PLAN-017 r2 · outcome: execution_done · 检出/分支同上（`main`，单写入者；无另建 worktree）；起点 `6daf704`，交付提交 `124b2c37230d0b81615de7fd81eaf93394c895a4`（`docs/ROADMAP.md`、新建 `docs/design/workspaces-comparison.md`，另含本计划开工回执 `9402e2c`；交付提交后仅本计划进度回执为 docs-only）。依赖：PLAN-013 `013-dual-pane.md`、PLAN-014 `014-large-directories.md`、PLAN-015 `015-navigation-preview.md`、PLAN-016 `016-search-transfers.md` 均 archived；不修改其代码/测试/SPEC，不运行产品测试或 UI。**T-01 至 T-03 / AC-01 至 AC-03（work 部分）**：评估文 §1 固定四项 R1–R4 与动作口径，§2–5 分项给出证据等级、W/S 两种标签图、工作区恢复流程/离线与隐私迁移、只读联动状态、目录比较四类结果及大小写/秒级 mtime/链接/ACL/大文件负例，§6 汇总四项独立建议与待决策，ROADMAP G 回写相同结论且均标“仅评估、未立项、未实装”。**实际验证（计划 §6 范围内）**：`python -B D:/autostack/plan-artifacts/plan-017/explorer-workspaces/verify_assessment.py` rc=0，墙钟 `0.186358s`，逐条算出 R1 三列均 9；R2 首轮回环 25/22/25、已配置后每次换组 6/1/2；R3 当前重建 7、候选自动恢复条件值 0；核对 36 个本地 Markdown 链接存在、核心状态/负例关键词齐全、无草稿词，读取 receipt `walkthrough-receipt.json`（4609 B，sha256 `c532ae4814f4ac849d94dc1d2738b0a5bb4d3cdffd63bd470a4d0a5476434000`）。`git diff --check 6daf704..HEAD` 无输出/退出成功；`git diff --name-only 6daf704..HEAD` 仅 `docs/ROADMAP.md`、`docs/design/workspaces-comparison.md`、`docs/plans/017-workspaces-comparison.md`；`git diff --name-only 6daf704 -- src tests` 为空，证明无产品代码/测试改动。新证据均属纸面走查/估算，未冒称运行时实测；真实标签内存/编译、联动 latest-wins、比较吞吐等未知项已列在评估文；未启动 PLAN-011–017 统一全套回归。**待 REVIEW/merge**：T-04 同候选独立逐项复算与终审，T-05 通过后归档写报告、推送并核对 AutoOS gitlink；当前不声明 AC-04/AC-05。
-- 2026-12-25 · stage: review · PLAN-017 r2 · review_scope: final · outcome: pass · `reviewed_commit` `a52ca0ec18f47749ceb9065dd753abe6cafcea45`（work 完成 HEAD；冻结后未改评估文/ROADMAP）· 独立 reviewer `reviewer-017` 无本次工作/撰写历史，未见阻断性发现，确认 AC-01 至 AC-03 与 §5 证据支持；其正式记录 [plan-017.md](../reviews/plan-017.md)（独立复核 R1–R4 同口径算式、对照当前源码/归档输入、只读脚本与 git 核验；notes：R4“至少三步”仅未预聚焦示意下界，非阻断）。T-04 完成；merge 只负责报告/归档/路线链接/推送与 AutoOS 组合指针，尚未声明 AC-05。
+- 2026-12-25 · stage: review · PLAN-017 r2 · review_scope: final · outcome: pass · `reviewed_commit` `a52ca0ec18f47749ceb9065dd753abe6cafcea45`（work 完成 HEAD；冻结后未改评估文/ROADMAP）· 独立 reviewer `reviewer-017` 无本次工作/撰写历史，未见阻断性发现，确认 AC-01 至 AC-03 与 §5 证据支持；其正式记录 [plan-017.md](../../reviews/plan-017.md)（独立复核 R1–R4 同口径算式、对照当前源码/归档输入、只读脚本与 git 核验；notes：R4“至少三步”仅未预聚焦示意下界，非阻断）。T-04 完成；merge 只负责报告/归档/路线链接/推送与 AutoOS 组合指针，尚未声明 AC-05。
+- 2026-12-25 · stage: merge · checkpoint: archived · outcome: merge_prepared_archived · `reviewed_commit` `a52ca0ec18f47749ceb9065dd753abe6cafcea45`（独立 final `pass` 绑定不变）；Review docs-only 提交 `80a454c95541b7b5054ba88e5a25e935774b85c4`。本提交仅 docs-only：计划由 `docs/plans/` 归档到 `docs/plans/archive/`（修正相对链接），新增[交付报告](../../reports/plan-017.md)，ROADMAP G 链接改指归档；`src/`、`tests/`、`SPEC.md`、`docs/specs/`、`docs/DESIGN.md`、评估文与 Review 正文自 `reviewed_commit` 无改动，全部 5 任务完成。待远端普通快进推送与隔离 AutoOS 指针核验（见后续 `cleaned` 回执）。
 
 ## 10. 待澄清事项
 

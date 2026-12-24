@@ -14,7 +14,7 @@
 | D | [PLAN-014 · 大目录加载与交互性能](plans/archive/014-large-directories.md) | 本版 P0 | 首包全名表+首页属性加载与定时名称计数推进、万项名称可达（五规模无缺失/重复）与双侧隔离、派生缓存与有界窗口（本项专项验收；AC-04 多数性能 ms 目标未达已如实记 `false`，>480 属性不自动补齐等边界见[复审](reviews/plan-014.md)、[报告](reports/plan-014.md)；A 同口径对照见[基线报告](reports/plan-011.md)） | A 测量口径、C 面板接口 |
 | E | [PLAN-015 · 导航现场恢复与快速预览](plans/archive/015-navigation-preview.md) | 本版 P1 | 每侧会话历史焦点/窗口锚点恢复（缺失相邻/空态回退、批选不复活）、逐目录有界显示偏好（24 条 LRU）跨重启恢复、可调共享预览、F3 快速查看浮层与按需目录大小统计（进度/停止/部分失败/不随链接）。宿主能力：Windows ACE 非 VM 已实测（后端单层 `fs_dir_size_page` 统计、图片显示元信息卡与宿主提示）；VM 原生 512 图与同步步进代码已写未在本项实测；A2R/Vue 未实测（见[复审](reviews/plan-015.md)、[报告](reports/plan-015.md)） | C 焦点路由、D 窗口定位 |
 | F | [PLAN-016 · 递归搜索与后台文件任务](plans/archive/016-search-transfers.md) | 本版 P1 | 流式搜索、后台传输、进度、取消及失败恢复 | C 任务参数、D 增量读取，与 E 联验 | 已交付（见[复审](reviews/plan-016.md)、[报告](reports/plan-016.md)） |
-| G | [PLAN-017 · 多标签工作区与目录比较可行性评估](plans/017-workspaces-comparison.md) | 后续 P2（仅评估交付，未立项） | 仅评估材料：[可行性评估](design/workspaces-comparison.md)。标签暂缓、单窗口工作区恢复建议有界立项、只读联动建议有条件立项、目录比较建议延期；均未实装，结论与待产品决定见下 | 使用本版证据，不阻塞本版 |
+| G | [PLAN-017 · 多标签工作区与目录比较可行性评估](plans/archive/017-workspaces-comparison.md) | 后续 P2（仅评估交付，未立项） | 仅评估材料：[可行性报告](design/workspaces-comparison.md)（[独立复审](reviews/plan-017.md)、[交付报告](reports/plan-017.md)）。标签暂缓、单窗口工作区恢复建议有界立项、只读联动建议有条件立项、目录比较建议延期；均未实装，结论与待产品决定见下 | 使用本版证据，不阻塞本版 |
 
 A 与 B 可先开展调查和布局设计。C 在单面板模型上接入左右两侧，D 结合 C 验证万项性能。E 与 F 各自使用同一套面板身份与请求规则。可并行准备设计，独立应用检出保持单写入者。G 仅交付评估材料。全盘常驻索引、系统替换和迁移到 Rust 或 GPUI 均不在本次范围。
 
