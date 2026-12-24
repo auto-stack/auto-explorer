@@ -21,7 +21,7 @@ D:/autostack/auto-explorer · main · 基线 8505ef2。组件固定使用 GET-00
 - [x] 配合 OS-082 完成真实桌面联合验收。
 - [ ] 复审并交付。
 
-2026-11-30 · AutoOS Vue 桌面联合验收。通过工具栏提交任务 tsk_37122640598f53a2d5917145，下载中心 Explorer 来源记录同一 ID。重新打开文件管理器，从主目录点击定位，成功在 Downloads 选中实际文件。校验文件哈希，确认另一主体任务和越权目标目录均返回 permission_denied。证据在 OS-082 桌面回执。
+2026-11-30 · AutoOS Vue 桌面联合验收。通过工具栏提交任务，下载中心 Explorer 来源记录同一 ID（任务号以 OS-082 桌面回执为准：`tsk_18661e8f028f8ee192a636fb` 等，见复审 N-1）。重新打开文件管理器，从主目录点击定位，成功在 Downloads 选中实际文件。校验文件哈希，确认另一主体任务和越权目标目录均返回 permission_denied。证据在 OS-082 桌面回执。
 
 ## 当前进度（2026-12-25）
 
@@ -46,10 +46,15 @@ D:/autostack/auto-explorer · main · 基线 8505ef2。组件固定使用 GET-00
 
 **下载入口端到端（main，新版工具）。** 冷启动后 `ToggleDownloads`：`downloads_open=True`、`downloads_error='未配置下载服务地址'`、`downloads_loading=False`、无错误。两个反控给出不同且正确的提示：回环空端口 → `无法连接到下载服务`；非回环地址 `192.0.2.1` → `下载服务地址须为本机回环地址`。未连接真实下载服务，提交、定位与哈希沿用 11-30 的 OS-082 回执。
 
-**F-02 用例。** 新增 `test_05_downloads_panel_reports_service_gate`：三次冷启动分别断言上述三种提示，并断言面板已开、未在加载、目录内容不变。`run_ace_explorer` 增加 `env_set` / `unset_env`（默认空，既有用例行为不变），用例显式清除 `AUTO_GET_DAEMON`，空端口由临时绑定取得。单跑 27.7 s 通过；整套运行中通过。
+**F-02 用例。** 新增三条用例 `test_05_downloads_panel_reports_unconfigured_service`、`test_06_downloads_panel_reports_unreachable_service`、`test_07_downloads_panel_refuses_non_loopback_service`，各一次冷启动 + `ToggleDownloads`，分别断言上述三种提示，并断言面板已开、未在加载、目录内容不变。`run_ace_explorer` 增加 `env_set` / `unset_env`（默认空，既有用例行为不变），用例显式清除 `AUTO_GET_DAEMON`，空端口由临时绑定取得。Windows 各跑 3 次均通过，用时 6.6～9.2 s（机器负载约 16%，另一会话仍有 ACE 进程），贴近 10 s 上限。
 
 **lane 限制（不计通过，均不在本计划范围）**
 
 - EXPLORER-007-WIN-TOOL：`tests/ace_acceptance.py` 的 `DEFAULT_TOOL` 仍指向已不存在的 `plan-064` 路径，12-12 钉定版工具也无法启动现行 main；Windows 上须经 `AUTO_UI_TOOL_BIN` 指定 12-24 之后的构建。新版工具取自 auto-ui 主检出的 `target/debug`，非可复现构建。
 - EXPLORER-007-WIN-TEST02：`test_02`（新建、复制、重命名、移动）在 main 上以新版工具 7 跑 7 败（含改动前的一次基线），不是间歇。探针显示复制步骤把刚建的 `created_dir` 粘进了 `dst_dir`，而不是 `note.txt`，其后的重命名因此无对象；移动步骤正常。属导航后 `ItemCtx:0` 选中对象与预期不符，需文件操作负责人跟进。本计划未改产品代码，未修。
-- 新用例在 Windows 实测 27.7 s，超过 10 s 新用例上限（三次冷启动）；Linux 未测。
+- 新用例在 Windows 的用时见上；Linux 未测。
+- ACE Windows 轨偶发引导超时：改动前以新版工具跑基线时，`test_01` 有一次 `verification deadline reached`（`ace-baseline-main-newtool.log`），其后整套与复审复跑均通过。
+
+2026-12-25 · stage: review · PLAN-007 r1 · outcome: `needs_fix` → 已整改，待复审 · 绑定 `reviewed_commit` `4d6372d`（基线 `483b008`）· 独立复审（separate subagent，未参与实施）· [正式复审](../../reviews/plan-007.md)。C1～C6、C8 经复审自行复跑或静态核对通过，安全不变式逐条成立；唯一阻断 F-1：新增用例三次冷启动，复审实测 21.5 s，超 10 s 新用例上限。非阻断 N-1：11-30 段引用的任务号在 OS-082 归档中查无，N-2：漏记 `test_01` 一次引导超时，N-3：二分以 170 s 为界，大树冷编译可能越界，不影响归因。
+
+**F-1 整改**　不申请豁免，改为拆分：`test_05` 拆成三条各一次冷启动的用例（`test_05`/`06`/`07`），共用 `_downloads_panel_error`，断言不减，三种提示仍逐字区分。Windows 各 3 跑均通过，6.6～9.2 s。N-1 把任务号改为 OS-082 归档实录 ID，N-2 在 lane 限制补记。

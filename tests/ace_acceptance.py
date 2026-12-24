@@ -9,9 +9,9 @@ Exercises the real `auto-ui-tool --internal-vm-exec-ace` package lane:
   3. Name conflict rejection and OS ACL write-permission-denied (`icacls /deny`) rejection,
      both preserving source files intact on disk with `toast_kind == "error"`.
   4. Negative `AUTO_UI_ENGINE=vm` refusal (`VM_SESSION_FATAL`).
-  5. Downloads panel service gate (PLAN-007): cold boot + `ToggleDownloads` reports
-     `未配置下载服务地址` without `AUTO_GET_DAEMON`, and the message follows the gate
-     outcome for an unreachable loopback service and a non-loopback address.
+  5. Downloads panel service gate (PLAN-007), one cold boot + `ToggleDownloads` per case:
+     `未配置下载服务地址` without `AUTO_GET_DAEMON`, `无法连接到下载服务` for an unreachable
+     loopback service, `下载服务地址须为本机回环地址` for a non-loopback address.
 """
 
 from __future__ import annotations
@@ -422,56 +422,57 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    def test_05_downloads_panel_reports_service_gate(self) -> None:
+    def _downloads_panel_error(self, **env: str) -> tuple[str, pathlib.Path]:
+        """Cold boot, open the downloads panel, return its error and the root listing dir."""
         tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="auto-exp-dl-"))
+        self.addCleanup(shutil.rmtree, tmp_dir, ignore_errors=True)
         root = tmp_dir / "root"
-        try:
-            root.mkdir(parents=True)
-            (root / "keep.txt").write_text("keep", encoding="utf-8")
-            # A loopback port that is free now, so nothing answers the health probe.
-            with socket.socket() as probe:
-                probe.bind(("127.0.0.1", 0))
-                closed_port = probe.getsockname()[1]
-            script = (
-                "5:send:0:Tick,"
-                "6:send:0:Tick,"
-                "7:send:0:Tick,"
-                "8:send:0:Tick,"
-                "9:send:0:Tick,"
-                "60:send:0:ToggleDownloads"
-            )
+        root.mkdir(parents=True)
+        (root / "keep.txt").write_text("keep", encoding="utf-8")
+        script = (
+            "5:send:0:Tick,"
+            "6:send:0:Tick,"
+            "7:send:0:Tick,"
+            "8:send:0:Tick,"
+            "9:send:0:Tick,"
+            "60:send:0:ToggleDownloads"
+        )
+        _, _, _, ev = run_ace_explorer(
+            explorer_root=root,
+            script=script,
+            min_frames=4,
+            env_set=env,
+            unset_env=("AUTO_GET_DAEMON",),
+        )
+        assert ev is not None
+        self.assertEqual(ev.get("errors") or [], [])
+        ps = package_states(ev)
+        self.assertTrue(ps.get("booted"), ps)
+        self.assertTrue(ps.get("downloads_open"), ps)
+        self.assertFalse(ps.get("downloads_loading"), ps)
+        self.assertEqual((root / "keep.txt").read_text(encoding="utf-8"), "keep")
+        self.assertEqual([p.name for p in root.iterdir()], ["keep.txt"])
+        return str(ps.get("downloads_error")), root
 
-            def panel_error(**env: str) -> str:
-                _, _, _, ev = run_ace_explorer(
-                    explorer_root=root,
-                    script=script,
-                    min_frames=4,
-                    env_set=env,
-                    unset_env=("AUTO_GET_DAEMON",),
-                )
-                assert ev is not None
-                self.assertEqual(ev.get("errors") or [], [])
-                ps = package_states(ev)
-                self.assertTrue(ps.get("booted"), ps)
-                self.assertTrue(ps.get("downloads_open"), ps)
-                self.assertFalse(ps.get("downloads_loading"), ps)
-                return str(ps.get("downloads_error"))
+    def test_05_downloads_panel_reports_unconfigured_service(self) -> None:
+        # No download service configured: the panel opens and reports the gate.
+        error, _ = self._downloads_panel_error()
+        self.assertEqual(error, "未配置下载服务地址")
 
-            # No download service configured: the panel opens and reports the gate.
-            self.assertEqual(panel_error(), "未配置下载服务地址")
-            # Controls: the message follows the gate outcome, and nothing touches the disk.
-            self.assertEqual(
-                panel_error(AUTO_GET_DAEMON=f"http://127.0.0.1:{closed_port}"),
-                "无法连接到下载服务",
-            )
-            self.assertEqual(
-                panel_error(AUTO_GET_DAEMON="http://192.0.2.1:9"),
-                "下载服务地址须为本机回环地址",
-            )
-            self.assertEqual((root / "keep.txt").read_text(encoding="utf-8"), "keep")
-            self.assertEqual(sorted(p.name for p in root.iterdir()), ["keep.txt"])
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
+    def test_06_downloads_panel_reports_unreachable_service(self) -> None:
+        # Control: a loopback port that is free now, so nothing answers the health probe.
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            closed_port = probe.getsockname()[1]
+        error, _ = self._downloads_panel_error(
+            AUTO_GET_DAEMON=f"http://127.0.0.1:{closed_port}"
+        )
+        self.assertEqual(error, "无法连接到下载服务")
+
+    def test_07_downloads_panel_refuses_non_loopback_service(self) -> None:
+        # Control: a non-loopback service address is refused before any request is made.
+        error, _ = self._downloads_panel_error(AUTO_GET_DAEMON="http://192.0.2.1:9")
+        self.assertEqual(error, "下载服务地址须为本机回环地址")
 
 
 if __name__ == "__main__":
