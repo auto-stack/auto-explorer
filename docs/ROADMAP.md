@@ -79,4 +79,4 @@
 
 - **性能**沿用 [需求 §3](REQUIREMENTS.md) 的指标。A 产出同机基线，D 提供优化后对照与差距。真实输入到首屏、完整列举和应用内部耗时分别留证，外部产品数据只作参考。
 - **平台**分别记录 Windows ACE、Linux A2R 真窗和 Vue 的入口、命中分支与结果。保留现有下载组件。已知 Vue 生成与 ACE 首次回放缺口见 [AutoOS 债务台账](https://github.com/auto-stack/auto-os/blob/main/docs/plans/DEBTS.md) 中的 EXPLORER-010-VUE 和 EXPLORER-010-ACE。被阻断的路径不标通过。
-- **交付**遵循 [AutoOS 组合流程](https://github.com/auto-stack/auto-os/blob/main/docs/design/strategy/app-submodule-workflow.md)。产品立项与执行归 auto-explorer，父仓只保留[路线入口](https://github.com/auto-stack/auto-os/blob/main/README.md#文件浏览器优化计划)和固定版本。下载集成由 [PLAN-007](plans/007-downloads-featurepack.md) 单独跟踪，当前执行中（2/3），不计入上述七项。
+- **交付**遵循 [AutoOS 组合流程](https://github.com/auto-stack/auto-os/blob/main/docs/design/strategy/app-submodule-workflow.md)。产品立项与执行归 auto-explorer，父仓只保留[路线入口](https://github.com/auto-stack/auto-os/blob/main/README.md#文件浏览器优化计划)和固定版本。下载集成由 [PLAN-007](plans/archive/007-downloads-featurepack.md) 单独跟踪，已归档（[交付报告](reports/plan-007.md)），不计入上述七项。

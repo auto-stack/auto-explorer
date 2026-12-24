@@ -8,7 +8,7 @@
 
 截至 2026-12-25，[PLAN-011 至 017](docs/ROADMAP.md) 已全部归档，40/40 项任务完成。已交付[双文件面板](docs/plans/archive/013-dual-pane.md)、大目录浏览、[导航现场恢复与快速预览](docs/plans/archive/015-navigation-preview.md)（[交付报告](docs/reports/plan-015.md)）、递归搜索和后台文件任务。PLAN-017 交付了[后续方向评估](docs/design/workspaces-comparison.md)，其中的候选功能尚未立项。
 
-[独立全套回归](docs/ROADMAP.md#独立全套回归)已满足执行条件，结果待确认。大目录性能仍有未达标项，双面板套件预热问题待复核。另有 [PLAN-007 下载集成](docs/plans/007-downloads-featurepack.md) 处于执行中（2/3），单独跟踪。
+[独立全套回归](docs/ROADMAP.md#独立全套回归)已满足执行条件，结果待确认。大目录性能仍有未达标项，双面板套件预热问题待复核。[PLAN-007 下载集成](docs/plans/archive/007-downloads-featurepack.md) 已归档（[交付报告](docs/reports/plan-007.md)）。
 
 ## 运行
 
@@ -139,7 +139,7 @@ python -B tests/test_search_transfers.py -v
 
 桌面 API 客户端随源码交付。修改 src/back/api.at 的端点或类型时，需要同步由该契约生成的 src/back/api.ts。
 
-下载组件由相邻的 AutoGet 检出提供。AutoOS 组合固定其 GET-004 交付版本，受管宿主为文件管理器提供服务地址和普通主体凭据。见 [Explorer PLAN-007](docs/plans/007-downloads-featurepack.md)。
+下载组件由相邻的 AutoGet 检出提供。AutoOS 组合固定其 GET-004 交付版本，受管宿主为文件管理器提供服务地址和普通主体凭据。见 [Explorer PLAN-007](docs/plans/archive/007-downloads-featurepack.md)。
 
 ## v0.7 功能全景（PLAN-001 至 006 已归档）
 

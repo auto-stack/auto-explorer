@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-007
-status: executing
+status: archived
 feature_name: 文件管理器接入 AutoGet 下载
 created_at: 2026-11-30
 updated_at: 2026-12-25
 plan_revision: 1
-current_step: 2
+current_step: 3
 total_steps: 3
 ---
 
@@ -19,13 +19,13 @@ D:/autostack/auto-explorer · main · 基线 8505ef2。组件固定使用 GET-00
 
 - [x] 实现并验证产品或宿主改动。
 - [x] 配合 OS-082 完成真实桌面联合验收。
-- [ ] 复审并交付。
+- [x] 复审并交付。
 
 2026-11-30 · AutoOS Vue 桌面联合验收。通过工具栏提交任务，下载中心 Explorer 来源记录同一 ID（任务号以 OS-082 桌面回执为准：`tsk_18661e8f028f8ee192a636fb` 等，见复审 N-1）。重新打开文件管理器，从主目录点击定位，成功在 Downloads 选中实际文件。校验文件哈希，确认另一主体任务和越权目标目录均返回 permission_denied。证据在 OS-082 桌面回执。
 
 ## 当前进度（2026-12-25）
 
-**执行中，2/3。** F-01 修复 `47d26b4` 已在 `main` 并于 12-25 重放通过（须用 12-24 之后的 `auto-ui-tool`）；F-02 用例已补。待独立复审与交付，见下方「工作记录」。[Spark V-05](../specs/spark-file-operations.md) 已记录无下载服务时的提示和本地操作验证。
+**已归档，3/3。** F-01 修复 `47d26b4` 在 `main` 重放通过（须用 12-24 之后的 `auto-ui-tool`）；F-02 以三条单次冷启动用例补齐；独立复审第 2 轮 `pass`。交付见 [报告](../../reports/plan-007.md)。Windows 轨的两项限制（钉定版工具无法启动现行 main、`test_02` 确定性失败）不在本计划范围，随报告交接。[Spark V-05](../../specs/spark-file-operations.md) 已记录无下载服务时的提示和本地操作验证。
 
 ## 复审记录
 
@@ -58,3 +58,9 @@ D:/autostack/auto-explorer · main · 基线 8505ef2。组件固定使用 GET-00
 2026-12-25 · stage: review · PLAN-007 r1 · outcome: `needs_fix` → 已整改，待复审 · 绑定 `reviewed_commit` `4d6372d`（基线 `483b008`）· 独立复审（separate subagent，未参与实施）· [正式复审](../../reviews/plan-007.md)。C1～C6、C8 经复审自行复跑或静态核对通过，安全不变式逐条成立；唯一阻断 F-1：新增用例三次冷启动，复审实测 21.5 s，超 10 s 新用例上限。非阻断 N-1：11-30 段引用的任务号在 OS-082 归档中查无，N-2：漏记 `test_01` 一次引导超时，N-3：二分以 170 s 为界，大树冷编译可能越界，不影响归因。
 
 **F-1 整改**　不申请豁免，改为拆分：`test_05` 拆成三条各一次冷启动的用例（`test_05`/`06`/`07`），共用 `_downloads_panel_error`，断言不减，三种提示仍逐字区分。Windows 各 3 跑均通过，6.6～9.2 s。N-1 把任务号改为 OS-082 归档实录 ID，N-2 在 lane 限制补记。
+
+2026-12-25 · stage: review · PLAN-007 r1 · outcome: `pass` · 绑定 `reviewed_commit` `2c79c75`（实施 `4d6372d` ＋ 文档 `7c36e64` ＋ 整改 `2c79c75`；`git diff 483b008..2c79c75 -- src/ pac.at vendor/` 为空）· 同一独立复审第 2 轮，详见 [正式复审](../../reviews/plan-007.md) 第 2 轮节。F-1 的拆分被判为满足 10 s 门禁而非规避：复审自测三条用例 6.5～8.8 s，断言未弱化；N-1、N-2 落实。余量 0.8～1.4 s，日常运行越线即重开。next: merge。
+
+2026-12-25 · stage: merge · PLAN-007 r1 · outcome: pass · 交付提交 `4d6372d` → `7c36e64` → `2c79c75` → `1311cbb`（第 2 轮复审文档）→ 本归档提交，均在 `main`，未变基。报告 [plan-007](../../reports/plan-007.md)；计划归档；ROADMAP 与 README 链接改指归档路径。产品代码在本计划收尾阶段零改动，无规范增量。
+
+**材料回执**　独占目录 `D:/autostack/plan-artifacts/plan-007/auto-explorer/r2/` 保留（约 1.8 MB：逐次日志、证据 JSON、二分与探针脚本），未登记保留策略。无独立工作树与分支，未启动常驻进程，未触碰其他仓；auto-ui 主检出的 `target/debug/auto-ui-tool.exe` 只读使用。本轮未推送，推送由仓库所有者决定。
