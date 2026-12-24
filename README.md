@@ -123,7 +123,7 @@ python -B tests/test_search_transfers.py -v
 # （若工具过旧报 unknown function back::fs.open_default，需先在体外对 D:/autostack/auto-ui 执行 cargo build -p auto-ui-tools --bin auto-ui-tool）
 ```
 
-只测本计划新增的流式搜索与后台文件任务及边界/失败路径；PLAN-011 至 PLAN-017 全套 Explorer 回归按路线统一安排留待七项全部归档后独立执行一次，不在本套件内重跑。每例含 setUp/子进程/ACL 恢复/进程关闭清理的总墙钟 ≤10.000s、零懒编译、零 `[ace-owner] failed`；物理键鼠注入未用于本套件（走真实 MCP 产品消息入口与自然宿主定时器验证）。
+只测本计划新增的流式搜索与后台文件任务及边界/失败路径；PLAN-011 至 PLAN-017 全套 Explorer 回归按路线统一安排留待七项全部归档后独立执行一次，不在本套件内重跑。零 `[ace-owner] failed`、零懒编译（指针停在分隔条时宿主自行派发的 `SplitMove`/`SplitLeave` 无法预热，单独计数上报）；**计时裁决**（用户 2026-12-24，PLAN-018 F-1 先例）：单例 10 秒上限不适用于本套件——宿主 ACE 调试工具每例固定开销约 6.5–8 秒（进程启动约 2 秒、开机首帧 `Tick` 约 1.5 秒、每个首次触发的惰性入口 0.9–1.3 秒），计划规定的大语料在调试版 VM 上每页（500 条）约 1.3 秒；套件改为逐例记录实测墙钟与是否 ≤10 秒（`formal/test_search_transfers_timings.json`），并以分级看门狗防挂死（普通 30 秒，含重启/大页/定时器 120 秒，扫描上限语料 300 秒）。实测 28 例中 10 例 ≤10 秒，最长为 60000 扫描上限约 200 秒；物理键鼠注入未用于本套件（走真实 MCP 产品消息入口与自然宿主定时器验证）。
 
 测试驱动披露：为避免 `uses_http` 包会话 owner 线程在 handler `.wait` 挂起段之间穿插后续外部消息导致读数竞态，套件预热了只读快照打包 `Sc016PackAll`、按域拆分的十个操作码驱动 `Sc016Op*`（导航与面板聚焦 `N`、搜索查询/属性筛选/步进 `S`、选择与预览开关 `P`、类型与大小写 `T`、搜索范围开关 `G`、取消搜索 `C`、退出搜索与会话侧归属 `X`、后台任务提交/步进/取消/收尾 `J`、任务重试/恢复/冲突决定 `K`、面板杂项 `M`）、迟到包入口 `ScFTsPage`，以及宿主会自行派发的 `Tick`/`SearchStep`/`JobStep` 与指针事件 `RowHover`/`RowLeave`/`FocusPaneLeft`/`FocusPaneRight`；驱动按操作码 thin 调用 `NavTo`/`SetSearch`/`SearchStep`/`CopyToOtherPane`/`JobStep`/`XferCancel` 等真实产品入口，末尾统一写 `diag_str1` JSON 并递增 `diag_seq`。按域合并而非每步一个 handler，是因为宿主对每个惰性 handler 入口在进程内首次触发时按其闭包大小付费（约 0.4–1.4s），单例预算只容得下少数入口；全部合并为单入口会超出宿主单 handler 表项预算（65536）与缓存落盘预算（4 MiB），故拆到各入口均能落盘为止。`run_scen` 只轮询小整数 `diag_seq` 变化后再读取一次快照 JSON，断言 oracle 与磁盘对账全部在 Python 测试侧完成，不由场景 handler 代替验收；另有两处直接发 `TsApplyPage` 迟到/边界包及少量 `Tick` 推进验证完成刷新与重启不自动续传。
 

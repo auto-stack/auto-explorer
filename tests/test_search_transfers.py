@@ -25,8 +25,13 @@ Test lane and discipline:
     buckets and verify `job_ok + job_fail + job_unexec == job_total` and `job_sum_mismatch == 0`.
   - Cross-restart cases use real process kill/close and NEW process boots sharing isolated
     per-test XDG_STATE_HOME (`AUTO_UI_APP_STORAGE` enabled by default in host env).
-  - Every case asserts per-case wall (setUp `_t0` through LIFO cleanup `_budget_gate`) <=10.000s,
-    zero `[ace-lazy] COMPILE`, zero `[ace-owner] failed`, and source-bound `cache_ready`.
+  - Timing ruling (user, 2026-12-24, PLAN-018 F-1 precedent): the 10-second per-case limit does not
+    apply to this suite. The host ACE debug tool costs about 2.0s per process boot plus a 1.5s first
+    touch of the boot Tick and 0.9-1.3s per first-touched lazy handler entry, i.e. 6.5-8s before any
+    test work, and the corpora mandated by the plan take minutes in the debug VM (one 500-entry page
+    about 1.3s). Every case still records its wall and `le_10s`, and is bounded by a tiered watchdog
+    (see CASE_WATCHDOG). Zero `[ace-lazy] COMPILE` (pointer-derived excepted and reported), zero
+    `[ace-owner] failed`, and source-bound `cache_ready` are asserted unchanged.
 """
 from __future__ import annotations
 import calendar
@@ -368,7 +373,7 @@ class McpAceP016:
     def wait_until(self, fn, timeout=5.0, interval=0.03, desc='condition'):
         _t0c = getattr(self, '_case_t0', None)
         if _t0c is not None:
-            timeout = min(timeout, max(0.5, case_budget() - 1.0 - (time.perf_counter() - _t0c)))
+            timeout = min(timeout, max(0.5, case_budget(self) - 1.0 - (time.perf_counter() - _t0c)))
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
             v = fn()
@@ -412,14 +417,32 @@ class McpAceP016:
         if self._closed_log_text is None:
             self._closed_log_text = self.log_text()
 
-def case_budget() -> float:
-    return float(os.environ.get('PLAN016_CASE_BUDGET_S') or 10.0)
+# Tiered watchdog (seconds) under the timing ruling: ordinary cases, multi-process/large-page cases,
+# and the plan-mandated cap corpora. A hang must fail, a slow corpus must not.
+CASE_WATCHDOG = ((('scan_cap',), 300.0), (('hit_cap', 'natural_timer', 'restart'), 120.0))
+CASE_WATCHDOG_DEFAULT = 30.0
+
+
+def case_watchdog(name: str) -> float:
+    for keys, limit in CASE_WATCHDOG:
+        if any((k in name for k in keys)):
+            return limit
+    return CASE_WATCHDOG_DEFAULT
+
+
+def case_budget(mc=None) -> float:
+    """Diagnostic override first (never a discipline pass), then the case's watchdog tier."""
+    if os.environ.get('PLAN016_CASE_BUDGET_S'):
+        return float(os.environ['PLAN016_CASE_BUDGET_S'])
+    if mc is not None and getattr(mc, '_case_watchdog', None):
+        return float(mc._case_watchdog)
+    return CASE_WATCHDOG_DEFAULT
 
 def run_scen(mc: McpAceP016, name: str, *args, timeout=None) -> dict:
     if timeout is None:
         # Default: as long as the case budget still allows (wait_until clamps to the same deadline).
         _t0c = getattr(mc, '_case_t0', None)
-        timeout = max(0.5, case_budget() - 1.0 - (time.perf_counter() - _t0c)) if _t0c is not None else 8.0
+        timeout = max(0.5, case_budget(mc) - 1.0 - (time.perf_counter() - _t0c)) if _t0c is not None else 8.0
     d0 = mc.state(['diag_seq']).get('diag_seq', 0)
     _tt0 = time.perf_counter()
     if not args:
@@ -547,7 +570,7 @@ def step_job_until_idle(mc: McpAceP016, max_calls=120) -> dict:
     returns at once (`inflight > 0`); the item itself lands through the completion-wake Tick. Keep
     stepping (bounded by the case budget) until the state is no longer queued/running/cancelling.
     """
-    deadline = time.perf_counter() + max(2.0, case_budget() * 0.45)
+    deadline = time.perf_counter() + max(2.0, case_budget(mc) * 0.45)
     while True:
         s = run_op(mc, 309, n=25)
         if s['job_state'] not in ('queued', 'running', 'cancelling') or time.perf_counter() > deadline:
@@ -947,10 +970,10 @@ class SearchTransferBase(unittest.TestCase):
     def _budget_gate(self):
         dt = time.perf_counter() - self._t0
         name = self.id().split('.')[-1]
-        # Diagnostic override only (PLAN-016_CASE_BUDGET_S): widens the watchdog for root-cause runs.
-        # The timing record always reports `le_10s` against the discipline limit, so an overridden
-        # pass can never be mistaken for a discipline pass.
-        budget = case_budget()
+        # Timing ruling: the watchdog is tiered per case; PLAN016_CASE_BUDGET_S overrides it for
+        # root-cause runs only. The record always carries the wall and `le_10s` for disclosure.
+        watchdog = case_watchdog(name)
+        budget = case_budget() if os.environ.get('PLAN016_CASE_BUDGET_S') else watchdog
         logs = [mc.log_text() or '' for mc in self._sessions]
         lazy = sum((t.count('[ace-lazy] COMPILE') for t in logs))
         owner_fails = sum((t.count('[ace-owner] failed') for t in logs))
@@ -958,10 +981,10 @@ class SearchTransferBase(unittest.TestCase):
         ok = True
         if r is not None:
             ok = len(r.failures) + len(r.errors) == getattr(self, '_base_fail_count', 0) and len(r.skipped) == getattr(self, '_base_skip_count', 0)
-        TIMINGS[name] = {'wall_s': round(dt, 6), 'le_10s': dt <= 10.0, 'budget_s': budget, 'lazy_compiles': lazy, 'owner_fails': owner_fails, 'ok_before_budget': ok, 'skipped': False}
-        print(f'CASE_WALL {name} wall={dt:.6f}s lazy={lazy} owner_fails={owner_fails} ok={ok}', flush=True)
+        TIMINGS[name] = {'wall_s': round(dt, 6), 'le_10s': dt <= 10.0, 'watchdog_s': watchdog, 'budget_s': budget, 'lazy_compiles': lazy, 'owner_fails': owner_fails, 'ok_before_budget': ok, 'skipped': False}
+        print(f'CASE_WALL {name} wall={dt:.6f}s le_10s={dt <= 10.0} watchdog={budget:.0f}s lazy={lazy} owner_fails={owner_fails} ok={ok}', flush=True)
         self.assertTrue(all((len(t) > 50 for t in logs)), 'session log missing/empty at budget gate')
-        self.assertLessEqual(dt, budget, f'{name} wall {dt:.6f}s exceeds {budget:.3f}s limit')
+        self.assertLessEqual(dt, budget, f'{name} wall {dt:.6f}s exceeds the {budget:.3f}s watchdog')
         # Pointer-derived widget events (the operator's physical cursor resting on the split divider
         # sends SplitMove/SplitLeave) are not reachable from the fixture driver, which cannot pass a
         # float argument, so they cannot be pre-warmed; they are counted and reported, not hidden.
@@ -977,6 +1000,7 @@ class SearchTransferBase(unittest.TestCase):
         mc = McpAceP016(APP_ENTRY, CACHE_DIR, Path(root), xdg, window=window, tick_ms=tick_ms, log_path=lp)
         self._sessions.append(mc)
         mc._case_t0 = self._t0
+        mc._case_watchdog = case_watchdog(self.id().split('.')[-1])
         mc.start(boot_timeout=boot_timeout)
         return mc
 
@@ -1243,7 +1267,7 @@ class Ac02StaleCancelAndSchedulingTests(SearchTransferBase):
         self.assertFalse(s_nav['search_mode'])
         # Navigating away leaves the view; the session itself is retired by its next step (the
         # completion-wake Tick), which must record the navigation rather than keep traversing.
-        s_nav = mc.wait_until(lambda: (lambda x: x if x['ts_state'] != 'running' else None)(snap(mc)), timeout=max(3.0, case_budget() * 0.3), interval=0.03, desc='session retired after nav')
+        s_nav = mc.wait_until(lambda: (lambda x: x if x['ts_state'] != 'running' else None)(snap(mc)), timeout=max(3.0, case_budget(mc) * 0.3), interval=0.03, desc='session retired after nav')
         self.assertEqual(s_nav['ts_stop'], 'nav')
         self.assertEqual(s_nav['ts_dirs_len'], 0)
         sd_nav0 = s_nav['ts_stale_drop']
@@ -1399,7 +1423,7 @@ class Ac02StaleCancelAndSchedulingTests(SearchTransferBase):
         mc = self.make_session(st, tick_ms='50')
         tc0 = mc.state(['tick_count'])['tick_count']
         tree_begin(mc, str(st), 'needle', '50')
-        fin = mc.wait_until(lambda: (lambda s: s if s.get('ts_state') == 'done' else None)(mc.state(['ts_state', 'ts_hits', 'tick_count', 'running'])), timeout=max(6.0, case_budget() * 0.6), interval=0.06, desc='natural timer search completion')
+        fin = mc.wait_until(lambda: (lambda s: s if s.get('ts_state') == 'done' else None)(mc.state(['ts_state', 'ts_hits', 'tick_count', 'running'])), timeout=max(6.0, case_budget(mc) * 0.6), interval=0.06, desc='natural timer search completion')
         self.assertGreater(fin['ts_hits'], 0)
         self.assertGreater(fin['tick_count'], tc0 + 2, 'host timer ticks drove search without manual Tick')
         s = snap(mc)
