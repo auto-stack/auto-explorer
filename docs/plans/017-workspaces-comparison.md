@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-017
-status: drafting
+status: executing
 feature_name: "多标签工作区与目录比较可行性评估"
 author: [Codex]
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-25
 plan_revision: 2
 supersedes_spec_components: []
 new_spec_components: []
@@ -81,6 +81,7 @@ Markdown 场景、低保真交互图、现有 AutoUI 状态和资源能力调查
 
 - 2026-12-22 · stage: new · PLAN-017 r1 · outcome: pass · next: 后续版本评估启动时进入 work。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-017 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
+- 2026-12-25 · stage: work · PLAN-017 r2 · outcome: executing_started · 检出 `D:/autostack/auto-explorer`（`main`，起点/HEAD `6daf704ca6be9dd2c93e7737ac44382cd24ae27c` = `origin/main`，启动前工作区干净；按 §8 同一检出不另建 worktree）。依赖回执：PLAN-013、014、015、016 均已归档；只复用本版已归档的布局、资源、持久化与任务边界，不重跑其专项或统一全套回归。G 仍是后续版本研究项，本会话只交付评估材料、路线回写与归档闭环，不进入产品代码或发布范围。
 
 ## 10. 待澄清事项
 
