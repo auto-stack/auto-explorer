@@ -5,12 +5,12 @@ feature_name: "递归搜索与后台文件任务"
 author: [Codex]
 created_at: 2026-12-22
 updated_at: 2026-12-24
-plan_revision: 2
+plan_revision: 3
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [auto-explorer/files]
-current_step: 0
+current_step: 3
 total_steps: 6
 ---
 
@@ -80,23 +80,27 @@ AutoLang / AutoUI、目录遍历与文件操作后端、现有 Tick 和冲突对
 
 独立检出 `D:/autostack/auto-explorer` 的 `main`。启动 work 时复核基线与依赖，按下列任务登记进度。实施与独立复审顺序使用同一检出。
 
-- [ ] T-01 · work · 接收 A、C、D 能力与任务接口后，在 `src/front/app.at` 的 ScopeToggle、RunTreeSearch、ExitTreeSearch 及后端核实读写取消边界（AC-01、02、03）。
-- [ ] T-02 · work · T-01 后实现流式查询、筛选和上限控制，对照旧查询迟到与主动取消（AC-01、02）。
-- [ ] T-03 · work · T-01 后统一 PasteInto、PasteLoop、XferCancel、XferFinish 与 `src/back/api.at` 执行状态，核对端点消费者和重试（AC-03、04）。
-- [ ] T-04 · work · T-02、03 后新增 `tests/test_search_transfers.py`，联验搜索到传输、取消和重启，更新 §5 规范（AC-01 至 AC-04）。
+- [x] T-01 · work · 接收 A、C、D 能力与任务接口后，在 `src/front/app.at` 的 ScopeToggle、RunTreeSearch、ExitTreeSearch 及后端核实读写取消边界（AC-01、02、03）。
+- [x] T-02 · work · T-01 后实现流式查询、筛选和上限控制，对照旧查询迟到与主动取消（AC-01、02）。
+- [x] T-03 · work · T-01 后统一 PasteInto、PasteLoop、XferCancel、XferFinish 与 `src/back/api.at` 执行状态，核对端点消费者和重试（AC-03、04）。
+- [ ] T-04 · work · T-02、03 后新增 `tests/test_search_transfers.py`，联验搜索到传输、取消和重启，更新 §5 规范（AC-01 至 AC-04）。**阻塞于 §10 的单例 10 秒上限裁决**：28 例功能全部通过，但仅 9 例在 10 秒内。
 - [ ] T-05 · review · T-04 后冻结候选，独立核对 §6、AC-01 至 AC-04，结论写入 §9（AC-05）。
 - [ ] T-06 · merge · T-05 通过后归档到 `docs/plans/archive/`，更新路线链接并按组合流程核对交付版本（AC-06）。
 
 ## 9. 复审记录
 
+- 2026-12-24 · stage: work · PLAN-016 r3 · outcome: blocked_on_timing_ruling · 检出同上（`main`，基于检查点 `24dbefd` 的未提交工作树）。**套件全红根因**：不是实现问题，而是宿主 ACE 调试工具对每个惰性 handler 在进程内首次触发时按闭包大小付费（0.4–1.4s/入口），加进程启动（约 2.0s）与开机首帧必然触发的 `Tick`（约 1.5s）；原套件每例触发 8–10 个入口，10s 预算装不下。**处理**：`src/front/app.at` 中约 30 个逐步骤薄包装换成 10 个按域操作码驱动 `Sc016OpN/S/P/T/G/C/X/J/K/M`（单入口合并会超宿主单 handler 表项预算 65536 与缓存落盘预算 4 MiB），测试侧 100 处调用改为操作码路由，`--prepare` 额外预热宿主自行派发的 `SearchStep`/`JobStep`/`RowHover`/`RowLeave`/`FocusPaneLeft`/`FocusPaneRight`。**修复的产品缺陷（3 个，均有对应用例先红后绿）**：①`RefreshView` 派生缓存键缺名称数组长度，流式追加命中的瞬态被缓存，完成态同键命中后同名命中只显示 1/2 项；②`TsSaveSession` 在切侧后保存时写入的是新活动侧的 `search_mode`（恒 false），回到原侧加载即被判为导航取消，搜索无法跨侧恢复；③`PasteConflictResolve` 以任务态判断“本项是否再遇冲突”，而任务态只在该分支内才离开 `waiting_conflict`，条件恒假，冲突解决后后续项永不派发（任务停在无待决项的等待态）。**测试侧按宿主真实语义修正**：后端调用完成会唤醒一次 Tick（定时器调大也不例外），故搜索与任务会在没有显式步进时自行推进、目录列表分批到达；单条消息有 6000 万指令步上限（大目录一页需单独一条消息）；`.wait` 在途期间宿主穿插处理后续消息（步进见在途即返回，须轮询到终态）；预览面板默认关闭；测试夹具置 `booted` 故启动不导航。**诊断结果**（`PLAN016_CASE_BUDGET_S=150` 仅放宽看门狗，计时记录始终按 10s 判定）：28 例全部功能通过，零 owner 失败。逐例墙钟（秒）：8.2–9.9 共 9 例；10.5–12.3 共 9 例；14.6–16.8 共 5 例；21.0（三连改词换根）；50.8（2000 命中上限，2001 条目录）；53.0（自然定时器跑完 68 目录语料）；约 11–14（不可读属性、重启中途移动、换侧恢复，单跑复测）；210（60000 扫描上限，60001 条/158 页，每页约 1.3s）。即仅 9/28 例满足 10.000s。**最终留证**（`final_diag_run.log`，同一工作树）：27/28 通过、零懒编译、零 owner 失败，10 例 ≤10s，其余 7.4–47.2s；唯一未过的扫描上限一例只因 150s 诊断预算不足，单跑（预算 900s）210s 通过（`ts_scanned=60000`、`ts_stop=scan_cap`、158 页、命中 599）。**已知边界（非本次修复）**：(a) 进程在后端调用在途时被杀，磁盘已落而日志未记的移动项，重启恢复会检测并计入 `job_cut_src_miss`、标为已取消而非成功，不做自动改判；对应用例改为在“无在途且日志已落盘”的静止点杀进程。(b) 指针停在分隔条时宿主派发 `SplitMove`/`SplitLeave`，夹具驱动器无法传浮点参数故不能预热，该编译单独计数上报（`pointer_derived_compiles`），不计入失败。(c) 离开搜索根后会话态在下一次步进时才按导航收掉（已用例断言）。**PLAN-013 套件回归（超出 §6 范围，因改动了 `RefreshView`/`TsSaveSession`/`PasteConflictResolve` 三处共用路径而补做）**：`tests/test_dual_pane.py` 在当前代码上无法通过，24 例 12 败 1 跳。原因两层：①其既有缓存目录命名空间写满（266.9MB/256MiB），换新缓存后消除；②换新缓存后 `ClearSelFilter` 闭包 5,725,248 字节，超宿主单 handler 落盘预算（4 MiB），预热每轮重编（约 14s/进程），用例体内随之懒编译并超时。检查点 `24dbefd` 上同样失败（该处为 `ScopeToggle`/`PaneScopeToggle` 写不进已满的旧缓存），非本轮引入；根因是 PLAN-016 使该入口闭包增长越过宿主预算，属合并前须处理的回归风险，建议并入路线约定的 011–017 统一回归，处置方向是收缩 `ClearSelFilter` 直接调用的各弹窗关闭入口或拆分其闭包。PLAN-014/015 套件未跑。
 - 2026-12-24 · stage: work · PLAN-016 r2 · outcome: executing_started · 检出 `D:/autostack/auto-explorer`（`main`，启动时 `43ec914` 干净、与 `origin/main` 同步核对；按 §8 同一检出不建 worktree，单写入者）。用户「完成计划016」授权交付既定范围（work→review→merge 及修复闭环）。依赖回执：C=PLAN-013 已归档（`docs/plans/archive/013-dual-pane.md`）、D=PLAN-014 已归档（`014-large-directories.md`）、E=PLAN-015 已归档并 merge cleaned（`015-navigation-preview.md`）。暂存与缓存隔离目录 `D:/autostack/plan-artifacts/plan-016/explorer-search/`（已登记 `.retention/policy.json` `id: explorer-plan-016`，不触碰既有 `plan-016/auto-forge` 子目录）。T-01 能力核实结论：①Windows ACE 包面（`Env.track()=="ace"`，非 VM）宿主支持无模块状态 `#[api]` 单层分页与逐项端点（PLAN-014/015 同范式已实测），`fs.read_dir` 单次单层 syscall 不可外部抢占，取消粒度为「当前有界页 `.wait` 返回后停止派发后续页/项，并以单调世代+panel_id+状态三重守卫丢弃迟到回包」，不伪称 OS 级抢占；②`fs.metadata`/`fs.mtime` 底层原生在错误时可返回 0，后端 `fs_search_page` 以 `fs.canonical` 非空校验可读性，不可读显式输出 `-1`，真实 0 字节文件 canonical 成功仍为 0；③VM 内联分支用有界单层 `fs.read_dir` 切片+同步属性读取接入同一状态机，`fs.walk` 全量同步接口退役；④冲突策略按宿主区分：非 VM 默认拒绝冲突（目标不变），VM 默认显式询问（进入 `waiting_conflict`），并提供显式冲突策略入口使非 VM 亦可显式选择覆盖/跳过/保留两者。文件任务与 AutoGet 下载队列完全分离。
 - 2026-12-22 · stage: new · PLAN-016 r1 · outcome: pass · next: 待启动 work，先核对 C、D 的输出。仅完成计划编写，尚无实施或验收结论。
 - 2026-12-22 · stage: new · PLAN-016 r2 · outcome: pass · next: work。按用户要求调整 §6–8 验证范围，单项只验新增内容，移交全套回归至七项全部归档后。原进度及功能目标不变。
 
 ## 10. 待澄清事项
 
+待裁决（2026-12-24 work，阻塞 T-04）：
+- **单例 10 秒上限与实测的差距**：本套件单例固定开销为 进程启动约 2.0s + 开机首帧 `Tick` 首次触发约 1.5s + 3~5 个域驱动首次触发各 0.9~1.3s，即 6.5~8s，真实测试工作只剩 2~3s 空间；2000 命中上限与 60000 扫描上限语料是 §6 规定的规模，调试版 VM 每页（500 条）约 1.3s，天然需要 50s 与 210s；自然定时器用例按 50ms 节拍跑完语料需约 53s；重启类用例需启动 2 个进程。已做的降耗：按域合并驱动、等列表加载完再操作、单页一条消息、轮询到终态、预览需显式打开。可选处置（需用户裁决，PLAN-018 F-1 有先例）：①裁决 10 秒上限不适用于本套件，改为逐例披露实测墙钟并设 30~240s 分级看门狗，零 owner 失败断言不变；②严格 10 秒，把 28 例拆成 60 例以上薄用例，但两个上限语料、自然定时器与重启类无法靠拆分进入 10 秒，仍需豁免；③先优化宿主工具（跨仓库）再回到严格 10 秒。在裁决前，`PLAN016_CASE_BUDGET_S` 仅作诊断用途，默认 10.0，计时记录的 `le_10s` 始终按 10 秒判定。
+
 已定稿（2026-12-24 work，T-01）：
 - **底层调用可中断边界**：宿主无 `fs.walk` 流式句柄，单次 `fs.read_dir` 单层目录读取与单文件 `copy`/`rename` 原生 syscall 不可从外部线程安全强杀。故搜索按「单层目录 + 有界 offset/limit（≤500，默认 200）」无句柄游标分页，后台写任务按「单一项/小片（≤4 项且 ≤25ms，至少 1 项）」步进。取消在当步/当前在途 `.wait` 返回前即停止后续新项派发（同一调度周期内不再派发旧世代任务）：`XferCancel` 立即置 `job_state="cancelling"`（可观测「取消中」），在途项返回后如实记账并转入 `cancelled`；搜索 `SearchCancel` 同步停止派发并转入 `cancelled`、保留已命中部分结果供查看/选用。资源释放以清空待扫目录队列 `ts_dirs=[]`、游标复位、`ts_inflight==0`、`ts_queue_released` 递增与 `ts_inflight_returns` 计数分别留证。
 - **三种「关闭/取消」语义区分**：①取消搜索（`SearchCancel`/搜索条取消钮）：停止遍历、废弃在途代际，保留当前已命中的 `search_mode` 结果视图；②退出搜索（`ExitTreeSearch`/Esc 清筛选）：取消遍历并退出虚拟结果视图，`NavTo` 返回 `search_origin` 原根快照；③收起/关闭双面板中的非存活槽（`ToggleDualPane` 收起）：仅废弃被收起面板的未完成搜索会话，存活槽浏览与所有窗口级后台写任务均继续运行。
 - **属性与区间单位**：大小区间以字节（B）整数闭区间 `[min,max]` 输入（空=不限），修改日期区间以 `YYYY-MM-DD`（UTC 当日 00:00:00–23:59:59，epoch 秒闭区间）输入（空=不限）；大小区间与日期区间仅约束普通文件（目录无单文件大小语义，启用时目录不命中）；属性不可读（`sz<0` 或 `mt<0`）时不当作 0，相关筛选激活则不命中并计入 `ts_skipped`（跳过项=拒读目录数+属性不可读跳过项数），未启用对应筛选时允许按名称命中且大小显示 `--`（`d_size` 保留负值不填 0）。60000 扫描上限与 2000 命中上限作用于生产端（请求页 `limit` 不超过剩余扫描预算、命中即停派发与入队），提示与 `stop_reason`（`done`/`hit_cap`/`scan_cap`/`cancelled`/`root_denied`）同步标明。
-- **任务状态字段与旧字段兼容**：canonical 任务状态 `job_state` 覆盖 `queued`/`running`/`waiting_conflict`/`cancelling`/`cancelled`/`done`/`partial_failure`/`failed`（全失败）及启动前拒绝态；旧字段 `job_last_status` 同步镜像，唯全失败时保留 `"partial_failure"` 以满足 PLAN-013 旧套件 `in ("done","partial_failure")` 完成谓词，全失败由 `job_state=="failed"` 与中文标签「全部失败」区分。逐项桶：`ji_state` 为 `ok`→成功、`fail`→失败，其余（`queued`/`running`/`waiting_conflict`/`skipped`/`cancelled`）计入未执行；恒等式 `job_ok_count + job_fail_count + job_unexec_count == job_total_count` 由 `JobRecount` 每次重算保证，`job_unexec_sum_bad` 恒为 0。写任务不跨进程自动续传：任务终态（含取消）写 `fileman.job_journal`（紧凑分隔串，上限 500 项），重启后在首个 Tick 载入并把未终结项记为 `cancelled`（未执行），经 `fs_verify_paths` 一次往返核验落盘存在性并记录核验计数。
+- **任务状态字段与旧字段兼容**：canonical 任务状态 `job_state` 覆盖 `queued`/`running`/`waiting_conflict`/`cancelling`/`cancelled`/`done`/`partial_failure`/`failed`（全失败）及启动前拒绝态；旧字段 `job_last_status` 同步镜像，唯全失败时保留 `"partial_failure"` 以满足 PLAN-013 旧套件 `in ("done","partial_failure")` 完成谓词，全失败由 `job_state=="failed"` 与中文标签「全部失败」区分。逐项桶：`ji_state` 为 `ok`→成功、`fail`→失败，其余（`queued`/`running`/`waiting_conflict`/`skipped`/`cancelled`）计入未执行；恒等式 `job_ok_count + job_fail_count + job_unexec_count == job_total_count` 由 `JobRecount` 每次重算保证，`job_unexec_sum_bad` 恒为 0。写任务不跨进程自动续传：任务日志写 `fileman.job_journal`（原生 JSON，≤500 项），重启后 `Init` 仅缓存日志串并置 `ts_bools[6]` 待核验标志（零核验），由任务卡「恢复并核验日志」按钮（`ts_bools[6]` 为 true 时显示）或显式 `JobRestoreVerify` 消息触发一次（入口自清标志并隐藏按钮）把未终结项记为 `cancelled`（未执行），经 `fs_verify_paths` 往返核验落点与未执行移动源存在性并记录核验计数（快照 `job_sum_bad` 为恒等式违例计数，`ts_nums[38]`）。

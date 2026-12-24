@@ -160,10 +160,11 @@ handler 面重构（msg 变更）：
   - PLAN-015（E）：焦点路由读 `active_pane_id` 对应槽的 `selected_id`/
     `selected_name`/`scroll_anchor_path`，预览来源读 `preview_source_label`；
     每槽 `anchor_id`/`selected_id` 与历史独立，按目录恢复位置不得跨槽共享。
-  - PLAN-016（F）：任务参数入口统一为 `job_queue`（`path/name/op` 固定清单）+
-    `xfer_target_dir`（固定绝对目标）+ `job_from_clipboard`（剪贴板/专用隔离位），
-    结果汇于 `xfer_item_results`/`paste_done`/`paste_failed`/`job_last_status`；
-    F 的后台进度与取消挂接 `job_*`/`x_*` 任务态即可，不得从当前活动路径重算目标。
+  - PLAN-016（F）：提交暂存经 `job_queue`（`path/name/op` 清单）+ `xfer_target_dir`
+    + `job_from_clipboard` 传入 `StartJob`，随即深拷贝冻结到不可变 `task_items`（`{path,name,op}`）
+    与 `ts_strs[22]`（固定目标 `job_target`），引擎只读二者；结果汇于 `ji_state`/`ji_dst`/`ji_err`/`ji_line`、
+    `job_ok`/`job_fail`/`job_unexec`（`ts_nums[35..37]`）与 `xfer_item_results`/`job_last_status`；
+    后台进度与取消挂接 `job_state`（`ts_strs[19]`）与独立条件定时器，不得从当前活动路径重算目标。
 
 ## 4. 渐进渲染（去 500 截断）
 
@@ -372,18 +373,18 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
 | 当前 `ts_state` | 触发事件 / 入口 | 下一 `ts_state` / `stop_reason` | 动作与守卫不变式 |
 |---|---|---|---|
 | `idle` 或已完成/已取消 | `SetSearch(q!="")` 且 scope=`tree`、`RunTreeSearch`、过滤条件生效 | `running` / `""` | `ts_gen` 先经 `SearchAbortCurrent` 递增（作废旧查询）再 `+1` 得新 `ts_seq`；清 `d_*` 与计数；队列 `[origin]`、`dcur=0`；`search_mode=true`、`search_origin=origin`；`SyncTimerGate` 开表；同步跑 1 次 `SearchStep` 出首批 |
-| `running` | `SearchStep`（`Tick` 或显式外部消息） | `running`（未完成） | 每片 ≤8 页且墙钟预算 `<20ms`（至少 1 页）；片内先取下一目录或下一 offset 游标，`limit=min(page_limit, 60000-ts_scanned)`；`ts_dispatched+1`、记录 `ts_last_disp_tok`；`ts_inflight=1` 跨 `.wait`、返回即 `0` 且 `ts_inflight_returns+1`；`TsApplyPage` 五元守卫通过才追加命中、推进 `ts_scanned`/`ts_cur_off`/`ts_dcur` 并 `RefreshView` |
+| `running` | `SearchStep`（独立条件定时器 `every_ms: 80, when: ts_strs[1]=="running"` 或显式 `SearchStep` 消息；`Tick` 函数体不内联） | `running`（未完成） | 每片 ≤2 页且每页后墙钟检查 `>=20ms` 即停（至少 1 页，`ts_bools[0]` 步进锁防重入）；片内先取下一目录或下一 offset 游标，`limit=min(page_limit, 60000-ts_scanned)`；`ts_disp+1`、记录 `ts_last_disp_tok`；`ts_inflight=1` 跨 `.wait`、返回即 `0` 且 `ts_inflight_ret+1`；`TsApplyPage` 全守卫通过才追加命中并推进 `ts_scanned`/`ts_cur_off`/`ts_dcur`（视图行由 `RefreshSearchView` 物化并修正为 `d_path`） |
 | `running` | 首批写入 `d_*` | `running`（不变） | 首次记录 `ts_first_ms`、`ts_first_state="running"`、`ts_first_pages`（多页语料 `ts_first_pages <` 最终 `ts_pages`） |
 | `running` | 自然耗尽待扫队列 | `done` / `done` | `TsFinish("done")`：清 `ts_dirs` 与游标、`ts_queue_released+1`、`d_total=ts_hits`、`d_trunc=false`、标签含已扫/命中/跳过数与停止原因，`ts_done_ms` 记录，`TsSaveSession` 保存快照，`SyncTimerGate` 在无其他任务时关表 |
 | `running` | `ts_hits>=2000` 或 `ts_scanned>=60000`（生产端限流） | `done` / `hit_cap` 或 `scan_cap` | 页 `limit` 生产端钳剩余扫描预算、页内循环命中/扫描到上限即 break、不再入队 `djoin` 新子目录；`d_trunc=true`、保留 60000/2000 上限提示文案；后续 `SearchStep` 零派发 |
 | `running` | `SearchCancel`（取消搜索钮） | `cancelled` / `cancelled` | `ts_gen/ts_seq` 立即递增作废旧包，再 `TsFinish("cancelled")`；**保留** `search_mode` 与部分命中 `d_*`；迟到包被守卫丢弃只增 `ts_stale_dropped` |
-| `running` | `ExitTreeSearch` / 结果态 `SetSearch("")` / `ResetDirectory` / `ScopeToggle` / 新词 supersede | `idle`（Aborted 清理）或新查询 `running`；`stop_reason=exit/cleared/nav/scope/superseded` | `SearchAbortCurrent` 递增代际、`ts_invalidations+1`、若原 `running` 则 `ts_queue_released+1`、清会话缓存槽；退出搜索由 `NavTo(search_origin)` 重载原根快照；`RunTreeSearch` 随即以全新 `ts_seq` 重建会话 |
+| `running` | `ExitTreeSearch` / 结果态 `SetSearch("")` / 真实目录 `NavTo`（`ResetDirectory`）/ `ScopeToggle` / 新词 supersede | `cancelled`（原 running 时 `SearchAbortCurrent`）或 `idle`，或新查询 `running`；`ts_stop` 为 `exit/nav/scope/superseded` 等 | `SearchAbortCurrent` 递增代际（`ts_gen`/`ts_seq`）、`ts_inv+1`、若原 `running` 则 `ts_q_rel+1`、清当前 `panel_id` 会话槽；`ExitTreeSearch` 由 `TsRestoreOrigSnap()` 从 `ts_strs[6]` 恢复进入搜索前的原根 `d_*` 快照（`current_path` 保持原根、零重读盘，`search_mode=false`）；`RunTreeSearch` 随即以全新 `ts_seq` 重建会话 |
 | `running` | 根目录不可读（首页 `dir==ts_root && off==0` 且 `ok=false`） | `done` / `root_denied` | 标签标明「根目录不可读」，不伪装正常空结果（`search_mode` 结果集为空但停止原因显式） |
 | `running` | 子目录拒读/读取失败（非根 `ok=false`） | `running`（继续其余子树） | `ts_err_dirs+1`、`ts_skipped+1`、跳过该目录当前游标归零继续；完成时标签附「含 N 个目录拒读/不可读未覆盖」 |
 
-- **回包守卫与正交计数**：`TsApplyPage` 接受条件为 `ts_state=="running" && tok==ts_seq && pid==panel_id && pid==ts_pid && dir_p==ts_cur_dir && off==ts_cur_off`。拒绝分支只递增 `ts_stale_dropped` 后 `return`；`ts_stale_writes` 恒 0。在途调用返回（`ts_inflight_returns`）与队列资源释放（`ts_queue_released`）分字段计数，可直接区分「已停止派发」「物理调用已返回」「遍历缓冲已释放」。
+- **回包守卫与正交计数**：`TsApplyPage` 接受条件为 `ts_strs[1]=="running" && tok==ts_nums[1] && pid==panel_id && pid==ts_strs[0] && dir_p==ts_strs[5] && off==ts_nums[3] && ts_nums[4]==dir_load_seq && search_mode`。拒绝分支只递增 `ts_nums[20]`（快照 `ts_stale_drop`）后 `return`；`ts_nums[21]`（`ts_stale_writes`）恒 0。在途调用返回（`ts_nums[24]`/`ts_inflight_ret`）与队列资源释放（`ts_nums[26]`/`ts_q_rel`）分槽计数，可直接区分「已停止派发」「物理调用已返回」「遍历缓冲已释放」。
 - **大小/日期区间边界**：字节闭区间 `[min,max]`（空不限）与 UTC 日期闭区间（起日 00:00:00 至止日 23:59:59 epoch 秒），仅约束普通文件；上下限倒置结果为空集并在 `ts_filter_note` 说明，非法输入附说明不崩溃；相关筛选激活时负值未知属性不命中并计 `ts_skipped`，未激活时可命中但保留负值 `--`。
-- **切侧面板会话与可见优先**：`SearchEnsureSide` 在 `ts_pid != panel_id` 时把当前工作 `ts_*` 快照（原生 `json.stringify` 含 `dirs` 数组）存入独立键槽 `sess_a_*`/`sess_b_*`（按 `ts_pid`/`panel_id` 匹配，不随 `l_*`/`r_*` 交换块错位），再从槽中恢复目标 `panel_id` 会话到 `ts_*`。切出侧搜索暂停步进、代际与游标不动，切回 `ts_seq` 原值继续，保证「搜索不阻塞另一侧浏览」且进度不丢；被收起非存活槽的会话由 `TsPruneClosed` 清除并递增 `ts_close_cancel`。
+- **切侧面板会话与可见优先**：工作会话身份存于 `ts_strs[0]`（`ts_pid`）。`SearchEnsureSide` 在 `ts_strs[0] != panel_id` 时先 `TsSaveSession()`（把当前工作 `ts_*` 与 `ts_dirs` 序列化为 33 项 JSON `parts`）保存换出侧会话到独立槽位（槽 1 `ts_strs[13..15]`、槽 2 `ts_strs[16..18]`，按 `panel_id` 匹配，不随 `l_*`/`r_*` 交换块错位），随后 `TsPruneClosed()`，再 `TsLoadSession()` 恢复目标 `panel_id` 会话到 `ts_*`（空槽置 `idle`），最后对当前活动会话检查 `ts_nums[4]==dir_load_seq && search_mode`（不符才取消旧会话），避免误用新侧 `dir_load_seq` 取消换出侧运行中搜索。切出侧搜索暂停步进、代际与游标不动，切回 `ts_seq` 原值继续，`SearchStep` 定时器 `when` 重新满足后自动续跑；被收起非存活槽的会话由 `TsPruneClosed`（`SearchEnsureSide` 内调用，`!dual_on` 时清除 `pid != panel_id` 的槽）清除并递增 `ts_close_cancel` 与 `ts_gen`/`ts_inv`。
 
 ## 11. 写操作强化（P0，计划 002）
 
@@ -432,7 +433,7 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
 | 当前 `job_state` | 触发事件 | 下一 `job_state` | 落盘与计数不变式 |
 |---|---|---|---|
 | `idle` / 终态（`done`/`partial_failure`/`failed`/`cancelled`） | 提交入口设 `job_queue`/`xfer_target_dir` 后 `StartJob` 校验通过 | `queued`（提交内同步首片后即可能转 `running` 或终态） | 深拷贝 `task_items` 与 `job_target_dir`；`job_total_count=len(task_items)`；全部 `ji_state="queued"`、`ji_exec_n=0`；`job_seq+1`；`cross_busy=true`；保存初始日志；首片 `JobStep` |
-| `queued` | 下一次 `JobStep`（提交内或 `Tick`） | `running` | `JobSetState("running")` 同步 `job_last_status="running"` 与中文标签 |
+| `queued` | 下一次 `JobStep`（提交内首片、独立 80ms 条件定时器或显式 `JobStep` 消息；`Tick` 函数体不内联） | `running` | `JobSetState("running")` 同步 `job_last_status="running"` 与中文标签 |
 | `running` | `JobStep` 小片循环（≤4 项且 <25ms，至少 1 项）逐项调 `JobExecItem` | `running`（仍有 queued 项） | 跳过非 `queued` 项游标前进；当前项 `ji_state="running"`、`ji_exec_n+1`、`job_inflight=1` 调 `fs_transfer_item`（VM 内联分支同判据）；返回 `job_inflight=0` 且 `job_inflight_returns+1`；按 `ok/skipped/fail` 写 `ji_state`/`ji_dst`/`ji_err`/`ji_line`；`JobRecount` 保证 `ok+fail+unexec==total` |
 | `running` | `JobExecItem` 后端返回 `conflict=true` 且本次 `choice=="ask"`（策略 `ask` 或 `host` 下 VM） | `waiting_conflict` | 该项保持未终结（`ji_state="waiting_conflict"`），`paste_i` 不前移，`job_conflict_idx=k`；后端本次零写入，旧目标字节不变；`paste_conflict_open=true`；`cross_busy` 保持 true；重入提交被 `cross_busy` 拒绝 |
 | `waiting_conflict` | `PasteConflictResolve("overwrite"/"skip"/"keepboth")`（或外部非法值归一为 `reject`） | 先回 `running`（再按结果转终态或下一 `waiting_conflict`） | 对同一 `k` 以显式 choice 执行 `JobExecItem`；`paste_all_choice` 在 `paste_conflict_apply_all` 时记忆；未再次等待冲突则 `paste_i=k+1`、状态回 `running` 并继续 `JobStep`；若期间收到取消则走取消收尾 |
@@ -441,7 +442,7 @@ fs_util 纯函数 `natcmp(a str, b str) int`（约 60 行 while 扫描，无分�
 | `running` | `paste_i` 越过全部 `task_items`（所有项终态） | `done`（`fail==0`）/`partial_failure`（`ok>0, fail>0`）/`failed`（`ok==0, fail>0`） | `JobFinalize(false)`；`job_last_status` 对 `failed` 镜像为 `"partial_failure"` 兼容 PLAN-013 谓词；toast `error` 当有失败否则 `success`；汇总 `job_summary` 含成功/失败/未执行与目标， `job_next_hint` 给原因与重试入口；写终态日志 |
 | `partial_failure`/`failed` 等终态（非活动） | `JobRetryFailed` | `queued` → `running` | 仅把 `ji_state=="fail"` 项改回 `queued`（其余不动），`job_total_count`/`job_seq` 不变，`paste_i` 指向首个失败项；执行时后端重新查冲突/权限，`ji_exec_n` 只对实际重跑项 `+1`（已成功项不重跑）；零失败项纯 no-op |
 | 任意状态 | `JobDismiss` | 状态不变 | 只置 `job_card_open=false`（非活动任务清空 `x_label`），不动磁盘与 `task_items` |
-| 进程运行中（未承诺续传） | 进程退出/被杀后新进程 `JobRestoreVerify` | 原终态保留；原未终结态 → `cancelled`（标签注明「重启恢复，未自动续传」） | 从 `storage` 的 `fileman.job_journal` 重建 `task_items` 与 `ji_*`，未完成项映射 `cancelled`；`fs_verify_paths` 批量核验目标落点存在与未执行 cut 源存在计数；不自动派发写项、`refresh_pending_task=false` |
+| 进程运行中（未承诺续传） | 进程退出/被杀后新进程：`Init` 读 `fileman.job_journal` 到 `ts_strs[26]` 并置 `ts_bools[6]=true`，任务卡显示「恢复并核验日志」按钮（或显式 `JobRestoreVerify` 消息触发）执行一次 `JobRestoreVerify`，入口自清 `ts_bools[6]=false` | 原终态保留；原未终结态 → `cancelled`（`job_summary` 注明「重启核验 · …（重启恢复，未自动续传）」） | 从 `storage` 的 `fileman.job_journal` 重建 `task_items` 与 `ji_*`，未完成项映射 `cancelled`；`fs_verify_paths` 批量核验目标落点存在（`ts_nums[49..51]`）与未执行 cut 源缺失计数（`ts_nums[52]`）；不自动派发写项、`refresh_pending_task=false`、`cross_busy=false` |
 
 - **完成精确刷新与搜索视图保护**：`Tick` 的 `refresh_pending_task` 块沿用 `orig_side_t` 工作上下文保存/恢复，只刷新 `xfer_affect_dirs` 命中且非 `search_mode` 的可见槽各一次；离开目标目录的面板、另一侧无关目录及其选择不受影响。`task_items` 深拷贝在 `StartJob` 内一次完成，后续修改 `job_queue`/`xfer_target_dir` 不影响在跑任务。
 - **写入口与后端契约**：新增 `fs_transfer_item`（单项目逐项执行）、`fs_search_page`（单层有界游标页）、`fs_verify_paths`（批量落点存在核验），均遵守 `#[api]` thin 委托普通 `impl_*` 函数（不触发 a2r 内联转译面问题）且无模块级可变状态；`src/back/api.ts` 同步声明与 fetch 客户端。`fs_transfer_batch` 保留导出兼容外部消费者但新引擎不再调用；`PasteLoop`/`PasteOne` 保留源码兼容而不再由 `StartJob` 驱动。
