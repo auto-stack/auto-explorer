@@ -6,7 +6,7 @@
 // （PLAN-016：真实目录浏览与桌面 open-with 互操作随后续任务落地）。
 
 name: "file-manager"
-version: "0.8.0"
+version: "0.1.0"
 description: "File Manager - Dual-pane file browser & manager (vue/vm)"
 
 scene: "ui"
