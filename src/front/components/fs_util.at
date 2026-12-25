@@ -664,3 +664,42 @@ pub fn app_for_ext(file_ext str) str {
     }
     return ""
 }
+
+/// PLAN-050：按扩展名可选覆盖（`overrides` 为逗号/分号分隔的 `ext=app`
+/// 清单，如 `".md=jade-edit,.ad=jade-edit"` 或 `"md=none"` 显式撤销）。
+/// 未命中覆盖时回落 `app_for_ext(file_ext)`——缺省空串保持既有默认处理
+/// 程序（`.md` → `041-auto-edit`，`.ad` → 无关联）逐字节不变。
+pub fn app_for_ext_with(file_ext str, overrides str) str {
+    let want str = file_ext.trim().to_lower()
+    if want == "" {
+        return ""
+    }
+    if overrides != "" {
+        let norm str = overrides.replace(";", ",")
+        let parts List = norm.split(",")
+        var i int = 0
+        while i < parts.len() {
+            let item str = ("" + parts[i]).trim()
+            if item != "" {
+                let kv List = item.split("=")
+                if kv.len() >= 2 {
+                    var k str = ("" + kv[0]).trim().to_lower()
+                    if k.starts_with(".") {
+                        k = k.slice(1, k.len())
+                    }
+                    let v str = ("" + kv[1]).trim()
+                    if k == want {
+                        if v == "none" || v == "-" {
+                            return ""
+                        }
+                        if v != "" {
+                            return v
+                        }
+                    }
+                }
+            }
+            i = i + 1
+        }
+    }
+    return app_for_ext(want)
+}

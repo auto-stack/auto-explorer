@@ -17,7 +17,7 @@
 //   排序→统计→render_cap 窗口物化，零触盘）；排序/隐藏/搜索交互不再
 //   重读盘。设计见 docs/DESIGN.md §2-§6。
 
-use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source, filter_group, same_path, volume_root_of, keepboth_candidate, conflict_decision, json_escape_str, split_ratio_pct, batch_err_fields, schedule_thumb_queue, sort_int_asc, sort_int_desc, packed_dir_size_sort
+use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, app_for_ext_with, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source, filter_group, same_path, volume_root_of, keepboth_candidate, conflict_decision, json_escape_str, split_ratio_pct, batch_err_fields, schedule_thumb_queue, sort_int_asc, sort_int_desc, packed_dir_size_sort
 use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, fs_open, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch, fs_dir_size_page, fs_search_page, SearchPage, fs_transfer_item, TransferItemResult, fs_verify_paths, VerifyPathsResult
 use fpack.fp_download_button: FpDownloadButton
 use fpack.fp_download_list: FpDownloadList
@@ -13017,8 +13017,10 @@ if !target_path.contains("demo://") {
                     }
                     if Env.track() == "vm" {
                         if .in_desktop {
-                            // PLAN-016 T-09：文件 → 桌面 open_with 关联打开
-                            let app str = app_for_ext(r.file_ext)
+                            // PLAN-016 T-09 / PLAN-050：文件 → 桌面 open_with 关联打开
+                            // 缺省 AUTO_EXPLORER_EXT_APPS 为空，保持既有默认关联不动；
+                            // 仅在显式逐后缀自选时覆盖（如 ".md=jade-edit" 或 ".ad=jade-edit"）。
+                            let app str = app_for_ext_with(r.file_ext, Env.get("AUTO_EXPLORER_EXT_APPS"))
                             if app != "" {
                                 .__desktop_cmd = "open_with	" + app + "	" + r.path
                                 .toast_kind = "success"
