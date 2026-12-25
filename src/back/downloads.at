@@ -192,7 +192,7 @@ pub fn task_action(task_id str, action str) str {
         if result.ok != true {
             return raw
         }
-        let completed_task = result.task
+        let completed_task = result["task"]
         if completed_task.state != "completed" {
             return err_json("task_incomplete", "下载完成后才能定位文件")
         }
