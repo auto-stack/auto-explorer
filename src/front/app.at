@@ -9477,6 +9477,7 @@ if !target_path.contains("demo://") {
         }
 
         .JobStep -> {
+            if .ts_strs[19] != "queued" && .ts_strs[19] != "running" && .ts_strs[19] != "cancelling" { return }
             .ts_nums[45] = .ts_nums[45] + 1
             if .ts_nums[41] > 0 { return }
             var fin_j int = 0
