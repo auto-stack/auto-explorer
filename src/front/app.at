@@ -602,6 +602,15 @@ widget App {
         SearchStep, SearchCancel, RefreshSearchView, TsApplyPage(int, str, str, int, bool, int, int, bool, str, str, str, str, str, str, int),
         SetTsFilter(str, str), SetTsSmin(str), SetTsSmax(str), SetTsDfrom(str), SetTsDto(str), ApplyTsFilters,
         JobStep, JobCancel, JobRetryFailed, JobSetConflictPolicy(str), CycleConflictPolicy, JobDismiss, JobRestoreVerify,
+        // Internal helper handlers called directly by other handlers.  The
+        // Rust UI generator only carries payload fields for declared messages;
+        // leaving these implicit produced string-typed signals and mismatched
+        // argument types in the generated native app.
+        TsClearSessionFor(str), SearchAbortCurrent(str), TsFinish(str), SearchQuerySettled,
+        JobSetState(str), JobExecItem(int, str), JobFinalize(bool), FavRemovePath(str),
+        RowHover(int), SyncTimerGate, SyncSearchArrays, TsSaveSession, TsLoadSession,
+        SearchEnsureSide, TsPruneClosed, TsSaveOrigSnap, TsRestoreOrigSnap, JobRecount,
+        StartJob, JobSaveJournal, FavSave, RowLeave, ReloadActiveKeep,
         CrumbsExpand,
         StartRename(int), SetEditName(str), CommitRename, CancelRename,
         ItemCtx(int), CtxClose, CtxOpen, CtxRename, CtxCopy, CtxCut, CtxPaste, CtxDelete, CtxSelect,
@@ -3982,7 +3991,11 @@ widget App {
                     var d int = 0
                     while d < drv.len() {
                         let de = drv[d]
-                        volumes.push({ path: de.path, label: de.name })
+                        // The Rust generator tracks `drv` as Vec<DirEntry> for
+                        // indexing but loses the element's field schema; use
+                        // the dynamic JSON view that its field access expects.
+                        let dj = json.parse(json.stringify(de))
+                        volumes.push({ path: dj.path, label: dj.name })
                         d = d + 1
                     }
                     .drives = volumes
@@ -9195,7 +9208,8 @@ if !target_path.contains("demo://") {
             .paste_failed = .ts_nums[36]
             .job_done_count = .ts_nums[35]
             .xfer_item_results = rc[4]
-            .xfer_report_text = join_text_lines(rc[4])
+            let xfer_lines List = rc[4]
+            .xfer_report_text = join_text_lines(xfer_lines)
             if .ts_strs[19] != "done" && .ts_strs[19] != "partial_failure" && .ts_strs[19] != "failed" && .ts_strs[19] != "cancelled" {
                 .x_label = "后台任务 · " + .ts_strs[20] + " 成功 " + .ts_nums[35].str() + " 失败 " + .ts_nums[36].str() + " 未执行 " + .ts_nums[37].str() + "/" + .job_total_count.str() + "（目标：" + dir_disp_name(.ts_strs[22]) + "）"
             }
@@ -9227,7 +9241,8 @@ if !target_path.contains("demo://") {
                 return
             }
             var t_items = []
-            var ad_l = [.xfer_target_dir]
+            .xfer_affect_dirs = []
+            .xfer_affect_dirs.push(.xfer_target_dir)
             var i0 int = 0
             while i0 < .job_queue.len() {
                 let qi0 = .job_queue[i0]
@@ -9238,7 +9253,7 @@ if !target_path.contains("demo://") {
                 t_items.push({ path: qi0.path, name: qn, op: qop })
                 if qop == "cut" {
                     let par0 str = parent_of(qi0.path)
-                    if par0 != "" && !list_has(ad_l, par0) { ad_l.push(par0) }
+                    if par0 != "" && !list_has(.xfer_affect_dirs, par0) { .xfer_affect_dirs.push(par0) }
                 }
                 i0 = i0 + 1
             }
@@ -9263,7 +9278,6 @@ if !target_path.contains("demo://") {
                 .ji_exec_n.push(0)
                 init_i = init_i + 1
             }
-            .xfer_affect_dirs = ad_l
             .job_total_count = .task_items.len()
             .paste_i = 0
             .paste_done = 0
@@ -9576,7 +9590,8 @@ if !target_path.contains("demo://") {
                 if ("" + .ji_state[fe_i]) == "fail" && first_err_f == "" { first_err_f = "" + .ji_err[fe_i] }
                 fe_i = fe_i + 1
             }
-            let jsc List = job_summary_core(.ts_strs[20], .ts_nums[35], .ts_nums[36], .ts_nums[37], .job_total_count, dir_disp_name(.ts_strs[22]), first_err_f, .ts_strs[19] == "cancelled")
+            let cancelled_now bool = .ts_strs[19] == "cancelled"
+            let jsc List = job_summary_core(.ts_strs[20], .ts_nums[35], .ts_nums[36], .ts_nums[37], .job_total_count, dir_disp_name(.ts_strs[22]), first_err_f, cancelled_now)
             let js_sm str = jsc[0]
             let js_ht str = jsc[1]
             let js_tk str = jsc[2]
