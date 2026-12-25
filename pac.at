@@ -40,3 +40,11 @@ dep stylekit {
 dep downloadsfp {
     path: "../auto-get/src/front/components"
 }
+
+pacs {
+    id: "auto-explorer"
+    title: "AutoExplorer"
+    repository: "https://github.com/auto-stack/auto-explorer"
+    delivery: "user-zip"
+    keywords: ["files", "explorer", "文件管理器"]
+}
