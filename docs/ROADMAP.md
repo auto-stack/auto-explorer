@@ -4,6 +4,14 @@
 
 **截至 2026-12-25，PLAN-011 至 017 已全部归档，40/40 项任务完成。** 本版重点是在一侧浏览大目录时，仍能在另一侧定位目标、复制和移动文件。用户已将双文件面板从 [v0.7 展望](REQUIREMENTS.md) 调整为本版 P0。实际能力见 [SPEC](../SPEC.md) 和 [各宿主文件操作差异](specs/spark-file-operations.md)。
 
+<a id="autopacs-release"></a>
+## AutoPacs 首次发行（2026-12-25 立项）
+
+发行主计划为 [AutoPacs PLAN-007](https://github.com/auto-stack/auto-pacs/blob/main/docs/plans/007-auto-explorer-release.md)，目标是 Windows x64 普通用户从正式渠道执行 `auto install auto-explorer` 并启动文件管理器。当前尚未上架。发行工作单独跟踪，不计入下方七项优化计划。
+
+- Explorer 负责可复现的独立构建、发行版本和文件操作验收。核实[本仓下载集成报告 §4](reports/plan-007.md)中导航后复制对象错误的原因，验证未启动 AutoOS、未配置 AutoGet 时仍能正确管理文件。
+- AutoPacs 负责组包、同根共存、发行审批后的签发与官网发布，并从正式索引实装回读。保留工程名 `file-manager` 和桌面 ID `027-file-manager`。本仓 [PLAN-007](plans/archive/007-downloads-featurepack.md) 仅指已归档的下载集成。
+
 ## 计划及依赖
 
 | 专项 | 计划 | 范围 | 归档进度 | 交付结果与证据 | 前置输入 |

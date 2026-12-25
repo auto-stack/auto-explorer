@@ -10,6 +10,10 @@
 
 [独立全套回归](docs/ROADMAP.md#独立全套回归)已满足执行条件，结果待确认。大目录性能仍有未达标项，双面板套件预热问题待复核。[PLAN-007 下载集成](docs/plans/archive/007-downloads-featurepack.md) 已归档（[交付报告](docs/reports/plan-007.md)）。
 
+## AutoPacs 发行进度
+
+Windows x64 独立发行已[立项](docs/ROADMAP.md#autopacs-release)，目标命令为 `auto install auto-explorer`。当前尚未上架，发布与安装验收见 [AutoPacs PLAN-007](https://github.com/auto-stack/auto-pacs/blob/main/docs/plans/007-auto-explorer-release.md)。
+
 ## 运行
 
 安装对应版本的 `auto` CLI 后，从本仓根执行：
