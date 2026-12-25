@@ -2,6 +2,7 @@
 # Independent app generated/runtime artifacts
 .am/
 am.at
+deps/
 gen/
 node_modules/
 target/
