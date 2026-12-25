@@ -1928,7 +1928,7 @@ widget App {
                                                         icon (name: "more-horizontal", size: 16) {}
                                                     }
                                                 } else {
-                                                    popover (open: .ctx_id == item.id, placement: "bottom-end", ondismiss: .CtxClose,
+                                                    popover (open: true, placement: "bottom-end", ondismiss: .CtxClose,
                                                              class: "w-44 p-1.5 rounded-xl border border-border bg-card shadow-xl z-50") {
                                                         popover-trigger {
                                                             button (variant: "ghost") {
@@ -2435,7 +2435,7 @@ widget App {
                                                         icon (name: "more-horizontal", size: 16) {}
                                                     }
                                                 } else {
-                                                    popover (open: .ctx_id == item.id, placement: "bottom-end", ondismiss: .CtxClose,
+                                                    popover (open: true, placement: "bottom-end", ondismiss: .CtxClose,
                                                              class: "w-44 p-1.5 rounded-xl border border-border bg-card shadow-xl z-50") {
                                                         popover-trigger {
                                                             button (variant: "ghost") {
@@ -2939,7 +2939,7 @@ widget App {
                                                         icon (name: "more-horizontal", size: 16) {}
                                                     }
                                                 } else {
-                                                    popover (open: .ctx_id == item.id, placement: "bottom-end", ondismiss: .CtxClose,
+                                                    popover (open: true, placement: "bottom-end", ondismiss: .CtxClose,
                                                              class: "w-44 p-1.5 rounded-xl border border-border bg-card shadow-xl z-50") {
                                                         popover-trigger {
                                                             button (variant: "ghost") {
