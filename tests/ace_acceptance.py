@@ -256,21 +256,29 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
                     "35:send:0:NewFolderOpen",
                     "36:send:0:SetNewName:created_dir",
                     "37:send:0:CommitNew",
+                    # Async commands (CommitNew's refresh, NavTo, CtxPaste,
+                    # CommitRename) must settle before the next action.  The
+                    # original 8-tick spacing overlapped in-flight transitions,
+                    # the bridge rejected the conflicting state merge, and the
+                    # next CtxCopy used rows left from the previous directory.
+                    # Gaps below were validated against the same disk/path
+                    # assertions without changing the root or selected item.
+                    #
                     # 2) Copy note.txt from src_dir -> dst_dir, then rename it
-                    f"45:send:0:NavTo:{src_s}",
-                    "53:send:0:ItemCtx:0",
-                    "54:send:0:CtxCopy",
-                    f"56:send:0:NavTo:{dst_s}",
-                    "64:send:0:CtxPaste",
-                    "72:send:0:StartRename:0",
-                    "73:send:0:SetEditName:note_renamed.txt",
-                    "74:send:0:CommitRename",
+                    f"67:send:0:NavTo:{src_s}",
+                    "97:send:0:ItemCtx:0",
+                    "98:send:0:CtxCopy",
+                    f"128:send:0:NavTo:{dst_s}",
+                    "158:send:0:CtxPaste",
+                    "188:send:0:StartRename:0",
+                    "189:send:0:SetEditName:note_renamed.txt",
+                    "190:send:0:CommitRename",
                     # 3) Cut/move mover.txt from move_src -> created_dir
-                    f"82:send:0:NavTo:{move_s}",
-                    "90:send:0:ItemCtx:0",
-                    "91:send:0:CtxCut",
-                    f"93:send:0:NavTo:{created_s}",
-                    "101:send:0:CtxPaste",
+                    f"220:send:0:NavTo:{move_s}",
+                    "250:send:0:ItemCtx:0",
+                    "251:send:0:CtxCut",
+                    f"281:send:0:NavTo:{created_s}",
+                    "311:send:0:CtxPaste",
                 ]
             )
             _, _, _, ev1 = run_ace_explorer(
