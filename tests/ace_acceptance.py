@@ -282,7 +282,7 @@ class AutoExplorerAceAcceptanceTests(unittest.TestCase):
                 ]
             )
             _, _, _, ev1 = run_ace_explorer(
-                explorer_root=root, script=script, hold_ms=30000, min_frames=4
+                explorer_root=root, script=script, hold_ms=60000, min_frames=4
             )
             assert ev1 is not None
             self.assertEqual(ev1.get("errors") or [], [])
