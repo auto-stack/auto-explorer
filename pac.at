@@ -6,7 +6,7 @@
 // （PLAN-016：真实目录浏览与桌面 open-with 互操作随后续任务落地）。
 
 name: "file-manager"
-version: "0.1.0"
+version: "0.1.1"
 description: "File Manager - Dual-pane file browser & manager (vue/vm)"
 
 scene: "ui"
@@ -46,5 +46,6 @@ pacs {
     title: "AutoExplorer"
     repository: "https://github.com/auto-stack/auto-explorer"
     delivery: "user-zip"
+    release_notes: "AutoExplorer v0.1.1（Windows x64 + Linux arm64 双端独立原生版）：双栏文件浏览器与管理器，支持按扩展名自定义打开方式覆盖（PLAN-050）、实时搜索/筛选、后台文件传输、预览面板与独立跨平台原生可执行构建。"
     keywords: ["files", "explorer", "文件管理器"]
 }
