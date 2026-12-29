@@ -37,7 +37,10 @@ dep stylekit {
     path: "vendor/stylekit"
 }
 
-dep downloadsfp {
+# ACS-15 `download-brick`（原 `downloadsfp`；包清单为 `download-brick`，
+# 完整应用 ACE app-lane 下 `use` 路径使用合法标识符 `download_brick`，
+# 线缆协议 `downloads.fpack/1`、`/api/fp/` 与 `daemon: "auto-get"` 永久兼容）。
+dep download_brick {
     path: "../auto-get/src/front/components"
 }
 

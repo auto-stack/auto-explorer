@@ -90,7 +90,7 @@ def prepare_deps(auto_get: Path) -> None:
     expected = {
         "stylekit": ROOT / "vendor" / "stylekit",
         "themes": ROOT / "vendor" / "themes",
-        "downloadsfp": auto_get / "src" / "front" / "components",
+        "download_brick": auto_get / "src" / "front" / "components",
     }
     if DEPS.exists():
         check_no_reparse(DEPS)

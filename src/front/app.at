@@ -19,8 +19,8 @@
 
 use components.fs_util: format_size, type_label, hidden_name, fmt_date, app_for_ext, app_for_ext_with, is_image_ext, parent_of, base_name, ext_of, build_crumbs, sort_indices, pad10, list_has, natural_key, inside_source, filter_group, same_path, volume_root_of, keepboth_candidate, conflict_decision, json_escape_str, split_ratio_pct, batch_err_fields, schedule_thumb_queue, sort_int_asc, sort_int_desc, packed_dir_size_sort
 use back.api: fs_list, fs_home, fs_drives, fs_text, fs_mkdir, fs_new_file, fs_rename, fs_copy, fs_move, fs_delete, fs_open, explorer_download_intent, explorer_download_list, explorer_download_submit, explorer_download_action, FpTaskView, FsOpResult, fs_transfer_batch, fs_names_all, fs_meta_page, fs_first_batch, fs_dir_size_page, fs_search_page, SearchPage, fs_transfer_item, TransferItemResult, fs_verify_paths, VerifyPathsResult
-use fpack.fp_download_button: FpDownloadButton
-use fpack.fp_download_list: FpDownloadList
+use download_brick.download_button: DownloadButton
+use download_brick.download_list: DownloadList
 
 // auto-os/PLAN-057 T-02：官方主题包主题名导入（031 合同消费面——pac `dep
 // themes` 声明使包可解析，本 use 把包内 pub 主题收进收集链；无此行 themes
@@ -533,7 +533,7 @@ fn download_cards(tasks List) List {
 
 widget App {
     use { package: official from "./components" }
-    use { package: fpack from "../../../auto-get/src/front/components" }
+    // ACS-15 `download-brick`: imported via `dep download_brick` + `use download_brick.*` above.
 
     // PLAN-016 R4-T21：选中项 Enter 打开（键盘面；handler 内弹层守卫）
     actions {
@@ -1505,12 +1505,12 @@ widget App {
                             placeholder: "输入下载链接"
                             style: "flex-1 h-8 px-3 text-xs rounded border border-border bg-background text-foreground"
                         }
-                        FpDownloadButton(label: "下载到当前目录", disabled: .download_submitting || .download_url == "" || .active_current_path == "", on_submit: .SubmitDownload)
+                        DownloadButton(label: "下载到当前目录", disabled: .download_submitting || .download_url == "" || .active_current_path == "", on_submit: .SubmitDownload)
                     }
                     if .download_error != "" {
                         text .download_error { style: "text-xs text-destructive" }
                     }
-                    FpDownloadList(items: .download_items, selected_id: .download_selected, loading: .downloads_loading,
+                    DownloadList(items: .download_items, selected_id: .download_selected, loading: .downloads_loading,
                         error_msg: .downloads_error, empty_msg: "暂无下载任务", compact: true, show_source: false,
                         on_select: .SelectDownload, on_action: .RunDownloadAction, on_retry_connect: .RefreshDownloads)
                 }
